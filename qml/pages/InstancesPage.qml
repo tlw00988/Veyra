@@ -20,6 +20,10 @@ Item {
     // versions are loaded, so that a version of another loader type cannot
     // be picked.
     property var installLoaderVersionList: []
+    // The loader types in the order of the combo box. The type is taken from
+    // the index and not from the translated text, because the text of a combo
+    // box is not always up to date when the index is set from the code.
+    property var loaderTypes: ["", "fabric", "quilt", "forge", "neoforge"]
     property string removeId
     property string removeName
 
@@ -40,6 +44,17 @@ Item {
     function openInstallDialog() {
         app.ensureVersions();
         installDialog.rebuild();
+        installDialog.open();
+    }
+
+    // Opens the install dialog with a loader type (development aid).
+    function openInstallDialogWith(type) {
+        app.ensureVersions();
+        installDialog.rebuild();
+        loaderCombo.currentIndex = type === "fabric" ? 1
+                                : type === "quilt" ? 2
+                                : type === "forge" ? 3
+                                : type === "neoforge" ? 4 : 0;
         installDialog.open();
     }
 
@@ -837,7 +852,7 @@ Item {
                         page.installLoaderVersionList = [];
                         loaderVersionCombo.currentIndex = -1;
                         if (loaderCombo.currentIndex > 0)
-                            app.loadInstallLoaderVersions(loaderCombo.currentText.toLowerCase(),
+                            app.loadInstallLoaderVersions(page.loaderTypes[loaderCombo.currentIndex],
                                                          currentText);
                     }
 
@@ -1002,7 +1017,7 @@ Item {
                         page.installLoaderVersionList = [];
                         loaderVersionCombo.currentIndex = -1;
                         if (currentIndex > 0)
-                            app.loadInstallLoaderVersions(currentText.toLowerCase(),
+                            app.loadInstallLoaderVersions(page.loaderTypes[currentIndex],
                                                          versionCombo.currentText);
                     }
                 }
@@ -1060,10 +1075,15 @@ Item {
                         return;
                     var version = versionCombo.model[versionCombo.currentIndex];
                     installDialog.close();
-                    app.startInstall(version.id, nameField.text,
-                                     loaderCombo.currentIndex <= 0 ? "" : loaderCombo.currentText.toLowerCase(),
-                                     loaderVersionCombo.currentIndex >= 0
-                                         ? loaderVersionCombo.currentText : "");
+                    var loaderType = loaderCombo.currentIndex > 0
+                                     ? page.loaderTypes[loaderCombo.currentIndex] : "";
+                    var loaderVersion = "";
+                    if (loaderVersionCombo.currentIndex >= 0) {
+                        var entry = loaderVersionCombo.model[loaderVersionCombo.currentIndex];
+                        if (entry)
+                            loaderVersion = entry.version;
+                    }
+                    app.startInstall(version.id, nameField.text, loaderType, loaderVersion);
                 }
             }
         }

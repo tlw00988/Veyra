@@ -27,6 +27,11 @@ ApplicationWindow {
             instancesPage.openModpackDialog();
     }
 
+    // Opens the install dialog with a loader type (development aid).
+    function openInstallDialogWith(type) {
+        instancesPage.openInstallDialogWith(type);
+    }
+
     function navigate(pageName) {
         if (pageOrder.indexOf(pageName) >= 0)
             currentPage = pageName;

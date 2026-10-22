@@ -189,6 +189,15 @@ int main(int argc, char *argv[])
             });
         }
 
+        // Optionally open the install dialog with a loader type.
+        const QString installLoader = qEnvironmentVariable("VEYRA_SCREENSHOT_INSTALL_LOADER");
+        if (!installLoader.isEmpty() && window) {
+            QTimer::singleShot(300, &app, [window, installLoader] {
+                QMetaObject::invokeMethod(window, "openInstallDialogWith",
+                                          Q_ARG(QVariant, installLoader));
+            });
+        }
+
         // Optionally open the details of a Modrinth project.
         const QString project = qEnvironmentVariable("VEYRA_SCREENSHOT_PROJECT");
         if (!project.isEmpty()) {
