@@ -1,0 +1,65 @@
+#pragma once
+
+#include "core/modrinth/ModrinthTypes.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QSet>
+#include <QUrl>
+
+class QNetworkReply;
+
+// Client for the public Modrinth API v2 (https://docs.modrinth.com/api).
+// No API key is required.
+class ModrinthApi : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit ModrinthApi(QObject *parent = nullptr);
+    ~ModrinthApi() override;
+
+    // Searches projects. An empty query lists all projects; gameVersion and
+    // loaders restrict the result (both may be empty).
+    void search(const QString &query, const QString &gameVersion,
+                const QStringList &loaders, int limit = 25, int offset = 0);
+
+    // Lists the published versions of a project for a game version / loader.
+    void versions(const QString &projectId, const QString &gameVersion,
+                  const QStringList &loaders);
+
+    // Fetches a single version (used to resolve dependencies).
+    void version(const QString &versionId);
+
+    // Fetches the details of a project.
+    void project(const QString &projectId);
+
+    static QUrl searchUrl(const QString &query, const QString &gameVersion,
+                          const QStringList &loaders, int limit, int offset);
+    static QUrl versionsUrl(const QString &projectId, const QString &gameVersion,
+                            const QStringList &loaders);
+    static QUrl versionUrl(const QString &versionId);
+
+    static QJsonArray buildFacets(const QString &gameVersion, const QStringList &loaders);
+    static QVector<ModrinthProject> parseSearch(const QJsonObject &object);
+    static QVector<ModrinthVersion> parseVersions(const QJsonArray &array);
+    static ModrinthVersion parseVersion(const QJsonObject &object);
+
+signals:
+    void searchFinished(const QVector<ModrinthProject> &projects);
+    void versionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
+    void versionFinished(const ModrinthVersion &version);
+    void projectFinished(const ModrinthProject &project);
+    void failed(const QString &error);
+
+private:
+    void get(const QUrl &url, const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler);
+    void abort();
+
+    QNetworkAccessManager m_network;
+    // Several requests may be in flight at the same time (for example when
+    // the dependencies of a mod are resolved in parallel).
+    QSet<QNetworkReply *> m_replies;
+};

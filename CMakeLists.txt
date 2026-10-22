@@ -1,0 +1,157 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(Veyra VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS
+    Core
+    Gui
+    Network
+    Concurrent
+    Qml
+    Quick
+    QuickControls2
+    Test
+)
+find_package(ZLIB REQUIRED)
+
+# The linguist tools compile the translation files. They are part of the
+# "qt6-tools" package on Arch.
+find_package(Qt6 QUIET COMPONENTS LinguistTools)
+
+qt_standard_project_setup(REQUIRES 6.5)
+
+add_library(veyra_core STATIC
+    src/core/Paths.h
+    src/core/Paths.cpp
+    src/core/JsonUtil.h
+    src/core/JsonUtil.cpp
+    src/core/Format.h
+    src/core/Format.cpp
+    src/core/Settings.h
+    src/core/Settings.cpp
+    src/core/Instance.h
+    src/core/Instance.cpp
+    src/core/InstanceManager.h
+    src/core/InstanceManager.cpp
+    src/core/JavaDetector.h
+    src/core/JavaDetector.cpp
+    src/core/minecraft/VersionManifest.h
+    src/core/minecraft/VersionManifest.cpp
+    src/core/minecraft/VersionMeta.h
+    src/core/minecraft/VersionMeta.cpp
+    src/core/minecraft/VersionCatalog.h
+    src/core/minecraft/VersionCatalog.cpp
+    src/core/minecraft/DownloadManager.h
+    src/core/minecraft/DownloadManager.cpp
+    src/core/minecraft/VersionInstaller.h
+    src/core/minecraft/VersionInstaller.cpp
+    src/core/minecraft/ZipExtractor.h
+    src/core/minecraft/ZipExtractor.cpp
+    src/core/minecraft/ZipWriter.h
+    src/core/minecraft/ZipWriter.cpp
+    src/core/modrinth/ModrinthTypes.h
+    src/core/modrinth/ModrinthApi.h
+    src/core/modrinth/ModrinthApi.cpp
+    src/core/mods/ModManager.h
+    src/core/mods/ModManager.cpp
+    src/core/mods/LoaderProfile.h
+    src/core/mods/LoaderProfile.cpp
+    src/core/mods/LoaderManager.h
+    src/core/mods/LoaderManager.cpp
+    src/core/mods/ModpackInstaller.h
+    src/core/mods/ModpackInstaller.cpp
+    src/core/mods/InstanceTransfer.h
+    src/core/mods/InstanceTransfer.cpp
+    src/core/mods/AuthlibInjector.h
+    src/core/mods/AuthlibInjector.cpp
+    src/core/auth/AuthEndpoints.h
+    src/core/auth/OfflineSession.h
+    src/core/auth/OfflineSession.cpp
+    src/core/auth/YggdrasilAuth.h
+    src/core/auth/YggdrasilAuth.cpp
+    src/core/auth/MicrosoftAuth.h
+    src/core/auth/MicrosoftAuth.cpp
+    src/core/auth/AccountManager.h
+    src/core/auth/AccountManager.cpp
+    src/core/launch/LaunchBuilder.h
+    src/core/launch/LaunchBuilder.cpp
+    src/core/launch/GameLog.h
+    src/core/launch/GameLog.cpp
+    src/core/launch/GameLauncher.h
+    src/core/launch/GameLauncher.cpp
+)
+
+target_include_directories(veyra_core PUBLIC src)
+target_link_libraries(veyra_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent ZLIB::ZLIB)
+target_compile_definitions(veyra_core PUBLIC VEYRA_VERSION="${PROJECT_VERSION}")
+
+add_executable(veyra
+    src/main.cpp
+    src/ui/AppController.h
+    src/ui/AppController.cpp
+    src/ui/Theme.h
+    src/ui/Theme.cpp
+    src/ui/IconImageProvider.h
+    src/ui/IconImageProvider.cpp
+)
+
+target_link_libraries(veyra PRIVATE
+    veyra_core
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+)
+
+if(Qt6LinguistTools_FOUND)
+    qt_add_translations(veyra
+        TS_FILES
+            translations/veyra_zh_CN.ts
+        RESOURCE_PREFIX "/i18n"
+    )
+else()
+    message(WARNING "Qt Linguist tools were not found: the interface will stay in English.")
+endif()
+
+qt_add_resources(veyra "data"
+    PREFIX "/"
+    BASE "data"
+    FILES
+        data/veyra.desktop
+)
+
+qt_add_resources(veyra "qml"
+    PREFIX "/"
+    BASE "qml"
+    FILES
+        qml/Main.qml
+        qml/components/ActivityBar.qml
+        qml/components/AppButton.qml
+        qml/components/AppCard.qml
+        qml/components/DownloadProgress.qml
+        qml/components/EmptyState.qml
+        qml/components/Icon.qml
+        qml/components/MessageBanner.qml
+        qml/components/NavButton.qml
+        qml/components/PageHeader.qml
+        qml/components/SettingRow.qml
+        qml/components/StatusPill.qml
+        qml/pages/OverviewPage.qml
+        qml/pages/InstancesPage.qml
+        qml/pages/ModsPage.qml
+        qml/pages/AccountsPage.qml
+        qml/pages/SettingsPage.qml
+)
+
+install(TARGETS veyra RUNTIME DESTINATION bin)
+install(FILES data/veyra.desktop DESTINATION share/applications)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

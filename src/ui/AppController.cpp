@@ -1,0 +1,1694 @@
+#include "ui/AppController.h"
+
+#include "core/JsonUtil.h"
+#include "core/Paths.h"
+#include "core/Format.h"
+#include "core/launch/GameLog.h"
+#include "core/launch/LaunchBuilder.h"
+#include "core/minecraft/VersionMeta.h"
+
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QLocale>
+#include <QQmlEngine>
+#include <QRegularExpression>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QTimer>
+#include <QUuid>
+#include <QUrl>
+
+
+// Turns the markdown of a project page into readable plain text.
+QString plainText(const QString &markdown)
+{
+    QString text = markdown;
+    // Remove the HTML tags of the readme.
+    text.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
+    // [label](url) -> label
+    QRegularExpression link(QStringLiteral("\\[([^\\]]*)\\]\\([^)]*\\)"));
+    text.replace(link, QStringLiteral("\\1"));
+    // Images and headings lose their markers.
+    text.remove(QRegularExpression(QStringLiteral("!\\[[^]]*\\]\\([^)]*\\)")));
+    text.remove(QRegularExpression(QStringLiteral("(?m)^#{1,6}\\s*")));
+    text.remove(QLatin1Char('`'));
+    text.remove(QRegularExpression(QStringLiteral("\\*\\*")));
+    return text.trimmed();
+}
+
+
+AppController::AppController(QObject *parent)
+    : QObject(parent)
+    , m_settings(new Settings(this))
+    , m_instances(new InstanceManager(this))
+    , m_versions(new VersionCatalog(this))
+    , m_java(new JavaDetector(this))
+    , m_accounts(new AccountManager(this))
+    , m_installer(new VersionInstaller(this))
+    , m_game(new GameLauncher(this))
+    , m_modrinth(new ModrinthApi(this))
+    , m_mods(new ModManager(this))
+    , m_loaders(new LoaderManager(this))
+    , m_modpacks(new ModpackInstaller(this))
+    , m_installLoaders(new LoaderManager(this))
+    , m_installFlowLoaders(new LoaderManager(this))
+    , m_transfers(new InstanceTransfer(this))
+{
+    cleanupStagingDirectories();
+
+    m_mods->setApi(m_modrinth);
+    m_translator = new QTranslator(this);
+
+    // Every download of the launcher reports its progress here, so that one
+    // bar can show all of them.
+    connect(m_installer, &VersionInstaller::runningChanged, this, &AppController::updateDownloadState);
+    connect(m_installer, &VersionInstaller::progressChanged, this, &AppController::updateDownloadState);
+    connect(m_installer, &VersionInstaller::stageChanged, this, &AppController::updateDownloadState);
+    connect(m_installer, &VersionInstaller::detailChanged, this, &AppController::updateDownloadState);
+    connect(m_mods, &ModManager::busyChanged, this, &AppController::updateDownloadState);
+    connect(m_mods, &ModManager::progressChanged, this, &AppController::updateDownloadState);
+    connect(m_mods, &ModManager::statusChanged, this, &AppController::updateDownloadState);
+    connect(m_loaders, &LoaderManager::busyChanged, this, &AppController::updateDownloadState);
+    connect(m_loaders, &LoaderManager::progressChanged, this, &AppController::updateDownloadState);
+    connect(m_loaders, &LoaderManager::statusChanged, this, &AppController::updateDownloadState);
+    connect(m_modpacks, &ModpackInstaller::runningChanged, this, &AppController::updateDownloadState);
+    connect(m_modpacks, &ModpackInstaller::progressChanged, this, &AppController::updateDownloadState);
+    connect(m_modpacks, &ModpackInstaller::statusChanged, this, &AppController::updateDownloadState);
+    connect(m_transfers, &InstanceTransfer::runningChanged, this, &AppController::updateDownloadState);
+    connect(m_transfers, &InstanceTransfer::progressChanged, this, &AppController::updateDownloadState);
+    connect(m_transfers, &InstanceTransfer::statusChanged, this, &AppController::updateDownloadState);
+    connect(m_accounts, &AccountManager::injectorProgressChanged, this,
+            &AppController::updateDownloadState);
+
+    connect(m_settings, &Settings::uiLanguageChanged, this, [this] {
+        applyUiLanguage();
+    });
+
+    connect(m_modrinth, &ModrinthApi::searchFinished, this,
+            [this](const QVector<ModrinthProject> &projects) {
+                QVariantList results;
+                for (const ModrinthProject &project : projects) {
+                    QVariantMap map;
+                    map.insert(QStringLiteral("id"), project.id);
+                    map.insert(QStringLiteral("slug"), project.slug);
+                    map.insert(QStringLiteral("title"), project.title);
+                    map.insert(QStringLiteral("description"), project.description);
+                    map.insert(QStringLiteral("author"), project.author);
+                    map.insert(QStringLiteral("iconUrl"), project.iconUrl);
+                    map.insert(QStringLiteral("license"), project.license);
+                    map.insert(QStringLiteral("categories"), project.categories);
+                    map.insert(QStringLiteral("downloads"), project.downloads);
+                    map.insert(QStringLiteral("follows"), project.follows);
+                    results.append(map);
+                }
+                m_modResults = results;
+                m_modSearchRunning = false;
+                emit modResultsChanged();
+                emit modSearchRunningChanged();
+                setModStatus(results.isEmpty() ? tr("No projects matched the search.")
+                                              : tr("%1 project(s) found.").arg(results.size()));
+            });
+    // Only the version that the user picked in the project page is installed
+    // here; the versions of the dependencies are handled by the mod manager.
+    connect(m_modrinth, &ModrinthApi::versionFinished, this,
+            [this](const ModrinthVersion &version) {
+                if (m_pendingModVersionId.isEmpty() || version.id != m_pendingModVersionId)
+                    return;
+                m_pendingModVersionId.clear();
+                const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+                if (gameDir.isEmpty()) {
+                    setModStatus({}, tr("The instance has no game directory."));
+                    return;
+                }
+                m_mods->install(m_activeInstanceId, gameDir, version);
+            });
+    connect(m_modrinth, &ModrinthApi::versionsFinished, this,
+            [this](const QString &, const QVector<ModrinthVersion> &versions) {
+                if (versions.isEmpty()) {
+                    setModStatus({}, tr("No compatible version of this project was found."));
+                    return;
+                }
+                const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+                if (gameDir.isEmpty()) {
+                    setModStatus({}, tr("The instance has no game directory."));
+                    return;
+                }
+                m_mods->install(m_activeInstanceId, gameDir, versions.first());
+            });
+    connect(m_modrinth, &ModrinthApi::projectFinished, this,
+            [this](const ModrinthProject &project) {
+                QVariantMap details;
+                details.insert(QStringLiteral("id"), project.id);
+                details.insert(QStringLiteral("slug"), project.slug);
+                details.insert(QStringLiteral("title"), project.title);
+                details.insert(QStringLiteral("description"), project.description);
+                details.insert(QStringLiteral("body"), plainText(project.body));
+                details.insert(QStringLiteral("author"), project.author);
+                details.insert(QStringLiteral("iconUrl"), project.iconUrl);
+                details.insert(QStringLiteral("license"), project.license);
+                details.insert(QStringLiteral("categories"), project.categories);
+                details.insert(QStringLiteral("gameVersions"), project.gameVersions);
+                details.insert(QStringLiteral("loaders"), project.loaders);
+                details.insert(QStringLiteral("downloads"), project.downloads);
+                details.insert(QStringLiteral("follows"), project.follows);
+                details.insert(QStringLiteral("issuesUrl"), project.issuesUrl);
+                details.insert(QStringLiteral("sourceUrl"), project.sourceUrl);
+                details.insert(QStringLiteral("gallery"), project.gallery);
+                details.insert(QStringLiteral("team"), project.team);
+                m_modDetails = details;
+                emit modDetailsChanged();
+            });
+    connect(m_modrinth, &ModrinthApi::failed, this, [this](const QString &error) {
+        m_modSearchRunning = false;
+        emit modSearchRunningChanged();
+        setModStatus({}, error);
+    });
+
+    connect(m_mods, &ModManager::logMessage, this, &AppController::setStatusMessage);
+    connect(m_mods, &ModManager::installedChanged, this, &AppController::refreshModsForActiveInstance);
+    connect(m_mods, &ModManager::statusChanged, this, [this] {
+        setModStatus(m_mods->status(), m_mods->error());
+    });
+    connect(m_mods, &ModManager::errorChanged, this, [this] {
+        setModStatus(m_mods->status(), m_mods->error());
+    });
+    connect(m_mods, &ModManager::finished, this, [this](const QString &) {
+        refreshModsForActiveInstance();
+        setModStatus(tr("Mods installed."));
+    });
+    connect(m_mods, &ModManager::failed, this, [this](const QString &error) {
+        setModStatus({}, error);
+    });
+
+    connect(m_loaders, &LoaderManager::logMessage, this, &AppController::setStatusMessage);
+    connect(m_loaders, &LoaderManager::statusChanged, this, [this] {
+        setModStatus(m_loaders->status(), m_loaders->error());
+    });
+    connect(m_loaders, &LoaderManager::errorChanged, this, [this] {
+        setModStatus(m_loaders->status(), m_loaders->error());
+    });
+    connect(m_loaders, &LoaderManager::versionsReady, this,
+            [this](const QString &type, const QVariantList &versions) {
+                m_loaderVersions = versions;
+                emit loaderVersionsChanged();
+                setModStatus(tr("%1 loader versions available.").arg(type));
+            });
+
+    // The installation of a new instance uses its own loader manager, so that
+    // the requests of the mod page cannot interfere with it.
+    connect(m_installFlowLoaders, &LoaderManager::versionsReady, this,
+            [this](const QString &type, const QVariantList &versions) {
+                m_installLoaderPending = false;
+                if (versions.isEmpty()) {
+                    setModStatus({}, tr("No %1 loader version is available for Minecraft %2. "
+                                        "Snapshot versions usually have no loader release.")
+                                             .arg(type, m_pendingInstallVersion));
+                    return;
+                }
+                // The version that was picked in the dialog wins; without
+                // one the newest stable release is used.
+                QString chosen = m_pendingInstallLoaderVersion;
+                if (chosen.isEmpty()) {
+                    chosen = versions.first().toMap().value(QStringLiteral("version")).toString();
+                    for (const QVariant &value : versions) {
+                        const QVariantMap map = value.toMap();
+                        if (map.value(QStringLiteral("stable")).toBool()) {
+                            chosen = map.value(QStringLiteral("version")).toString();
+                            break;
+                        }
+                    }
+                } else {
+                    bool known = false;
+                    for (const QVariant &value : versions) {
+                        if (value.toMap().value(QStringLiteral("version")).toString() == chosen) {
+                            known = true;
+                            break;
+                        }
+                    }
+                    if (!known) {
+                        setModStatus({}, tr("The loader version %1 is not available for "
+                                            "Minecraft %2.")
+                                         .arg(chosen, m_pendingInstallVersion));
+                        return;
+                    }
+                }
+                setStatusMessage(tr("Installing the %1 loader %2…").arg(type, chosen));
+                m_installFlowLoaders->install(type, m_pendingInstallVersion, chosen,
+                                              m_pendingInstallId, m_pendingInstallGameDir,
+                                              m_pendingInstallJava);
+            });
+
+    const auto loaderFinished = [this](LoaderManager *manager, const QString &instanceId) {
+        m_instances->setLoader(instanceId, manager->type(), manager->loaderVersion(),
+                               manager->launchVersionId());
+        updateActiveInstance();
+        refreshModsForActiveInstance();
+        setModStatus(tr("%1 %2 installed.").arg(manager->type(), manager->loaderVersion()));
+    };
+    connect(m_loaders, &LoaderManager::finished, this,
+            [this, loaderFinished](const QString &instanceId) {
+                loaderFinished(m_loaders, instanceId);
+
+        // A modpack import continues once its loader is in place.
+        if (!m_pendingModpack.isEmpty()) {
+            const ModpackInfo pack = m_pendingModpack;
+            const QVariantMap instance = m_instances->findById(instanceId);
+            const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+            if (!gameDir.isEmpty())
+                m_modpacks->install(pack, instanceId, gameDir);
+        }
+    });
+    connect(m_installFlowLoaders, &LoaderManager::finished, this,
+            [this, loaderFinished](const QString &instanceId) {
+                loaderFinished(m_installFlowLoaders, instanceId);
+            });
+    connect(m_installFlowLoaders, &LoaderManager::failed, this, [this](const QString &error) {
+        setModStatus({}, error);
+    });
+    connect(m_loaders, &LoaderManager::failed, this, [this](const QString &error) {
+        setModStatus({}, error);
+    });
+    connect(m_modpacks, &ModpackInstaller::logMessage, this, &AppController::setStatusMessage);
+    connect(m_modpacks, &ModpackInstaller::statusChanged, this, [this] {
+        setModStatus(m_modpacks->status(), m_modpacks->error());
+    });
+    connect(m_modpacks, &ModpackInstaller::errorChanged, this, [this] {
+        setModStatus(m_modpacks->status(), m_modpacks->error());
+    });
+    connect(m_modpacks, &ModpackInstaller::finished, this, [this](const QString &instanceId) {
+        m_pendingModpack = {};
+        m_pendingModpackInstanceId.clear();
+        setModStatus(tr("The modpack was imported."));
+        updateActiveInstance();
+    });
+    connect(m_modpacks, &ModpackInstaller::failed, this, [this](const QString &error) {
+        setModStatus({}, error);
+    });
+
+    connect(m_transfers, &InstanceTransfer::logMessage, this, &AppController::setStatusMessage);
+    connect(m_transfers, &InstanceTransfer::statusChanged, this,
+            &AppController::transferProgressChanged);
+    connect(m_transfers, &InstanceTransfer::progressChanged, this,
+            &AppController::transferProgressChanged);
+    connect(m_transfers, &InstanceTransfer::failed, this, [this](const QString &error) {
+        setStatusMessage(error);
+        setModStatus({}, error);
+    });
+    connect(m_transfers, &InstanceTransfer::finished, this, [this](const QString &instanceId) {
+        m_instances->reload();
+        m_settings->setLastInstanceId(instanceId);
+        updateActiveInstance();
+        setStatusMessage(tr("The instance is ready."));
+        setModStatus(tr("The instance is ready."));
+    });
+
+    connect(m_settings, &Settings::lastInstanceIdChanged, this,
+            &AppController::updateActiveInstance);
+    connect(m_instances, &InstanceManager::countChanged, this, [this] {
+        updateActiveInstance();
+        updateJavaStatus();
+    });
+    connect(m_instances, &InstanceManager::instanceRemoved, this,
+            [this](const QString &) { updateActiveInstance(); });
+
+    connect(m_settings, &Settings::javaPathChanged, this, [this] {
+        m_java->detect(m_settings->javaPath());
+        updateJavaStatus();
+    });
+    connect(m_settings, &Settings::effectiveClientIdChanged, this, [this] {
+        m_accounts->setClientIdConfigured(!effectiveClientId().isEmpty());
+    });
+    m_accounts->setClientIdConfigured(!effectiveClientId().isEmpty());
+
+    connect(m_java, &JavaDetector::installationsChanged, this,
+            &AppController::updateJavaStatus);
+    connect(m_java, &JavaDetector::detectingChanged, this, &AppController::updateJavaStatus);
+    connect(m_java, &JavaDetector::errorChanged, this, &AppController::updateJavaStatus);
+    connect(m_java, &JavaDetector::detectionFinished, this, &AppController::updateJavaStatus);
+
+    // The loader versions of the install dialog use a separate loader manager
+    // so that they do not interfere with the mod page.
+    connect(m_installLoaders, &LoaderManager::versionsReady, this,
+            [this](const QString &type, const QVariantList &versions) {
+                m_installLoaderVersions = versions;
+                emit installLoaderVersionsChanged();
+                if (versions.isEmpty()) {
+                    setModStatus({}, tr("No %1 loader version is available for this Minecraft "
+                                        "version.").arg(type));
+                }
+            });
+    connect(m_installLoaders, &LoaderManager::failed, this, [this](const QString &error) {
+        setModStatus({}, error);
+    });
+
+    connect(m_installer, &VersionInstaller::finished, this, [this](const QString &instanceId) {
+        if (instanceId != m_pendingInstallId)
+            return;
+        QString error;
+        const QString created = m_instances->createInstance(
+            m_pendingInstallId, m_pendingInstallName, m_pendingInstallVersion,
+            m_pendingSummary.type, m_pendingInstallGameDir, &error);
+        if (created.isEmpty()) {
+            setInstallError(error.isEmpty() ? tr("Could not create the instance.") : error);
+            return;
+        }
+
+        QFile::remove(QDir(Paths::instanceDir(created))
+                          .filePath(QStringLiteral(".veyra-installing")));
+        m_hasPendingSummary = false;
+        m_pendingSummary = {};
+        m_settings->setLastInstanceId(created);
+        updateActiveInstance();
+        setInstallError({});
+        if (m_installCanceled) {
+            m_installCanceled = false;
+            emit installCanceledChanged();
+        }
+        setStatusMessage(tr("Minecraft %1 is installed.").arg(m_pendingInstallVersion));
+        emit installCompleted(created);
+
+        m_pendingInstallJava = javaForInstance(created);
+
+        // A modpack import installs its own loader and then its files.
+        if (!m_pendingModpack.isEmpty()) {
+            const ModpackInfo pack = m_pendingModpack;
+            m_pendingModpackInstanceId = created;
+            if (!pack.loaderType.isEmpty() && !pack.loaderVersion.isEmpty()) {
+                setStatusMessage(tr("Installing the %1 loader…").arg(pack.loaderType));
+                m_loaders->install(pack.loaderType, pack.minecraftVersion, pack.loaderVersion,
+                                   created, m_pendingInstallGameDir, m_pendingInstallJava);
+            } else {
+                m_modpacks->install(pack, created, m_pendingInstallGameDir);
+            }
+            return;
+        }
+
+        // Install the requested mod loader into the new instance.
+        if (!m_pendingInstallLoader.isEmpty()) {
+            setStatusMessage(tr("Installing the %1 loader…").arg(m_pendingInstallLoader));
+            m_installLoaderPending = true;
+            m_installFlowLoaders->loadVersions(m_pendingInstallLoader, m_pendingInstallVersion);
+        }
+    });
+    connect(m_installer, &VersionInstaller::failed, this, [this](const QString &error) {
+        setInstallError(error);
+        setStatusMessage(tr("Installation failed."));
+    });
+    connect(m_installer, &VersionInstaller::canceled, this, [this] {
+        m_installCanceled = true;
+        emit installCanceledChanged();
+        setStatusMessage(tr("Installation canceled. Partial files are kept for retrying."));
+    });
+    connect(m_installer, &VersionInstaller::logMessage, this, [](const QString &) {
+        // Detailed installer logging stays in the task panel; tokens never pass here.
+    });
+
+    connect(m_accounts, &AccountManager::credentialsReady, this,
+            [this](const AuthResult &result) { continueLaunch(result); });
+    connect(m_accounts, &AccountManager::launchPreparationFailed, this,
+            [this](const QString &error) { failLaunch(error); });
+    connect(m_accounts, &AccountManager::accountChanged, this, [this] {
+        emit statusMessageChanged();
+    });
+    // While a launch is being prepared the status of the account (token
+    // renewal for example) is the interesting part.
+    connect(m_accounts, &AccountManager::statusChanged, this, [this] {
+        const QString status = m_accounts->status();
+        if (m_launching && !status.isEmpty())
+            setStatusMessage(status);
+    });
+
+    // The log of the game is refreshed while it runs.
+    m_logTimer = new QTimer(this);
+    m_logTimer->setInterval(1500);
+    connect(m_logTimer, &QTimer::timeout, this, &AppController::updateGameLog);
+
+    connect(m_game, &GameLauncher::runningChanged, this, [this] {
+        emit gameRunningChanged();
+        if (m_game->isRunning()) {
+            m_launching = false;
+            emit launchingChanged();
+            m_logTimer->start();
+            if (!m_pendingLaunchId.isEmpty()) {
+                m_instances->markPlayed(m_pendingLaunchId);
+                updateActiveInstance();
+                setStatusMessage(tr("Minecraft is running."));
+                m_pendingLaunchId.clear();
+            }
+        }
+    });
+    connect(m_game, &GameLauncher::startFailed, this, [this](const QString &error) {
+        failLaunch(error);
+    });
+    connect(m_game, &GameLauncher::finished, this,
+            [this](int exitCode, bool normalExit) {
+                m_pendingLaunchId.clear();
+                m_launching = false;
+                emit launchingChanged();
+                if (!normalExit || exitCode != 0) {
+                    setLaunchError(tr("Minecraft exited with code %1. See the launch log for details.")
+                                       .arg(exitCode));
+                    setStatusMessage(tr("Minecraft exited with an error."));
+                } else {
+                    setLaunchError({});
+                    setStatusMessage(tr("Minecraft exited."));
+                }
+            });
+    connect(m_game, &GameLauncher::stateTextChanged, this, [this] {
+        if (!m_game->isRunning())
+            emit statusMessageChanged();
+    });
+
+    updateActiveInstance();
+    updateJavaStatus();
+    m_versions->ensureLoaded();
+    QTimer::singleShot(0, this, [this] { m_java->detect(m_settings->javaPath()); });
+}
+
+QString AppController::appVersion() const
+{
+    return QStringLiteral(VEYRA_VERSION);
+}
+
+QString AppController::javaSummary() const
+{
+    const QVariantList installations = m_java->installations();
+    const QString selectedPath = m_settings->javaPath();
+
+    if (!selectedPath.isEmpty()) {
+        for (const QVariant &value : installations) {
+            const QVariantMap map = value.toMap();
+            if (QFileInfo(map.value(QStringLiteral("path")).toString()).absoluteFilePath()
+                != QFileInfo(selectedPath).absoluteFilePath()) {
+                continue;
+            }
+            if (map.value(QStringLiteral("valid")).toBool())
+                return tr("%1 (selected)").arg(map.value(QStringLiteral("label")).toString());
+            return tr("Selected Java is unusable");
+        }
+        return m_java->isDetecting() ? tr("Checking selected Java…")
+                                     : tr("Selected Java was not detected");
+    }
+
+    for (const QVariant &value : installations) {
+        const QVariantMap map = value.toMap();
+        if (map.value(QStringLiteral("valid")).toBool())
+            return tr("%1 · Automatic").arg(map.value(QStringLiteral("label")).toString());
+    }
+
+    if (m_java->isDetecting())
+        return tr("Detecting Java…");
+    if (!m_java->error().isEmpty())
+        return tr("No usable Java found");
+    return tr("No Java detected");
+}
+
+QString AppController::javaDetail() const
+{
+    if (m_java->isDetecting())
+        return tr("Scanning PATH, JAVA_HOME and system Java installations…");
+
+    int valid = 0;
+    int invalid = 0;
+    for (const QVariant &value : m_java->installations()) {
+        if (value.toMap().value(QStringLiteral("valid")).toBool())
+            ++valid;
+        else
+            ++invalid;
+    }
+    if (valid == 0 && invalid == 0)
+        return m_java->error().isEmpty() ? tr("No Java installations found.") : m_java->error();
+
+    if (invalid > 0)
+        return tr("%1 usable and %2 unusable Java installation(s).").arg(valid).arg(invalid);
+    return tr("%1 Java installation(s) detected.").arg(valid);
+}
+
+bool AppController::javaReady() const
+{
+    if (!m_settings->javaPath().isEmpty()) {
+        for (const QVariant &value : m_java->installations()) {
+            const QVariantMap map = value.toMap();
+            if (QFileInfo(map.value(QStringLiteral("path")).toString()).absoluteFilePath()
+                == QFileInfo(m_settings->javaPath()).absoluteFilePath()) {
+                return map.value(QStringLiteral("valid")).toBool();
+            }
+        }
+        return false;
+    }
+
+    for (const QVariant &value : m_java->installations()) {
+        if (value.toMap().value(QStringLiteral("valid")).toBool())
+            return true;
+    }
+    return false;
+}
+
+QVariantMap AppController::activeInstanceJava() const
+{
+    if (m_activeInstance.isEmpty()) {
+        return {
+            {QStringLiteral("summary"), javaSummary()},
+            {QStringLiteral("detail"), javaDetail()},
+            {QStringLiteral("ready"), javaReady()},
+            {QStringLiteral("requiredMajor"), 0},
+            {QStringLiteral("path"), QString()},
+        };
+    }
+
+    VersionMeta meta;
+    QString error;
+    if (!loadMetaForInstance(m_activeInstance, &meta, &error)) {
+        return {
+            {QStringLiteral("summary"), tr("Java requirement unavailable")},
+            {QStringLiteral("detail"), error},
+            {QStringLiteral("ready"), false},
+            {QStringLiteral("requiredMajor"), 0},
+            {QStringLiteral("path"), QString()},
+        };
+    }
+
+    const int required = meta.javaMajorVersion > 0 ? meta.javaMajorVersion : 8;
+    const QString path = findJavaForMajor(required, &error);
+    if (path.isEmpty()) {
+        return {
+            {QStringLiteral("summary"), tr("Java %1 required").arg(required)},
+            {QStringLiteral("detail"), error},
+            {QStringLiteral("ready"), false},
+            {QStringLiteral("requiredMajor"), required},
+            {QStringLiteral("path"), QString()},
+        };
+    }
+
+    QString label;
+    for (const JavaInfo &info : m_java->detected()) {
+        if (info.valid && QFileInfo(info.path).absoluteFilePath()
+                              == QFileInfo(path).absoluteFilePath()) {
+            label = info.label();
+            break;
+        }
+    }
+    if (label.isEmpty())
+        label = tr("Java %1").arg(required);
+
+    return {
+        {QStringLiteral("summary"), label},
+        {QStringLiteral("detail"),
+         tr("Minecraft %1 requires Java %2 or newer.").arg(meta.id).arg(required)},
+        {QStringLiteral("ready"), true},
+        {QStringLiteral("requiredMajor"), required},
+        {QStringLiteral("path"), path},
+    };
+}
+
+bool AppController::gameRunning() const
+{
+    return m_game->isRunning();
+}
+
+void AppController::updateActiveInstance()
+{
+    QString id = m_settings->lastInstanceId();
+    QVariantMap instance = m_instances->findById(id);
+
+    if (instance.isEmpty() && m_instances->count() > 0) {
+        id = m_instances->ids().value(0);
+        instance = m_instances->findById(id);
+        if (!instance.isEmpty())
+            m_settings->setLastInstanceId(id);
+    }
+
+    if (id == m_activeInstanceId && instance == m_activeInstance)
+        return;
+    m_activeInstanceId = id;
+    m_activeInstance = instance;
+    emit activeInstanceChanged();
+    emit activeInstanceJavaChanged();
+    refreshModsForActiveInstance();
+    // The log of the last run is shown right away.
+    updateGameLog();
+}
+
+void AppController::selectInstance(const QString &id)
+{
+    if (m_instances->findById(id).isEmpty())
+        return;
+    m_settings->setLastInstanceId(id);
+    updateActiveInstance();
+}
+
+void AppController::updateJavaStatus()
+{
+    emit javaStatusChanged();
+    emit activeInstanceJavaChanged();
+}
+
+void AppController::startInstall(const QString &versionId, const QString &instanceName,
+                                 const QString &loaderType, const QString &loaderVersion)
+{
+    if (m_installer->isRunning())
+        return;
+
+    m_versions->ensureLoaded();
+    const VersionSummary *summary = m_versions->find(versionId);
+    if (!summary) {
+        setInstallError(tr("The version list is not ready or version %1 is unknown. "
+                           "Refresh the version list and try again.")
+                            .arg(versionId));
+        return;
+    }
+
+    const QString name = instanceName.trimmed().isEmpty()
+        ? tr("Minecraft %1").arg(versionId)
+        : instanceName.trimmed();
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString gameDir = Paths::gameDirForName(Paths::uniqueGameDirName(name));
+
+    m_pendingInstallId = id;
+    m_pendingInstallName = name;
+    m_pendingInstallVersion = summary->id;
+    m_pendingInstallGameDir = gameDir;
+    m_pendingInstallLoader = loaderType.trimmed().toLower();
+    m_pendingInstallLoaderVersion = loaderVersion.trimmed();
+    m_pendingSummary = *summary;
+    m_hasPendingSummary = true;
+
+    setInstallError({});
+    if (m_installCanceled) {
+        m_installCanceled = false;
+        emit installCanceledChanged();
+    }
+    setStatusMessage(tr("Installing Minecraft %1…").arg(summary->id));
+    emit installStarted();
+    m_installer->install(*summary, id);
+}
+
+void AppController::retryInstall()
+{
+    if (m_installer->isRunning() || !m_hasPendingSummary)
+        return;
+
+    setInstallError({});
+    if (m_installCanceled) {
+        m_installCanceled = false;
+        emit installCanceledChanged();
+    }
+    setStatusMessage(tr("Retrying Minecraft %1 installation…").arg(m_pendingInstallVersion));
+    emit installStarted();
+    m_installer->install(m_pendingSummary, m_pendingInstallId);
+}
+
+void AppController::cancelInstall()
+{
+    if (m_installer->isRunning())
+        m_installer->cancel();
+}
+
+bool AppController::removeInstance(const QString &id)
+{
+    if (m_game->isRunning() && m_pendingLaunchId == id) {
+        setStatusMessage(tr("Stop Minecraft before removing this instance."));
+        return false;
+    }
+    if (m_pendingInstallId == id && m_installer->isRunning()) {
+        setStatusMessage(tr("Cancel the installation before removing this instance."));
+        return false;
+    }
+
+    if (!m_instances->removeInstance(id, true)) {
+        setStatusMessage(m_instances->lastError());
+        return false;
+    }
+
+    if (m_settings->lastInstanceId() == id)
+        m_settings->setLastInstanceId({});
+    updateActiveInstance();
+    setStatusMessage(tr("Instance removed."));
+    return true;
+}
+
+void AppController::ensureVersions()
+{
+    m_versions->ensureLoaded();
+}
+
+void AppController::refreshVersions()
+{
+    m_versions->refresh();
+}
+
+void AppController::detectJava()
+{
+    m_java->detect(m_settings->javaPath());
+}
+
+void AppController::setJavaPath(const QString &path)
+{
+    m_settings->setJavaPath(path);
+}
+
+void AppController::clearJavaPath()
+{
+    m_settings->setJavaPath({});
+}
+
+QString AppController::effectiveClientId() const
+{
+    return m_settings->effectiveClientId();
+}
+
+void AppController::signInMicrosoft()
+{
+    m_accounts->signIn(effectiveClientId(), m_settings->tenant());
+}
+
+void AppController::cancelMicrosoftSignIn()
+{
+    m_accounts->cancelSignIn();
+}
+
+void AppController::signInYggdrasilOauthCode(const QString &clientId,
+                                              const QString &clientSecret,
+                                              const QString &redirectUri)
+{
+    m_accounts->signInYggdrasilOauthCode(clientId, clientSecret, redirectUri);
+}
+
+void AppController::signOutMicrosoft()
+{
+    m_accounts->signOut();
+}
+
+void AppController::refreshMicrosoftSession()
+{
+    m_accounts->refreshAccount(effectiveClientId(), m_settings->tenant());
+}
+
+QString AppController::findJavaForMajor(int requiredMajor, QString *error) const
+{
+    const QVector<JavaInfo> &detected = m_java->detected();
+    const QString selectedPath = m_settings->javaPath();
+
+    if (!selectedPath.isEmpty()) {
+        for (const JavaInfo &info : detected) {
+            if (QFileInfo(info.path).absoluteFilePath()
+                != QFileInfo(selectedPath).absoluteFilePath()) {
+                continue;
+            }
+            if (!info.valid) {
+                *error = tr("The selected Java installation is not usable: %1")
+                             .arg(info.error);
+                return {};
+            }
+            if (info.majorVersion < requiredMajor) {
+                *error = tr("This Minecraft version requires Java %1 or newer, but the selected "
+                            "installation is Java %2.")
+                             .arg(requiredMajor)
+                             .arg(info.majorVersion);
+                return {};
+            }
+            return info.path;
+        }
+        *error = m_java->isDetecting()
+            ? tr("Java is still being detected. Try again in a moment.")
+            : tr("The selected Java executable was not detected: %1").arg(selectedPath);
+        return {};
+    }
+
+    const JavaInfo *exact = nullptr;
+    const JavaInfo *newer = nullptr;
+    for (const JavaInfo &info : detected) {
+        if (!info.valid)
+            continue;
+        if (info.majorVersion == requiredMajor) {
+            exact = &info;
+            break;
+        }
+        if (info.majorVersion > requiredMajor
+            && (!newer || info.majorVersion < newer->majorVersion)) {
+            newer = &info;
+        }
+    }
+    if (exact)
+        return exact->path;
+    if (newer)
+        return newer->path;
+
+    QStringList available;
+    for (const JavaInfo &info : detected) {
+        if (info.valid)
+            available.append(QString::number(info.majorVersion));
+    }
+    if (m_java->isDetecting())
+        *error = tr("Java is still being detected. Try again in a moment.");
+    else if (available.isEmpty())
+        *error = tr("No usable Java installation was found. This Minecraft version requires Java %1.")
+                     .arg(requiredMajor);
+    else
+        *error = tr("This Minecraft version requires Java %1, but only Java %2 was found.")
+                     .arg(requiredMajor)
+                     .arg(available.join(QStringLiteral(", ")));
+    return {};
+}
+
+bool AppController::loadMetaForInstance(const QVariantMap &instance, VersionMeta *meta,
+                                        QString *error) const
+{
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    const QString versionId = instance.value(QStringLiteral("versionId")).toString();
+    if (gameDir.isEmpty() || versionId.isEmpty()) {
+        *error = tr("The instance metadata is incomplete.");
+        return false;
+    }
+
+    const QString path = QDir(Paths::versionsDir()).filePath(versionId + QLatin1Char('/')
+                                                             + versionId
+                                                             + QStringLiteral(".json"));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = tr("The version metadata is missing: %1. Reinstall the instance.").arg(path);
+        return false;
+    }
+
+    QString parseError;
+    *meta = VersionMeta::parse(file.readAll(), &parseError);
+    if (!meta->isValid()) {
+        *error = tr("The version metadata could not be parsed: %1").arg(parseError);
+        return false;
+    }
+
+    // A mod loader version (Forge, NeoForge) has its own version JSON that
+    // inherits the Minecraft version.
+    const QString launchVersionId = instance.value(QStringLiteral("launchVersionId")).toString();
+    if (launchVersionId.isEmpty() || launchVersionId == versionId)
+        return true;
+
+    const QString launchPath = QDir(Paths::versionsDir())
+                                   .filePath(launchVersionId + QLatin1Char('/')
+                                             + launchVersionId + QStringLiteral(".json"));
+    QFile launchFile(launchPath);
+    if (!launchFile.open(QIODevice::ReadOnly)) {
+        *error = tr("The version metadata of the mod loader is missing: %1. Reinstall the "
+                    "loader.").arg(launchPath);
+        return false;
+    }
+    const VersionMeta loaderMeta = VersionMeta::parse(launchFile.readAll(), &parseError);
+    if (!loaderMeta.isValid()) {
+        *error = tr("The version metadata of the mod loader could not be parsed: %1")
+                     .arg(parseError);
+        return false;
+    }
+    *meta = VersionMeta::merge(*meta, loaderMeta);
+    return true;
+}
+
+void AppController::playInstance(const QString &id)
+{
+    if (m_game->isRunning()) {
+        setLaunchError(tr("Minecraft is already running."));
+        return;
+    }
+    if (m_launching)
+        return;
+
+    const QVariantMap instance = m_instances->findById(id);
+    if (instance.isEmpty()) {
+        setLaunchError(tr("The selected instance does not exist."));
+        return;
+    }
+    selectInstance(id);
+    setLaunchError({});
+
+    VersionMeta meta;
+    QString error;
+    if (!loadMetaForInstance(instance, &meta, &error)) {
+        setLaunchError(error);
+        return;
+    }
+
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    // A mod loader version uses the client jar of the Minecraft version it
+    // inherits.
+    const QString clientVersionId = meta.clientVersionId.isEmpty() ? meta.id
+                                                                   : meta.clientVersionId;
+    const QString clientJar = QDir(Paths::versionsDir())
+                                   .filePath(clientVersionId + QLatin1Char('/')
+                                             + clientVersionId + QStringLiteral(".jar"));
+    if (!QFileInfo::exists(clientJar)) {
+        setLaunchError(tr("The Minecraft client jar is missing. Reinstall the instance."));
+        return;
+    }
+    if (!QFileInfo(Paths::assetsDir()).isDir()) {
+        setLaunchError(tr("The assets directory is missing. Reinstall the instance."));
+        return;
+    }
+    const QString assetIndexFile = QDir(Paths::assetsDir()).filePath(
+        QStringLiteral("indexes/") + meta.assetIndex.id + QStringLiteral(".json"));
+    if (!QFileInfo::exists(assetIndexFile)) {
+        setLaunchError(tr("The asset index is missing. Reinstall the instance."));
+        return;
+    }
+    if (!QFileInfo(meta.nativesExtractionDir(gameDir)).isDir()) {
+        setLaunchError(tr("The natives directory is missing. Reinstall the instance."));
+        return;
+    }
+
+    const int requiredJava = meta.javaMajorVersion > 0 ? meta.javaMajorVersion : 8;
+    if (m_java->detected().isEmpty()) {
+        // The runtime list is not ready yet; continue when the detection ends.
+        m_pendingLaunchId = id;
+        connect(m_java, &JavaDetector::detectionFinished, this,
+                &AppController::continuePlayInstance, Qt::UniqueConnection);
+        if (!m_java->isDetecting())
+            m_java->detect(m_settings->javaPath());
+        setStatusMessage(tr("Looking for a Java runtime…"));
+        return;
+    }
+    const QString javaPath = findJavaForMajor(requiredJava, &error);
+    if (javaPath.isEmpty()) {
+        setLaunchError(error);
+        return;
+    }
+
+    if (!m_accounts->signedIn()) {
+        setLaunchError(tr("Sign in before launching Minecraft."));
+        return;
+    }
+    if (!m_accounts->canPlay()) {
+        setLaunchError(tr("Minecraft: Java Edition ownership has not been verified for this account."));
+        return;
+    }
+
+    m_pendingLaunchId = id;
+    m_launching = true;
+    emit launchingChanged();
+    setStatusMessage(tr("Preparing the account session…"));
+    m_accounts->prepareLaunch(effectiveClientId(), m_settings->tenant());
+}
+
+void AppController::continueLaunch(const AuthResult &result)
+{
+    if (m_pendingLaunchId.isEmpty()) {
+        failLaunch(tr("The launch was canceled."));
+        return;
+    }
+
+    const QVariantMap instance = m_instances->findById(m_pendingLaunchId);
+    if (instance.isEmpty()) {
+        failLaunch(tr("The instance disappeared before launch."));
+        return;
+    }
+
+    VersionMeta meta;
+    QString error;
+    if (!loadMetaForInstance(instance, &meta, &error)) {
+        failLaunch(error);
+        return;
+    }
+
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    const int requiredJava = meta.javaMajorVersion > 0 ? meta.javaMajorVersion : 8;
+    const QString javaPath = findJavaForMajor(requiredJava, &error);
+    if (javaPath.isEmpty()) {
+        failLaunch(error);
+        return;
+    }
+
+    LaunchOptions options;
+    options.javaPath = javaPath;
+    // The instance directory holds the data of the game itself.
+    options.gameDir = gameDir;
+    // The assets, the libraries and the version jars are shared and are
+    // passed to the game with the launch arguments.
+    options.assetsDir = Paths::assetsDir();
+    options.libraryDir = Paths::librariesDir();
+    options.versionsDir = Paths::versionsDir();
+    options.nativesDir = meta.nativesRootDir(Paths::versionsDir());
+    // A mod loader version uses the client jar of the Minecraft version it
+    // inherits.
+    const QString clientVersionId = meta.clientVersionId.isEmpty() ? meta.id
+                                                                   : meta.clientVersionId;
+    options.clientJar = QDir(Paths::versionsDir())
+                            .filePath(clientVersionId + QLatin1Char('/')
+                                      + clientVersionId + QStringLiteral(".jar"));
+    options.memoryMb = m_settings->memoryMb();
+    if (meta.logging.isValid()) {
+        options.loggingConfigPath =
+            QDir(Paths::assetsDir()).filePath(QStringLiteral("log_configs/")
+                                              + QFileInfo(meta.logging.file.id).fileName());
+        if (!QFileInfo::exists(options.loggingConfigPath))
+            options.loggingConfigPath.clear();
+    }
+
+    // A mod loader (Fabric / Quilt) replaces the main class and adds its own
+    // libraries and arguments. Forge and NeoForge use their own version JSON
+    // instead, which was merged into the metadata above.
+    const QString loaderType = instance.value(QStringLiteral("loaderType")).toString();
+    if (loaderType == QLatin1String("fabric") || loaderType == QLatin1String("quilt")) {
+        const LoaderProfile loaderProfile = LoaderManager::loadProfile(m_pendingLaunchId);
+        if (loaderProfile.isValid()) {
+            options.loader = loaderProfile;
+            options.hasLoader = true;
+        }
+    }
+
+    const LaunchPlan plan = LaunchBuilder::build(meta, result, options);
+    if (!plan.valid) {
+        failLaunch(plan.error);
+        return;
+    }
+
+    setStatusMessage(tr("Starting Minecraft %1…").arg(meta.id));
+    const QString logPath = QDir(gameDir).filePath(QStringLiteral("logs/veyra-launch.log"));
+    if (!m_game->launch(plan, logPath)) {
+        failLaunch(m_game->lastError());
+        return;
+    }
+    // The process starts asynchronously; runningChanged/startFailed follow.
+}
+
+void AppController::failLaunch(const QString &error)
+{
+    setLaunchError(error);
+    setStatusMessage(error);
+    m_launching = false;
+    m_pendingLaunchId.clear();
+    emit launchingChanged();
+}
+
+void AppController::continuePlayInstance()
+{
+    const QString id = m_pendingLaunchId;
+    m_pendingLaunchId.clear();
+    disconnect(m_java, &JavaDetector::detectionFinished, this, &AppController::continuePlayInstance);
+    if (id.isEmpty())
+        return;
+    playInstance(id);
+}
+
+void AppController::stopGame()
+{
+    if (!m_game->isRunning())
+        return;
+    m_game->stop();
+    setStatusMessage(tr("Stopping Minecraft…"));
+}
+
+bool AppController::renameInstance(const QString &id, const QString &name)
+{
+    if (!m_instances->renameInstance(id, name)) {
+        setModStatus({}, m_instances->lastError());
+        return false;
+    }
+    updateActiveInstance();
+    setModStatus(tr("The instance was renamed."));
+    return true;
+}
+
+void AppController::duplicateInstance(const QString &id, const QString &name)
+{
+    if (m_instances->findById(id).isEmpty()) {
+        setModStatus({}, tr("The instance does not exist."));
+        return;
+    }
+    if (m_transfers->isRunning()) {
+        setModStatus({}, tr("Another instance operation is already running."));
+        return;
+    }
+    m_transfers->duplicateInstance(id, name);
+}
+
+void AppController::exportInstance(const QString &id, const QString &archivePath)
+{
+    if (m_instances->findById(id).isEmpty()) {
+        setModStatus({}, tr("The instance does not exist."));
+        return;
+    }
+    if (m_transfers->isRunning()) {
+        setModStatus({}, tr("Another instance operation is already running."));
+        return;
+    }
+    m_transfers->exportInstance(id, archivePath);
+}
+
+void AppController::importInstance(const QString &archivePath, const QString &name)
+{
+    if (m_transfers->isRunning()) {
+        setModStatus({}, tr("Another instance operation is already running."));
+        return;
+    }
+    m_transfers->importInstance(archivePath, name);
+}
+
+void AppController::importModpack(const QString &path, const QString &instanceName)
+{
+    if (m_installer->isRunning() || m_modpacks->isRunning()) {
+        setModStatus({}, tr("Another installation is already running."));
+        return;
+    }
+
+    ModpackInfo info;
+    QString error;
+    if (!ModpackInstaller::inspect(path, &info, &error)) {
+        setModStatus({}, error.isEmpty() ? tr("The modpack could not be read.") : error);
+        return;
+    }
+
+    m_versions->ensureLoaded();
+    if (!m_versions->find(info.minecraftVersion)) {
+        if (m_versions->isLoading()) {
+            // The manifest is still on its way; continue as soon as it is there.
+            m_pendingModpack = info;
+            m_pendingModpackName = instanceName;
+            connect(m_versions, &VersionCatalog::versionsChanged, this,
+                    &AppController::continueModpackImport, Qt::UniqueConnection);
+            setModStatus(tr("Waiting for the version list…"));
+            return;
+        }
+        setModStatus({}, tr("The modpack needs Minecraft %1, which is not in the version list. "
+                            "Refresh the version list and try again.")
+                             .arg(info.minecraftVersion));
+        return;
+    }
+
+    beginModpackImport(info, instanceName);
+}
+
+void AppController::continueModpackImport()
+{
+    if (m_pendingModpack.isEmpty())
+        return;
+    const ModpackInfo info = m_pendingModpack;
+    const QString name = m_pendingModpackName;
+    m_pendingModpackName.clear();
+
+    if (!m_versions->find(info.minecraftVersion)) {
+        setModStatus({}, tr("The modpack needs Minecraft %1, which is not in the version list.")
+                             .arg(info.minecraftVersion));
+        m_pendingModpack = {};
+        return;
+    }
+    beginModpackImport(info, name);
+}
+
+void AppController::beginModpackImport(const ModpackInfo &info, const QString &instanceName)
+{
+    const QString name = instanceName.trimmed().isEmpty() ? info.name : instanceName.trimmed();
+    m_pendingModpack = info;
+    setModStatus(tr("Importing %1…").arg(info.name));
+    setStatusMessage(tr("Importing the modpack %1…").arg(info.name));
+    startInstall(info.minecraftVersion, name);
+}
+
+QString AppController::activeInstanceLoader() const
+{
+    const QVariantMap instance = m_activeInstance;
+    return instance.value(QStringLiteral("loaderType")).toString();
+}
+
+void AppController::setModStatus(const QString &status, const QString &error)
+{
+    if (m_modStatus != status) {
+        m_modStatus = status;
+        emit modStatusChanged();
+    }
+    if (m_modError != error) {
+        m_modError = error;
+        emit modStatusChanged();
+    }
+}
+
+void AppController::refreshModsForActiveInstance()
+{
+    QVariantList mods;
+    if (!m_activeInstanceId.isEmpty())
+        mods = m_mods->installedMods(m_activeInstanceId,
+                                     m_activeInstance.value(QStringLiteral("gameDir")).toString());
+    if (m_installedMods == mods)
+        return;
+    m_installedMods = mods;
+    emit installedModsChanged();
+}
+
+void AppController::setUiLanguage(const QString &language)
+{
+    m_settings->setUiLanguage(language);
+    applyUiLanguage();
+    emit uiLanguageChanged();
+}
+
+void AppController::applyUiLanguage(QQmlEngine *engine)
+{
+    if (engine)
+        m_engine = engine;
+
+    if (m_translator) {
+        m_translator->load(QString());
+        QCoreApplication::removeTranslator(m_translator);
+    }
+
+    QString language = m_settings->uiLanguage();
+    if (language.isEmpty() || language == QLatin1String("auto")) {
+        language = QLocale::system().name();
+        if (language.startsWith(QLatin1String("zh")))
+            language = QStringLiteral("zh_CN");
+    }
+
+    bool loaded = false;
+    if (language != QLatin1String("en")) {
+        loaded = m_translator->load(QStringLiteral(":/i18n/veyra_") + language);
+        if (!loaded) {
+            const QString shortName = language.section(QLatin1Char('_'), 0, 0);
+            if (shortName != language)
+                loaded = m_translator->load(QStringLiteral(":/i18n/veyra_") + shortName);
+        }
+    }
+
+    if (loaded) {
+        // Since Qt 6 the QML engine uses the translators of the application.
+        QCoreApplication::installTranslator(m_translator);
+        if (m_engine)
+            m_engine->retranslate();
+    }
+    m_accounts->refreshTexts();
+    emit uiLanguageChanged();
+}
+
+void AppController::refreshInstalledMods()
+{
+    refreshModsForActiveInstance();
+}
+
+void AppController::showModDetails(const QString &projectId)
+{
+    if (projectId.isEmpty())
+        return;
+    setModStatus(tr("Loading the project details…"));
+    m_modrinth->project(projectId);
+}
+
+void AppController::installModVersion(const QString &versionId)
+{
+    if (versionId.isEmpty())
+        return;
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing mods."));
+        return;
+    }
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance has no game directory."));
+        return;
+    }
+
+    // The version is fetched again so that its dependencies are known.
+    m_pendingModVersionId = versionId;
+    m_modrinth->version(versionId);
+}
+
+void AppController::loadInstallLoaderVersions(const QString &type, const QString &minecraftVersion)
+{
+    if (type.trimmed().isEmpty() || minecraftVersion.trimmed().isEmpty())
+        return;
+    m_installLoaderVersions.clear();
+    emit installLoaderVersionsChanged();
+    m_installLoaders->loadVersions(type.trimmed().toLower(), minecraftVersion.trimmed());
+}
+
+void AppController::searchMods(const QString &query)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before searching for mods."));
+        return;
+    }
+    const QString loader = activeInstanceLoader();
+    if (loader.isEmpty()) {
+        setModStatus({}, tr("Install a Fabric or Quilt loader for this instance first."));
+        return;
+    }
+
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    m_modSearchRunning = true;
+    emit modSearchRunningChanged();
+    setModStatus(tr("Searching Modrinth…"));
+    m_modrinth->search(query, gameVersion, {loader}, 25, 0);
+}
+
+void AppController::installMod(const QString &projectId)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing mods."));
+        return;
+    }
+    const QString loader = activeInstanceLoader();
+    if (loader.isEmpty()) {
+        setModStatus({}, tr("Install a Fabric or Quilt loader for this instance first."));
+        return;
+    }
+
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance has no game directory."));
+        return;
+    }
+
+    setModStatus(tr("Looking up the available versions…"));
+    m_modrinth->versions(projectId, gameVersion, {loader});
+}
+
+void AppController::removeMod(const QString &fileName)
+{
+    if (m_activeInstanceId.isEmpty())
+        return;
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    m_mods->remove(m_activeInstanceId, gameDir, fileName);
+    refreshModsForActiveInstance();
+}
+
+void AppController::cancelModInstall()
+{
+    m_mods->cancel();
+}
+
+void AppController::cancelLoaderInstall()
+{
+    m_loaders->cancel();
+}
+
+void AppController::cancelModpackImport()
+{
+    m_modpacks->cancel();
+}
+
+void AppController::loadLoaderVersions(const QString &type)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing a loader."));
+        return;
+    }
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    if (gameVersion.isEmpty()) {
+        setModStatus({}, tr("The instance has no Minecraft version."));
+        return;
+    }
+    setModStatus(tr("Loading %1 versions…").arg(type));
+    m_loaders->loadVersions(type, gameVersion);
+}
+
+void AppController::installLoader(const QString &type, const QString &version)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing a loader."));
+        return;
+    }
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    if (gameVersion.isEmpty() || gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance is incomplete."));
+        return;
+    }
+    m_loaders->install(type, gameVersion, version, m_activeInstanceId, gameDir,
+                        javaForInstance(m_activeInstanceId));
+}
+
+// The Java runtime that the loader installer needs.
+QString AppController::javaForInstance(const QString &instanceId) const
+{
+    QString error;
+    VersionMeta meta;
+    const QVariantMap instance = m_instances->findById(instanceId);
+    if (!loadMetaForInstance(instance, &meta, &error))
+        return {};
+    const int required = meta.javaMajorVersion > 0 ? meta.javaMajorVersion : 8;
+    return findJavaForMajor(required, &error);
+}
+
+void AppController::removeLoader()
+{
+    if (m_activeInstanceId.isEmpty())
+        return;
+    m_loaders->removeLoader(m_activeInstanceId);
+    m_instances->setLoader(m_activeInstanceId, QString(), QString());
+    updateActiveInstance();
+    refreshModsForActiveInstance();
+    setModStatus(tr("The loader was removed."));
+}
+
+void AppController::updateDownloadState()
+{
+    bool active = false;
+    double progress = 0.0;
+    QString title;
+    QString detail;
+
+    // The first running download wins, they never run at the same time.
+    if (m_installer->isRunning()) {
+        active = true;
+        progress = m_installer->progress();
+        title = tr("Installing Minecraft");
+        detail = m_installer->stage();
+        if (!m_installer->detail().isEmpty()) {
+            detail = detail.isEmpty() ? m_installer->detail()
+                                      : QStringLiteral("%1 · %2").arg(detail, m_installer->detail());
+        }
+    } else if (m_mods->isBusy()) {
+        active = true;
+        progress = m_mods->progress();
+        title = tr("Installing mods");
+        detail = m_mods->progressText().isEmpty() ? m_mods->status() : m_mods->progressText();
+    } else if (m_loaders->isBusy()) {
+        active = true;
+        progress = m_loaders->progress();
+        title = tr("Installing the %1 loader").arg(m_loaders->type());
+        detail = m_loaders->progressText().isEmpty() ? m_loaders->status() : m_loaders->progressText();
+    } else if (m_modpacks->isRunning()) {
+        active = true;
+        progress = m_modpacks->progress();
+        title = tr("Importing the modpack");
+        detail = m_modpacks->progressText().isEmpty() ? m_modpacks->status()
+                                                      : m_modpacks->progressText();
+    } else if (m_transfers->isRunning()) {
+        active = true;
+        progress = m_transfers->progress();
+        title = m_transfers->status();
+        detail = m_transfers->progressText();
+    } else if (m_accounts->injectorDownloading()) {
+        active = true;
+        progress = m_accounts->injectorProgress();
+        title = tr("Downloading the authlib-injector");
+        detail = Format::download(0, 0, m_accounts->injectorBytesReceived(),
+                                   m_accounts->injectorBytesTotal());
+    }
+
+    if (active == m_downloadActive && qFuzzyCompare(progress + 1.0, m_downloadProgress + 1.0)
+        && title == m_downloadTitle && detail == m_downloadDetail) {
+        return;
+    }
+
+    m_downloadActive = active;
+    m_downloadProgress = qBound(-1.0, progress, 1.0);
+    m_downloadTitle = title;
+    m_downloadDetail = detail;
+    emit downloadChanged();
+}
+
+void AppController::updateGameLog()
+{
+    const QString instanceId = m_pendingLaunchId.isEmpty() ? m_activeInstanceId : m_pendingLaunchId;
+    if (instanceId.isEmpty())
+        return;
+    const QVariantMap instance = m_instances->findById(instanceId);
+    if (instance.isEmpty())
+        return;
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty())
+        return;
+
+    const QString logPath = QDir(gameDir).filePath(QStringLiteral("logs/latest.log"));
+    QFile file(logPath);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray content = file.readAll();
+    file.close();
+    if (content.isEmpty())
+        return;
+
+    QStringList parsed = GameLog::lines(content);
+    if (parsed.isEmpty())
+        return; // not a log4j log, the output of the process is shown instead
+
+    // The level filter hides everything below the selected level.
+    const QString level = m_gameLogLevel;
+    if (level != QLatin1String("ALL")) {
+        QStringList kept;
+        int rank = 0;
+        if (level == QLatin1String("ERROR"))
+            rank = 1;
+        else if (level == QLatin1String("WARN"))
+            rank = 2;
+        else if (level == QLatin1String("INFO"))
+            rank = 3;
+        for (const QString &line : parsed) {
+            const int lineRank = line.contains(QLatin1String("/ERROR]")) ? 1
+                               : line.contains(QLatin1String("/WARN]"))  ? 2
+                               : line.contains(QLatin1String("/INFO]"))  ? 3
+                               : line.contains(QLatin1String("/DEBUG]")) ? 4
+                                                                  : 5;
+            if (lineRank <= rank)
+                kept.append(line);
+        }
+        parsed = kept;
+    }
+
+    const QString text = parsed.join(QLatin1Char('\n'));
+    if (text == m_gameLogText)
+        return;
+    m_gameLogText = text;
+    emit gameLogTextChanged();
+}
+
+void AppController::setGameLogLevel(const QString &level)
+{
+    const QString cleaned = level.trimmed().toUpper();
+    if (cleaned.isEmpty() || cleaned == m_gameLogLevel)
+        return;
+    m_gameLogLevel = cleaned;
+    emit gameLogLevelChanged();
+    m_gameLogText.clear();
+    emit gameLogTextChanged();
+    updateGameLog();
+}
+
+void AppController::refreshGameLog()
+{
+    updateGameLog();
+}
+
+void AppController::openGameLogFile()
+{
+    const QString instanceId = m_activeInstanceId;
+    const QVariantMap instance = m_instances->findById(instanceId);
+    if (instance.isEmpty())
+        return;
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    const QString logPath = QDir(gameDir).filePath(QStringLiteral("logs/latest.log"));
+    if (!QFileInfo::exists(logPath)) {
+        setStatusMessage(tr("The game log does not exist yet."));
+        return;
+    }
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(logPath)))
+        setStatusMessage(tr("The game log could not be opened."));
+}
+
+void AppController::openDataFolder()
+{
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::dataDir())))
+        setStatusMessage(tr("Could not open the data directory."));
+}
+
+void AppController::openResourcePackFolder(const QString &id)
+{
+    const QVariantMap instance = m_instances->findById(id);
+    if (instance.isEmpty())
+        return;
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    const QString path = QDir(gameDir).filePath(QStringLiteral("resourcepacks"));
+    QDir().mkpath(path);
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        setStatusMessage(tr("Could not open the resource pack directory."));
+}
+
+void AppController::openShaderPackFolder(const QString &id)
+{
+    const QVariantMap instance = m_instances->findById(id);
+    if (instance.isEmpty())
+        return;
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    const QString path = QDir(gameDir).filePath(QStringLiteral("shaderpacks"));
+    QDir().mkpath(path);
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        setStatusMessage(tr("Could not open the shader pack directory."));
+}
+
+void AppController::openConfigFolder()
+{
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::configDir())))
+        setStatusMessage(tr("Could not open the configuration directory."));
+}
+
+void AppController::openInstanceFolder(const QString &id)
+{
+    if (m_instances->findById(id).isEmpty())
+        return;
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::instanceDir(id))))
+        setStatusMessage(tr("Could not open the instance directory."));
+}
+
+void AppController::openInstanceLogFolder(const QString &id)
+{
+    if (m_instances->findById(id).isEmpty())
+        return;
+    const QString path = QDir(Paths::gameDirOfInstance(id)).filePath(QStringLiteral("logs"));
+    QDir().mkpath(path);
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        setStatusMessage(tr("Could not open the log directory."));
+}
+
+void AppController::openGameLog()
+{
+    if (!m_game->logFilePath().isEmpty() && QFileInfo::exists(m_game->logFilePath())) {
+        if (QDesktopServices::openUrl(QUrl::fromLocalFile(m_game->logFilePath())))
+            return;
+    }
+    if (!m_activeInstanceId.isEmpty())
+        openInstanceLogFolder(m_activeInstanceId);
+}
+
+QString AppController::localFile(const QUrl &url) const
+{
+    return url.toLocalFile();
+}
+
+void AppController::setInstallError(const QString &error)
+{
+    if (error == m_installError)
+        return;
+    m_installError = error;
+    emit installErrorChanged();
+}
+
+void AppController::setLaunchError(const QString &error)
+{
+    if (error == m_launchError)
+        return;
+    m_launchError = error;
+    emit launchErrorChanged();
+}
+
+void AppController::setStatusMessage(const QString &message)
+{
+    if (message == m_statusMessage)
+        return;
+    m_statusMessage = message;
+    emit statusMessageChanged();
+}
+
+void AppController::cleanupStagingDirectories()
+{
+    // The directories of the instances that have no metadata.
+    const QDir root(Paths::instancesDir());
+    if (root.exists()) {
+        const QFileInfoList entries =
+            root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QFileInfo &entry : entries) {
+            QDir dir(entry.absoluteFilePath());
+            const bool hasManifest = QFileInfo::exists(dir.filePath(QStringLiteral("instance.json")));
+            const bool hasMarker = QFileInfo::exists(dir.filePath(QStringLiteral(".veyra-installing")));
+            if (!hasManifest && hasMarker)
+                dir.removeRecursively();
+        }
+    }
+}

@@ -1,0 +1,1526 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import "../components"
+
+Item {
+    id: page
+
+    signal navigateRequested(string pageName)
+
+    property var active: app.activeInstance
+    // The lines of the log view.
+    property var logLines: (app.gameLogText.length > 0 ? app.gameLogText : app.game.logText)
+                           .split("\n")
+    // A hidden text field is used to copy the log to the clipboard.
+    property string logClipboard: ""
+    property var activeJava: app.activeInstanceJava
+    // The loader versions of the install dialog. The list is empty while the
+    // versions are loaded, so that a version of another loader type cannot
+    // be picked.
+    property var installLoaderVersionList: []
+    property string removeId
+    property string removeName
+
+    function typeLabel(type) {
+        if (!type)
+            return "";
+        if (type === "release")
+            return qsTr("Release");
+        if (type === "snapshot")
+            return qsTr("Snapshot");
+        if (type === "old_beta")
+            return qsTr("Old Beta");
+        if (type === "old_alpha")
+            return qsTr("Old Alpha");
+        return type;
+    }
+
+    function openInstallDialog() {
+        app.ensureVersions();
+        installDialog.rebuild();
+        installDialog.open();
+    }
+
+    function openModpackDialog() {
+        modpackDialog.open();
+    }
+
+    // The name of a loader in a readable form.
+    function loaderName(type) {
+        if (!type)
+            return "";
+        return type.charAt(0).toUpperCase() + type.slice(1);
+    }
+
+
+    TextEdit {
+        id: logClipboard
+        visible: false
+        width: 0
+        height: 0
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: theme.spaceXl
+        spacing: theme.spaceL
+
+        PageHeader {
+            Layout.fillWidth: true
+            title: qsTr("Instances")
+            subtitle: qsTr("Install and manage isolated Minecraft: Java Edition game directories.")
+
+            AppButton {
+                label: qsTr("Import modpack")
+                iconName: "document-open"
+                enabled: !app.installer.running && !app.modpacks.running
+                onClicked: modpackDialog.open()
+            }
+
+            AppButton {
+                label: qsTr("Import instance")
+                iconName: "document-open"
+                enabled: !app.transfers.running
+                onClicked: importInstanceDialog.open()
+            }
+
+            AppButton {
+                label: qsTr("Install Minecraft")
+                iconName: "list-add"
+                variant: "primary"
+                enabled: !app.installer.running
+                onClicked: page.openInstallDialog()
+            }
+        }
+
+        MessageBanner {
+            Layout.fillWidth: true
+            text: app.launchError
+            actionText: app.launchError.length > 0 ? qsTr("Open launch log") : ""
+            onActionClicked: app.openGameLog()
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            visible: app.installer.running || app.installError.length > 0 || app.installCanceled
+            implicitHeight: taskContent.implicitHeight + theme.spaceL
+            color: theme.surface
+            border.width: 1
+            border.color: app.installError.length > 0 && !app.installer.running
+                          ? Qt.rgba(theme.critical.r, theme.critical.g, theme.critical.b, 0.5)
+                          : (app.installCanceled && !app.installer.running
+                             ? Qt.rgba(theme.warning.r, theme.warning.g, theme.warning.b, 0.5)
+                             : theme.border)
+            radius: theme.radius
+
+            ColumnLayout {
+                id: taskContent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: theme.spaceL
+                spacing: theme.spaceS
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceS
+
+                    Icon {
+                        name: app.installer.running ? "download"
+                              : app.installCanceled ? "dialog-information" : "dialog-error"
+                        iconSize: 18
+                        color: app.installError.length > 0 && !app.installer.running
+                               ? theme.critical
+                               : (app.installCanceled ? theme.warning : theme.accent)
+                    }
+
+                    Label {
+                        text: app.installer.running ? app.installer.stage
+                              : app.installCanceled ? qsTr("Installation canceled")
+                                                    : qsTr("Installation failed")
+                        font.pointSize: theme.fontSize
+                        font.weight: Font.DemiBold
+                        color: theme.text
+                        Layout.fillWidth: true
+                    }
+
+                    Label {
+                        visible: app.installer.running
+                        text: Math.round(app.installer.progress * 100) + "%"
+                        font.pointSize: theme.fontSizeSmall
+                        color: theme.textMuted
+                    }
+                }
+
+                Rectangle {
+                    visible: app.installer.running
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: 3
+                    color: theme.surfaceAlt
+
+                    Rectangle {
+                        height: parent.height
+                        width: parent.width * Math.max(0, Math.min(1, app.installer.progress))
+                        radius: parent.radius
+                        color: theme.accent
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: app.installer.running ? app.installer.detail
+                          : app.installCanceled
+                            ? qsTr("Verified files were kept. Retry continues without re-downloading them.")
+                            : app.installError
+                    font.pointSize: theme.fontSizeSmall
+                    color: app.installError.length > 0 && !app.installer.running
+                           ? theme.critical : theme.textMuted
+                    wrapMode: Text.Wrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceS
+
+                    Item { Layout.fillWidth: true }
+
+                    AppButton {
+                        visible: app.installer.running
+                        label: qsTr("Cancel")
+                        onClicked: app.cancelInstall()
+                    }
+
+                    AppButton {
+                        visible: !app.installer.running
+                                 && (app.installError.length > 0 || app.installCanceled)
+                        label: qsTr("Retry")
+                        iconName: "view-refresh"
+                        variant: "primary"
+                        onClicked: app.retryInstall()
+                    }
+                }
+            }
+        }
+
+        DownloadProgress {
+            Layout.fillWidth: true
+            busy: app.loaders.busy
+            title: qsTr("Installing the %1 loader").arg(page.loaderName(app.loaders.type))
+            detail: app.loaders.progressText.length > 0 ? app.loaders.progressText
+                                                        : app.loaders.status
+            fraction: app.loaders.progress
+            cancelText: qsTr("Cancel")
+            onCancelClicked: app.cancelLoaderInstall()
+        }
+
+        DownloadProgress {
+            Layout.fillWidth: true
+            busy: app.modpacks.running
+            title: qsTr("Importing the modpack")
+            detail: app.modpacks.progressText.length > 0 ? app.modpacks.progressText
+                                                        : app.modpacks.status
+            fraction: app.modpacks.progress
+            cancelText: qsTr("Cancel")
+            onCancelClicked: app.cancelModpackImport()
+        }
+
+        DownloadProgress {
+            Layout.fillWidth: true
+            busy: app.transfers.running
+            title: app.transfers.status
+            detail: app.transfers.progressText
+            fraction: app.transfers.progress
+        }
+
+        AppCard {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: app.instances.count === 0 && !app.installer.running
+
+            EmptyState {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                iconName: "applications-games"
+                title: qsTr("No instances installed")
+                description: qsTr("Create an instance by downloading an official Minecraft version. Every instance gets its own libraries, assets and game directory.")
+                actionText: qsTr("Install Minecraft")
+                onActionClicked: page.openInstallDialog()
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: theme.spaceL
+            visible: app.instances.count > 0
+
+            Rectangle {
+                Layout.preferredWidth: 280
+                Layout.fillHeight: true
+                color: theme.surface
+                border.width: 1
+                border.color: theme.border
+                radius: theme.radius
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: theme.spaceS
+                    spacing: theme.spaceXs
+
+                    Label {
+                        text: qsTr("Installed instances")
+                        font.pointSize: theme.fontSizeSmall
+                        color: theme.textMuted
+                        Layout.leftMargin: theme.spaceS
+                        Layout.topMargin: theme.spaceS
+                        Layout.bottomMargin: theme.spaceXs
+                    }
+
+                    ListView {
+                        id: instanceList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 2
+                        model: app.instances
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                        delegate: Rectangle {
+                            id: delegateItem
+
+                            required property string instanceId
+                            required property string name
+                            required property string versionId
+                            required property string versionType
+                            required property string lastPlayedText
+                            required property string loaderType
+                            required property string loaderVersion
+
+                            width: ListView.view.width
+                            height: 62
+                            radius: theme.radius
+                            color: app.activeInstanceId === delegateItem.instanceId
+                                   ? theme.selection
+                                   : (mouse.containsMouse ? theme.hover : "transparent")
+                            border.width: app.activeInstanceId === delegateItem.instanceId ? 1 : 0
+                            border.color: theme.border
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: theme.spaceS
+                                anchors.rightMargin: theme.spaceS
+                                spacing: theme.spaceS
+
+                                Icon {
+                                    name: "applications-games"
+                                    iconSize: 20
+                                    color: app.activeInstanceId === delegateItem.instanceId
+                                           ? theme.accent : theme.textMuted
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Label {
+                                        text: delegateItem.name
+                                        font.pointSize: theme.fontSize
+                                        font.weight: Font.DemiBold
+                                        color: theme.text
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Label {
+                                        text: delegateItem.versionId + " · " + page.typeLabel(delegateItem.versionType)
+                                              + ((delegateItem.loaderType || "").length > 0
+                                                 ? " · " + delegateItem.loaderType + " " + delegateItem.loaderVersion
+                                                 : "")
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: theme.textMuted
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Label {
+                                        text: delegateItem.lastPlayedText
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: theme.textFaint
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: mouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: app.selectInstance(delegateItem.instanceId)
+                            }
+                        }
+                    }
+                }
+            }
+
+            ScrollView {
+                id: detailScroll
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+                Item {
+                    width: detailScroll.availableWidth
+                    implicitHeight: detailColumn.implicitHeight + theme.spaceXs
+
+                    ColumnLayout {
+                        id: detailColumn
+                        width: parent.width
+                        spacing: theme.spaceL
+
+                        AppCard {
+                            Layout.fillWidth: true
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceM
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: theme.spaceS
+
+                                        Label {
+                                            text: page.active.name || qsTr("Select an instance")
+                                            font.pointSize: theme.fontSizeHeading
+                                            font.weight: Font.DemiBold
+                                            color: theme.text
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+
+                                        StatusPill {
+                                            visible: page.active.instanceId !== undefined
+                                            text: page.typeLabel(page.active.versionType)
+                                            tone: "neutral"
+                                        }
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("Minecraft %1 · %2").arg(page.active.versionId || "")
+                                                                       .arg(page.active.lastPlayedText || qsTr("never played"))
+                                        font.pointSize: theme.fontSize
+                                        color: theme.textMuted
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: page.active.gameDir || ""
+                                        font.pointSize: theme.fontSizeSmall
+                                        font.family: "monospace"
+                                        color: theme.textFaint
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+
+                                BusyIndicator {
+                                    visible: app.launching
+                                    running: visible
+                                    implicitWidth: 24
+                                    implicitHeight: 24
+                                }
+
+                                AppButton {
+                                    visible: app.gameRunning
+                                    label: qsTr("Stop")
+                                    iconName: "media-playback-stop"
+                                    variant: "destructive"
+                                    onClicked: app.stopGame()
+                                }
+
+                                AppButton {
+                                    visible: !app.gameRunning
+                                    label: app.launching ? qsTr("Starting…") : qsTr("Play")
+                                    iconName: "media-playback-start"
+                                    variant: "primary"
+                                    enabled: !app.launching && app.accounts.canPlay
+                                             && page.activeJava.ready
+                                    onClicked: app.playInstance(page.active.instanceId)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                AppButton {
+                                    label: qsTr("Open folder")
+                                    iconName: "folder-open"
+                                    onClicked: app.openInstanceFolder(page.active.instanceId)
+                                }
+                                AppButton {
+                                    label: qsTr("Logs")
+                                    iconName: "text-x-generic"
+                                    onClicked: app.openInstanceLogFolder(page.active.instanceId)
+                                }
+                                AppButton {
+                                    label: qsTr("Rename")
+                                    iconName: "edit-rename"
+                                    onClicked: {
+                                        renameField.text = page.active.name || "";
+                                        renameDialog.open();
+                                    }
+                                }
+                                AppButton {
+                                    label: qsTr("Duplicate")
+                                    iconName: "edit-copy"
+                                    enabled: !app.transfers.running
+                                    onClicked: {
+                                        duplicateField.text = (page.active.name || "") + " (copy)";
+                                        duplicateDialog.open();
+                                    }
+                                }
+                                AppButton {
+                                    label: qsTr("Export")
+                                    iconName: "document-save"
+                                    enabled: !app.transfers.running
+                                    onClicked: {
+                                        exportField.text = (page.active.name || "instance") + ".veyra-instance.zip";
+                                        exportDialog.open();
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                AppButton {
+                                    label: qsTr("Remove")
+                                    iconName: "edit-delete"
+                                    variant: "destructive"
+                                    onClicked: {
+                                        page.removeId = page.active.instanceId;
+                                        page.removeName = page.active.name;
+                                        removeDialog.open();
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                AppButton {
+                                    label: qsTr("Resource packs")
+                                    iconName: "preferences-desktop-theme"
+                                    onClicked: app.openResourcePackFolder(page.active.instanceId)
+                                }
+                                AppButton {
+                                    label: qsTr("Shader packs")
+                                    iconName: "applications-graphics"
+                                    onClicked: app.openShaderPackFolder(page.active.instanceId)
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                        }
+
+                        AppCard {
+                            Layout.fillWidth: true
+
+                            Label {
+                                text: qsTr("Launch prerequisites")
+                                font.pointSize: theme.fontSizeHeading
+                                font.weight: Font.DemiBold
+                                color: theme.text
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceM
+
+                                Icon {
+                                    name: "utilities-terminal"
+                                    iconSize: 20
+                                    color: page.activeJava.ready ? theme.positive : theme.warning
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Label {
+                                        text: page.activeJava.summary || ""
+                                        font.pointSize: theme.fontSize
+                                        color: theme.text
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Label {
+                                        text: page.activeJava.detail || ""
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: theme.textMuted
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                                StatusPill {
+                                    text: page.activeJava.ready ? qsTr("Ready") : qsTr("Unavailable")
+                                    tone: page.activeJava.ready ? "positive" : "warning"
+                                }
+                                AppButton {
+                                    label: qsTr("Manage")
+                                    onClicked: page.navigateRequested("settings")
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                color: theme.border
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceM
+
+                                Icon {
+                                    name: "user-identity"
+                                    iconSize: 20
+                                    color: app.accounts.signedIn
+                                           ? (app.accounts.canPlay ? theme.positive : theme.warning)
+                                           : theme.warning
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Label {
+                                        text: app.accounts.signedIn
+                                              ? app.accounts.playerName
+                                              : qsTr("No Microsoft account")
+                                        font.pointSize: theme.fontSize
+                                        color: theme.text
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Label {
+                                        text: app.accounts.signedIn
+                                              ? (app.accounts.offlineMode
+                                                 ? qsTr("Offline session")
+                                                 : (app.accounts.accountType === qsTr("Yggdrasil")
+                                                    ? qsTr("Third party account")
+                                                    : (app.accounts.ownsMinecraft
+                                                       ? qsTr("Java Edition ownership verified")
+                                                       : qsTr("Ownership verification failed"))))
+                                              : (app.accounts.clientIdConfigured
+                                                 ? qsTr("Sign in to launch the game online.")
+                                                 : qsTr("Microsoft sign-in is not configured."))
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: app.accounts.signedIn && app.accounts.canPlay
+                                               ? theme.textMuted : theme.warning
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                                StatusPill {
+                                    text: app.accounts.signedIn ? qsTr("Signed in") : qsTr("Signed out")
+                                    tone: app.accounts.signedIn ? "positive" : "warning"
+                                }
+                                AppButton {
+                                    label: qsTr("Manage")
+                                    onClicked: page.navigateRequested("accounts")
+                                }
+                            }
+                        }
+
+                        AppCard {
+                            Layout.fillWidth: true
+                            visible: app.game.running || app.game.logText.length > 0
+                                     || app.gameLogText.length > 0
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                Label {
+                                    text: qsTr("Launch log")
+                                    font.pointSize: theme.fontSizeHeading
+                                    font.weight: Font.DemiBold
+                                    color: theme.text
+                                    Layout.fillWidth: true
+                                }
+
+                                StatusPill {
+                                    text: app.game.stateText
+                                    tone: app.game.running ? "positive"
+                                          : app.game.exitCode !== 0 ? "critical" : "neutral"
+                                }
+
+                                ComboBox {
+                                    id: logLevelBox
+                                    implicitWidth: 120
+                                    model: ["ALL", "DEBUG", "INFO", "WARN", "ERROR"]
+                                    onActivated: app.gameLogLevel = currentText
+                                }
+
+                                AppButton {
+                                    label: qsTr("Copy")
+                                    iconName: "edit-copy"
+                                    visible: logLines.length > 0
+                                    onClicked: {
+                                        logClipboard.text = logLines.join("\n");
+                                        logClipboard.selectAll();
+                                        logClipboard.copy();
+                                    }
+                                }
+
+                                AppButton {
+                                    label: qsTr("Clear")
+                                    variant: "quiet"
+                                    onClicked: app.game.clearLog()
+                                }
+                                AppButton {
+                                    label: qsTr("Open log file")
+                                    iconName: "document-open"
+                                    onClicked: app.openGameLogFile()
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 210
+                                color: theme.surfaceAlt
+                                border.width: 1
+                                border.color: theme.border
+                                radius: theme.radius
+                                clip: true
+
+                                ScrollView {
+                                    id: logScroll
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    contentWidth: logView.width
+                                    contentHeight: logView.height
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                                    ListView {
+                                        id: logView
+                                        width: logScroll.availableWidth
+                                        height: logScroll.availableHeight
+                                        clip: true
+                                        // The log of the game is parsed out of the
+                                        // log4j XML, the output of the process is
+                                        // the fallback.
+                                        model: logLines
+                                        boundsBehavior: Flickable.StopAtBounds
+
+                                        delegate: Text {
+                                            required property string modelData
+                                            width: logView.width
+                                            text: modelData
+                                            font.family: "monospace"
+                                            font.pointSize: theme.fontSizeSmall
+                                            color: theme.text
+                                            wrapMode: Text.NoWrap
+                                            elide: Text.ElideRight
+                                        }
+
+                                        onCountChanged: positionViewAtEnd()
+                                    }
+                                }
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: app.game.commandPreview
+                                font.pointSize: theme.fontSizeSmall
+                                font.family: "monospace"
+                                color: theme.textFaint
+                                elide: Text.ElideRight
+                                visible: app.game.commandPreview.length > 0
+                            }
+                        }
+
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: installDialog
+
+        modal: true
+        width: 600
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        property var options: []
+
+        function rebuild() {
+            var source = app.versions.versions;
+            var result = [];
+            for (var i = 0; i < source.length; ++i) {
+                var version = source[i];
+                if (!version.isRelease && !app.settings.showSnapshots)
+                    continue;
+                result.push(version);
+            }
+            options = result;
+
+            if (result.length > 0) {
+                var selected = -1;
+                for (var j = 0; j < result.length; ++j) {
+                    if (result[j].isLatestRelease) {
+                        selected = j;
+                        break;
+                    }
+                }
+                if (versionCombo.currentIndex < 0 || versionCombo.currentIndex >= result.length)
+                    versionCombo.currentIndex = selected >= 0 ? selected : 0;
+            }
+        }
+
+        onOpened: rebuild()
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Install Minecraft")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                text: qsTr("Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang's metadata.")
+                font.pointSize: theme.fontSize
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Version")
+                description: app.versions.hasData
+                             ? qsTr("Latest release: %1 · Latest snapshot: %2")
+                               .arg(app.versions.latestRelease)
+                               .arg(app.versions.latestSnapshot)
+                             : qsTr("The official version list has not been loaded yet.")
+
+                ComboBox {
+                    id: versionCombo
+                    implicitWidth: 270
+                    model: installDialog.options
+                    textRole: "id"
+                    enabled: installDialog.options.length > 0
+                    font.pointSize: theme.fontSize
+
+                    // The loader versions depend on the Minecraft version.
+                    onCurrentIndexChanged: {
+                        page.installLoaderVersionList = [];
+                        loaderVersionCombo.currentIndex = -1;
+                        if (loaderCombo.currentIndex > 0)
+                            app.loadInstallLoaderVersions(loaderCombo.currentText.toLowerCase(),
+                                                         currentText);
+                    }
+
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: versionCombo.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+
+                    contentItem: Label {
+                        leftPadding: 10
+                        text: versionCombo.currentIndex >= 0 && versionCombo.model.length > 0
+                              ? versionCombo.model[versionCombo.currentIndex].id
+                              : qsTr("No versions available")
+                        color: versionCombo.enabled ? theme.text : theme.textFaint
+                        font.pointSize: theme.fontSize
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        required property int index
+
+                        width: versionCombo.width
+                        highlighted: versionCombo.highlightedIndex === index
+
+                        contentItem: RowLayout {
+                            spacing: theme.spaceS
+
+                            Label {
+                                text: modelData.id
+                                font.pointSize: theme.fontSize
+                                color: theme.text
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                text: page.typeLabel(modelData.type)
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                            }
+                            Label {
+                                text: modelData.releaseTime
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                            }
+                        }
+
+                        background: Rectangle {
+                            color: highlighted ? theme.selection
+                                               : (hovered ? theme.hover : "transparent")
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: theme.spaceS
+
+                CheckBox {
+                    id: snapshotCheck
+                    text: qsTr("Show snapshots")
+                    spacing: theme.spaceS
+                    checked: app.settings.showSnapshots
+                    onToggled: {
+                        app.settings.showSnapshots = checked;
+                        installDialog.rebuild();
+                    }
+
+                    indicator: Rectangle {
+                        implicitWidth: 18
+                        implicitHeight: 18
+                        x: snapshotCheck.leftPadding
+                        y: parent.height / 2 - height / 2
+                        radius: 2
+                        color: snapshotCheck.checked ? theme.accent : "transparent"
+                        border.width: 1
+                        border.color: snapshotCheck.checked ? theme.accent : theme.border
+
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: snapshotCheck.checked
+                            name: "dialog-ok-apply"
+                            iconSize: 12
+                            color: theme.onAccent
+                        }
+                    }
+
+                    contentItem: Label {
+                        leftPadding: snapshotCheck.indicator.width + snapshotCheck.spacing
+                        text: snapshotCheck.text
+                        font.pointSize: theme.fontSize
+                        color: theme.text
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Refresh list")
+                    iconName: "view-refresh"
+                    enabled: !app.versions.loading
+                    onClicked: app.refreshVersions()
+                }
+            }
+
+            BusyIndicator {
+                visible: app.versions.loading
+                running: visible
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 24
+                implicitHeight: 24
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                text: app.versions.error
+                actionText: app.versions.error.length > 0 ? qsTr("Retry") : ""
+                onActionClicked: app.refreshVersions()
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Instance name")
+                description: qsTr("Used only inside Veyra. The game files stay in a separate directory.")
+
+                TextField {
+                    id: nameField
+                    implicitWidth: 270
+                    placeholderText: versionCombo.currentIndex >= 0
+                                     && versionCombo.model.length > 0
+                                     ? qsTr("Minecraft %1").arg(versionCombo.model[versionCombo.currentIndex].id)
+                                     : qsTr("Minecraft")
+                    font.pointSize: theme.fontSize
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: nameField.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Mod loader")
+                description: qsTr("Install a Fabric, Quilt, Forge or NeoForge loader into the new instance so that mods can be used.")
+
+                ComboBox {
+                    id: loaderCombo
+                    implicitWidth: 190
+                    model: [qsTr("None"), qsTr("Fabric"), qsTr("Quilt"), qsTr("Forge"),
+                            qsTr("NeoForge")]
+
+                    onCurrentIndexChanged: {
+                        page.installLoaderVersionList = [];
+                        loaderVersionCombo.currentIndex = -1;
+                        if (currentIndex > 0)
+                            app.loadInstallLoaderVersions(currentText.toLowerCase(),
+                                                         versionCombo.currentText);
+                    }
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                visible: loaderCombo.currentIndex > 0
+                title: qsTr("Loader version")
+                description: qsTr("The version of the loader. The newest stable release is used when nothing is selected.")
+
+                ComboBox {
+                    id: loaderVersionCombo
+                    implicitWidth: 190
+                    // The list is long, the newest versions are enough.
+                    model: page.installLoaderVersionList
+                    textRole: "version"
+                    enabled: page.installLoaderVersionList.length > 0
+
+                    onCurrentIndexChanged: {
+                        if (currentIndex < 0 && page.installLoaderVersionList.length > 0)
+                            currentIndex = 0;
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Download size depends on the version. Assets are around 500 MB for recent releases.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textFaint
+                wrapMode: Text.Wrap
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: installDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Install")
+                iconName: "download"
+                variant: "primary"
+                enabled: installDialog.options.length > 0
+                         && !app.versions.loading
+                         && !app.installer.running
+                onClicked: {
+                    if (versionCombo.currentIndex < 0)
+                        return;
+                    var version = versionCombo.model[versionCombo.currentIndex];
+                    installDialog.close();
+                    app.startInstall(version.id, nameField.text,
+                                     loaderCombo.currentIndex <= 0 ? "" : loaderCombo.currentText.toLowerCase(),
+                                     loaderVersionCombo.currentIndex >= 0
+                                         ? loaderVersionCombo.currentText : "");
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: removeDialog
+
+        modal: true
+        width: 460
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Remove instance?")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("“%1” and its game directory will be deleted permanently, including worlds, options and logs.").arg(page.removeName)
+                color: theme.textMuted
+                font.pointSize: theme.fontSize
+                wrapMode: Text.Wrap
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+            Item { Layout.fillWidth: true }
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: removeDialog.close()
+            }
+            AppButton {
+                label: qsTr("Remove")
+                iconName: "edit-delete"
+                variant: "destructive"
+                onClicked: {
+                    var id = page.removeId;
+                    removeDialog.close();
+                    app.removeInstance(id);
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: app.versions
+        function onVersionsChanged() {
+            installDialog.rebuild();
+        }
+    }
+
+    Connections {
+        target: app
+        function onInstallLoaderVersionsChanged() {
+            page.installLoaderVersionList = app.installLoaderVersions.slice(0, 25);
+        }
+    }
+
+    // Drag and drop a .mrpack file onto the page to import it.
+    DropArea {
+        anchors.fill: parent
+        onDropped: function(drop) {
+            if (drop.hasUrls && drop.urls.length > 0) {
+                var url = drop.urls[0];
+                if (url.toString().endsWith(".mrpack")) {
+                    modpackPath.text = url.toString().replace("file://", "");
+                    modpackDialog.open();
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: modpackDialog
+
+        modal: true
+        width: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Import a modpack")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Modrinth modpacks (.mrpack) are imported with their Minecraft version, their mod loader and all mod files. The files are verified against the hashes of the pack.")
+                font.pointSize: theme.fontSize
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Modpack file")
+                description: qsTr("You can also drag a .mrpack file onto this page.")
+
+                TextField {
+                    id: modpackPath
+                    Layout.preferredWidth: 260
+                    placeholderText: qsTr("/path/to/pack.mrpack")
+                    font.pointSize: theme.fontSize
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: theme.spaceS
+
+                AppButton {
+                    label: qsTr("Browse…")
+                    iconName: "document-open"
+                    onClicked: modpackFileDialog.open()
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Instance name")
+                description: qsTr("Leave empty to use the name of the modpack.")
+
+                TextField {
+                    id: modpackName
+                    Layout.preferredWidth: 260
+                    placeholderText: qsTr("Modpack instance")
+                    font.pointSize: theme.fontSize
+                }
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                text: app.modError
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: modpackDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Import")
+                iconName: "document-import"
+                variant: "primary"
+                enabled: modpackPath.text.trim().length > 0 && !app.installer.running
+                onClicked: {
+                    modpackDialog.close();
+                    app.importModpack(modpackPath.text.trim(), modpackName.text.trim());
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: modpackFileDialog
+        title: qsTr("Select a modpack")
+        nameFilters: [qsTr("Modrinth modpack (*.mrpack)"), qsTr("All files (*)")]
+        onAccepted: modpackPath.text = selectedFile.toString().replace("file://", "")
+    }
+
+    Dialog {
+        id: renameDialog
+
+        modal: true
+        width: 440
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Rename instance")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            TextField {
+                id: renameField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Instance name")
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: renameDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Rename")
+                variant: "primary"
+                enabled: renameField.text.trim().length > 0
+                onClicked: {
+                    if (app.renameInstance(page.active.instanceId, renameField.text))
+                        renameDialog.close();
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: duplicateDialog
+
+        modal: true
+        width: 440
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Duplicate instance")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The game directory is copied, so the copy uses the same disk space as the original.")
+                font.pointSize: theme.fontSize
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            TextField {
+                id: duplicateField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Instance name")
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: duplicateDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Duplicate")
+                variant: "primary"
+                enabled: duplicateField.text.trim().length > 0
+                onClicked: {
+                    duplicateDialog.close();
+                    app.duplicateInstance(page.active.instanceId, duplicateField.text);
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: exportDialog
+
+        modal: true
+        width: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Export instance")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The game directory, the mods and the loader are written into a ZIP archive that can be imported again.")
+                font.pointSize: theme.fontSize
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            TextField {
+                id: exportField
+                Layout.fillWidth: true
+                placeholderText: qsTr("/path/to/instance.zip")
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            AppButton {
+                label: qsTr("Browse…")
+                iconName: "document-open"
+                onClicked: exportFileDialog.open()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: exportDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Export")
+                variant: "primary"
+                enabled: exportField.text.trim().length > 0 && !app.transfers.running
+                onClicked: {
+                    exportDialog.close();
+                    app.exportInstance(page.active.instanceId, exportField.text.trim());
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: exportFileDialog
+        title: qsTr("Save the instance")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Veyra instance (*.veyra-instance.zip)"), qsTr("All files (*)")]
+        onAccepted: exportField.text = selectedFile.toString().replace("file://", "")
+    }
+
+    Dialog {
+        id: importInstanceDialog
+
+        modal: true
+        width: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Import instance")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            TextField {
+                id: importInstanceField
+                Layout.fillWidth: true
+                placeholderText: qsTr("/path/to/instance.veyra-instance.zip")
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            AppButton {
+                label: qsTr("Browse…")
+                iconName: "document-open"
+                onClicked: importInstanceFileDialog.open()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Cancel")
+                onClicked: importInstanceDialog.close()
+            }
+
+            AppButton {
+                label: qsTr("Import")
+                variant: "primary"
+                enabled: importInstanceField.text.trim().length > 0 && !app.transfers.running
+                onClicked: {
+                    importInstanceDialog.close();
+                    app.importInstance(importInstanceField.text.trim(), "");
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: importInstanceFileDialog
+        title: qsTr("Select an instance archive")
+        nameFilters: [qsTr("Veyra instance (*.veyra-instance.zip)"), qsTr("All files (*)")]
+        onAccepted: importInstanceField.text = selectedFile.toString().replace("file://", "")
+    }
+}

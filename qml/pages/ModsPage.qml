@@ -1,0 +1,589 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+ScrollView {
+    id: page
+
+    signal navigateRequested(string pageName)
+
+    clip: true
+    contentWidth: availableWidth
+    ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+    property string loaderType: "fabric"
+
+    // The loader types are only shown when the instance has no loader yet or
+    // when the user wants to change it.
+    property bool loaderPickerOpen: false
+
+    function selectLoader(type) {
+        page.loaderType = type;
+        page.loaderPickerOpen = false;
+        app.loadLoaderVersions(type);
+    }
+
+    Connections {
+        target: app
+        function onModDetailsChanged() {
+            if (app.modDetails && app.modDetails.id)
+                detailsDialog.open();
+        }
+    }
+
+    Item {
+        width: page.availableWidth
+        implicitHeight: content.implicitHeight + theme.spaceXl * 2
+
+        ColumnLayout {
+            id: content
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: theme.spaceXl
+            spacing: theme.spaceL
+
+            PageHeader {
+                Layout.fillWidth: true
+                title: qsTr("Mods")
+                subtitle: qsTr("Install mods from Modrinth. A Fabric or Quilt loader is required for the selected instance.")
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                tone: "warning"
+                visible: app.activeInstanceId.length === 0
+                text: qsTr("Select an instance on the Instances page to manage its mods.")
+                actionText: qsTr("Open instances")
+                onActionClicked: page.navigateRequested("instances")
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                tone: "critical"
+                visible: app.modError.length > 0
+                text: app.modError
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                visible: app.modStatus.length > 0 && app.modError.length === 0
+                tone: "info"
+                text: app.modStatus
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                tone: "warning"
+                visible: (app.activeInstance.loaderType || "").length > 0
+                text: qsTr("Removing the loader keeps the installed mods. They cannot be loaded without their loader, so remove them as well.")
+            }
+
+            DownloadProgress {
+                Layout.fillWidth: true
+                busy: app.mods.busy
+                title: qsTr("Installing mods")
+                detail: app.mods.progressText.length > 0 ? app.mods.progressText
+                                                        : app.mods.status
+                fraction: app.mods.progress
+                cancelText: qsTr("Cancel")
+                onCancelClicked: app.cancelModInstall()
+            }
+
+            AppCard {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceM
+
+                    Icon {
+                        name: "view-grid"
+                        iconSize: 24
+                        color: theme.accent
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Label {
+                            text: app.activeInstance.name || qsTr("No instance")
+                            font.pointSize: theme.fontSizeHeading
+                            font.weight: Font.DemiBold
+                            color: theme.text
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: qsTr("Minecraft %1").arg(app.activeInstance.versionId || "?")
+                            font.pointSize: theme.fontSizeSmall
+                            color: theme.textMuted
+                        }
+                    }
+
+                    StatusPill {
+                        text: app.activeInstance.loaderType
+                              ? qsTr("%1 %2").arg(app.activeInstance.loaderType)
+                                                     .arg(app.activeInstance.loaderVersion)
+                              : qsTr("No loader")
+                        tone: app.activeInstance.loaderType ? "positive" : "warning"
+                        iconName: app.activeInstance.loaderType ? "dialog-ok-apply"
+                                                                : "dialog-warning"
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: (app.activeInstance.loaderType || "").length === 0
+                             || page.loaderPickerOpen
+                    spacing: theme.spaceS
+
+                    AppButton {
+                        label: qsTr("Fabric")
+                        iconName: "applications-games"
+                        enabled: !app.loaders.busy
+                        onClicked: page.selectLoader("fabric")
+                    }
+
+                    AppButton {
+                        label: qsTr("Quilt")
+                        iconName: "applications-games"
+                        enabled: !app.loaders.busy
+                        onClicked: page.selectLoader("quilt")
+                    }
+
+                    AppButton {
+                        label: qsTr("Forge")
+                        iconName: "applications-games"
+                        enabled: !app.loaders.busy
+                        onClicked: page.selectLoader("forge")
+                    }
+
+                    AppButton {
+                        label: qsTr("NeoForge")
+                        iconName: "applications-games"
+                        enabled: !app.loaders.busy
+                        onClicked: page.selectLoader("neoforge")
+                    }
+
+                    AppButton {
+                        visible: (app.activeInstance.loaderType || "").length > 0
+                                 && !page.loaderPickerOpen
+                        label: qsTr("Change loader")
+                        iconName: "view-refresh"
+                        onClicked: page.loaderPickerOpen = true
+                    }
+
+                    AppButton {
+                        visible: (app.activeInstance.loaderType || "").length > 0
+                                 && !page.loaderPickerOpen
+                        label: qsTr("Remove loader")
+                        variant: "destructive"
+                        onClicked: app.removeLoader()
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    BusyIndicator {
+                        visible: app.loaders.busy
+                        running: app.loaders.busy
+                        implicitWidth: 22
+                        implicitHeight: 22
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: app.loaderVersions.length > 0
+                    spacing: theme.spaceS
+
+                    Label {
+                        text: qsTr("%1 version").arg(page.loaderType)
+                        font.pointSize: theme.fontSize
+                        color: theme.textMuted
+                    }
+
+                    ComboBox {
+                        id: loaderVersionBox
+                        Layout.preferredWidth: 260
+                        model: app.loaderVersions
+                        textRole: "version"
+                    }
+
+                    AppButton {
+                        label: qsTr("Install loader")
+                        variant: "primary"
+                        enabled: loaderVersionBox.currentIndex >= 0 && !app.loaders.busy
+                        onClicked: {
+                            var entry = app.loaderVersions[loaderVersionBox.currentIndex];
+                            if (entry)
+                                app.installLoader(page.loaderType, entry.version);
+                        }
+                    }
+                }
+            }
+
+            AppCard {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+                         && (app.activeInstance.loaderType || "").length > 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceS
+
+                    TextField {
+                        id: searchField
+                        Layout.fillWidth: true
+                        placeholderText: qsTr("Search Modrinth for mods…")
+                        onAccepted: app.searchMods(searchField.text)
+                    }
+
+                    AppButton {
+                        label: qsTr("Search")
+                        iconName: "edit-find"
+                        variant: "primary"
+                        enabled: !app.modSearchRunning
+                        onClicked: app.searchMods(searchField.text)
+                    }
+                }
+            }
+
+            AppCard {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+                         && (app.activeInstance.loaderType || "").length > 0
+                         && app.modResults.length > 0
+
+                Label {
+                    text: qsTr("Search results")
+                    font.pointSize: theme.fontSizeHeading
+                    font.weight: Font.DemiBold
+                    color: theme.text
+                }
+
+                Repeater {
+                    model: app.modResults
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+
+                        Layout.fillWidth: true
+                        implicitHeight: resultColumn.implicitHeight + theme.spaceM * 2
+                        color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                        radius: theme.radius
+
+                        ColumnLayout {
+                            id: resultColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.spaceM
+                            spacing: theme.spaceXs
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                Label {
+                                    text: modelData.title
+                                    font.pointSize: theme.fontSize
+                                    font.weight: Font.DemiBold
+                                    color: theme.text
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                StatusPill {
+                                    text: modelData.categories.join(", ")
+                                    tone: "neutral"
+                                }
+
+                                AppButton {
+                                    label: qsTr("Details")
+                                    iconName: "document-view"
+                                    onClicked: app.showModDetails(modelData.id)
+                                }
+
+                                AppButton {
+                                    label: qsTr("Install")
+                                    variant: "primary"
+                                    onClicked: app.installMod(modelData.id)
+                                }
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.description
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("by %1 · %2 downloads").arg(modelData.author)
+                                                            .arg(modelData.downloads)
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                            }
+                        }
+                    }
+                }
+            }
+
+            AppCard {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+                         && app.installedMods.length > 0
+
+                Label {
+                    text: qsTr("Installed mods")
+                    font.pointSize: theme.fontSizeHeading
+                    font.weight: Font.DemiBold
+                    color: theme.text
+                }
+
+                Repeater {
+                    model: app.installedMods
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+
+                        Layout.fillWidth: true
+                        implicitHeight: installedColumn.implicitHeight + theme.spaceM * 2
+                        color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                        radius: theme.radius
+
+                        ColumnLayout {
+                            id: installedColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.spaceM
+                            spacing: 2
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                Label {
+                                    text: modelData.title
+                                    font.pointSize: theme.fontSize
+                                    font.weight: Font.DemiBold
+                                    color: theme.text
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                AppButton {
+                                    label: qsTr("Remove")
+                                    variant: "destructive"
+                                    onClicked: app.removeMod(modelData.fileName)
+                                }
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("%1 · %2").arg(modelData.versionNumber)
+                                                       .arg(modelData.fileName)
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                                elide: Text.ElideMiddle
+                            }
+                        }
+                    }
+                }
+            }
+
+            EmptyState {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+                         && (app.activeInstance.loaderType || "").length > 0
+                         && app.modResults.length === 0
+                         && app.installedMods.length === 0
+                iconName: "system-search"
+                title: qsTr("No mods yet")
+                description: qsTr("Search Modrinth and install a mod to get started.")
+            }
+
+            Item { Layout.fillHeight: true; implicitHeight: 1 }
+        }
+    }
+
+    Dialog {
+        id: detailsDialog
+
+        modal: true
+        width: 640
+        height: Math.min(720, detailsDialog.parent.height - 60)
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ScrollView {
+            clip: true
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                width: detailsDialog.parent ? detailsDialog.parent.width : 600
+                spacing: theme.spaceM
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceM
+
+                    Image {
+                        visible: (app.modDetails.iconUrl || "").length > 0
+                        source: app.modDetails.iconUrl || ""
+                        sourceSize.width: 64
+                        sourceSize.height: 64
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        Layout.preferredWidth: 64
+                        Layout.preferredHeight: 64
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Label {
+                            text: app.modDetails.title || ""
+                            font.pointSize: theme.fontSizeHeading
+                            font.weight: Font.DemiBold
+                            color: theme.text
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: qsTr("by %1").arg(app.modDetails.author || "")
+                            font.pointSize: theme.fontSizeSmall
+                            color: theme.textMuted
+                        }
+
+                        Label {
+                            text: qsTr("%1 downloads · %2 followers")
+                                .arg(app.modDetails.downloads || 0)
+                                .arg(app.modDetails.follows || 0)
+                            font.pointSize: theme.fontSizeSmall
+                            color: theme.textFaint
+                        }
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: app.modDetails.description || ""
+                    font.pointSize: theme.fontSize
+                    color: theme.text
+                    wrapMode: Text.Wrap
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceXs
+
+                    Repeater {
+                        model: app.modDetails.categories || []
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: categoryText.implicitWidth + theme.spaceM
+                            height: categoryText.implicitHeight + theme.spaceXs
+                            radius: theme.radius
+                            color: theme.surfaceAlt
+
+                            Text {
+                                id: categoryText
+                                anchors.centerIn: parent
+                                text: modelData
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                            }
+                        }
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    visible: (app.modDetails.gallery || []).length > 0
+                    spacing: theme.spaceS
+
+                    Repeater {
+                        model: (app.modDetails.gallery || []).slice(0, 6)
+
+                        delegate: Image {
+                            required property var modelData
+                            width: 132
+                            height: 88
+                            source: modelData
+                            sourceSize.width: 264
+                            sourceSize.height: 176
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            clip: true
+                        }
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: (app.modDetails.body || "").length > 0
+                    text: app.modDetails.body || ""
+                    font.pointSize: theme.fontSizeSmall
+                    color: theme.textMuted
+                    wrapMode: Text.Wrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceS
+
+                    AppButton {
+                        visible: (app.modDetails.issuesUrl || "").length > 0
+                        label: qsTr("Issues")
+                        iconName: "help-browser"
+                        onClicked: Qt.openUrlExternally(app.modDetails.issuesUrl)
+                    }
+
+                    AppButton {
+                        visible: (app.modDetails.sourceUrl || "").length > 0
+                        label: qsTr("Source")
+                        iconName: "edit-copy"
+                        onClicked: Qt.openUrlExternally(app.modDetails.sourceUrl)
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Close")
+                onClicked: detailsDialog.close()
+            }
+        }
+    }
+}

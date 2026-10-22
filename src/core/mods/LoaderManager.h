@@ -1,0 +1,128 @@
+#pragma once
+
+#include "core/mods/LoaderProfile.h"
+
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QVariantList>
+
+class DownloadManager;
+class QNetworkAccessManager;
+class QNetworkReply;
+class QProcess;
+
+// Installs the Fabric, Quilt, Forge or NeoForge mod loader into an instance
+// and manages the loader profile used when the game is launched.
+//
+// Fabric and Quilt publish a launch profile that is merged into the vanilla
+// version. Forge and NeoForge ship an installer that has to be executed; it
+// creates its own version JSON which inherits the vanilla version.
+class LoaderManager : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // The progress of the installation. A negative value means that the
+    // progress is not known yet.
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
+    Q_PROPERTY(QString progressText READ progressText NOTIFY progressChanged)
+    // The loader that is installed or installed right now.
+    Q_PROPERTY(QString type READ type NOTIFY typeChanged)
+
+public:
+    explicit LoaderManager(QObject *parent = nullptr);
+    ~LoaderManager() override;
+
+    // Loads the available loader versions for a Minecraft version.
+    void loadVersions(const QString &type, const QString &gameVersion);
+
+    // Installs the loader into the instance. For Forge and NeoForge the
+    // official installer is executed, which needs a Java runtime.
+    void install(const QString &type, const QString &gameVersion, const QString &loaderVersion,
+                 const QString &instanceId, const QString &gameDir,
+                 const QString &javaPath = QString());
+
+    void cancel();
+    void removeLoader(const QString &instanceId);
+
+    QString type() const { return m_type; }
+    QString loaderVersion() const { return m_loaderVersion; }
+    QString gameVersion() const { return m_gameVersion; }
+    // The version JSON that has to be launched. It differs from the Minecraft
+    // version for Forge and NeoForge.
+    QString launchVersionId() const { return m_launchVersionId; }
+    bool isBusy() const { return m_busy; }
+    bool isRunning() const { return m_busy; }
+    QString status() const { return m_status; }
+    QString error() const { return m_error; }
+    double progress() const { return m_progress; }
+    QString progressText() const { return m_progressText; }
+
+    static QString profilePath(const QString &instanceId);
+    static LoaderProfile loadProfile(const QString &instanceId);
+
+    // The URL of the official installer of a loader version.
+    static QString installerUrl(const QString &type, const QString &loaderVersion);
+    // Parses a maven-metadata.xml and returns the versions that belong to a
+    // Minecraft version.
+    static QVariantList parseMavenVersions(const QByteArray &xml, const QString &type,
+                                           const QString &gameVersion);
+    // The Minecraft version a NeoForge version belongs to ("21.1.90" -> 1.21.1).
+    static QString minecraftVersionOfNeoForge(const QString &loaderVersion);
+
+signals:
+    void busyChanged();
+    void statusChanged();
+    void errorChanged();
+    void progressChanged();
+    void typeChanged();
+    void versionsReady(const QString &type, const QVariantList &versions);
+    void logMessage(const QString &message);
+    void finished(const QString &instanceId);
+    void failed(const QString &error);
+    void canceled();
+
+private:
+    void fetchProfile(const QString &type, const QString &gameVersion,
+                      const QString &loaderVersion);
+    void fetchMissingHashes();
+    void startLibraryDownloads();
+    void onDownloadFinished();
+
+    void downloadInstaller(const QString &type, const QString &loaderVersion);
+    void onInstallerDownloaded(const QString &installerPath);
+    void runInstaller(const QString &installerPath);
+    void onInstallerFinished(int exitCode);
+    void writeLauncherProfile(const QString &gameDir);
+    // Moves the version and the libraries of the installer into the shared
+    // store.
+    void moveInstallerResults();
+    void mergeLibraries(const QString &source, const QString &target);
+
+    void setStatus(const QString &status);
+    void setError(const QString &error);
+    void setProgress(double value, const QString &text);
+    void fail(const QString &error);
+
+    QNetworkAccessManager m_network;
+    DownloadManager *m_downloads = nullptr;
+    QNetworkReply *m_reply = nullptr;
+    QProcess *m_installerProcess = nullptr;
+
+    QString m_type;
+    QString m_gameVersion;
+    QString m_loaderVersion;
+    QString m_instanceId;
+    QString m_gameDir;
+    QString m_javaPath;
+    QString m_launchVersionId;
+    LoaderProfile m_profile;
+    QString m_status;
+    QString m_error;
+    double m_progress = 0.0;
+    QString m_progressText;
+    bool m_busy = false;
+    bool m_cancelRequested = false;
+    int m_outstandingHashes = 0;
+};

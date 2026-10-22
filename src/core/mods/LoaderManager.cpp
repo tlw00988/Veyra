@@ -1,0 +1,806 @@
+#include "core/mods/LoaderManager.h"
+
+#include "core/Paths.h"
+#include "core/Format.h"
+#include "core/minecraft/DownloadManager.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QXmlStreamReader>
+
+namespace {
+
+const QString kFabricBase = QStringLiteral("https://meta.fabricmc.net/v2");
+const QString kQuiltBase = QStringLiteral("https://meta.quiltmc.org/v3");
+const QString kForgeBase = QStringLiteral("https://maven.minecraftforge.net");
+const QString kNeoForgeBase = QStringLiteral("https://maven.neoforged.net/releases");
+
+QString baseFor(const QString &type)
+{
+    if (type == QLatin1String("quilt"))
+        return kQuiltBase;
+    if (type == QLatin1String("forge"))
+        return kForgeBase;
+    if (type == QLatin1String("neoforge"))
+        return kNeoForgeBase;
+    return kFabricBase;
+}
+
+bool isInstallerLoader(const QString &type)
+{
+    return type == QLatin1String("forge") || type == QLatin1String("neoforge");
+}
+
+} // namespace
+
+LoaderManager::LoaderManager(QObject *parent)
+    : QObject(parent)
+{
+}
+
+LoaderManager::~LoaderManager()
+{
+    if (m_reply) {
+        m_reply->disconnect(this);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
+    }
+}
+
+QString LoaderManager::profilePath(const QString &instanceId)
+{
+    return QDir(Paths::instanceDir(instanceId)).filePath(QStringLiteral("loader.json"));
+}
+
+LoaderProfile LoaderManager::loadProfile(const QString &instanceId)
+{
+    QFile file(profilePath(instanceId));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+        return {};
+    return LoaderProfile::fromJsonObject(document.object());
+}
+
+QString LoaderManager::installerUrl(const QString &type, const QString &loaderVersion)
+{
+    if (type == QLatin1String("forge")) {
+        return QStringLiteral("%1/net/minecraftforge/forge/%2/forge-%2-installer.jar")
+            .arg(kForgeBase, loaderVersion);
+    }
+    if (type == QLatin1String("neoforge")) {
+        return QStringLiteral("%1/net/neoforged/neoforge/%2/neoforge-%2-installer.jar")
+            .arg(kNeoForgeBase, loaderVersion);
+    }
+    return {};
+}
+
+QString LoaderManager::minecraftVersionOfNeoForge(const QString &loaderVersion)
+{
+    // The NeoForge versions of Minecraft 1.20 and 1.21 look like "21.1.90"
+    // and belong to Minecraft 1.21.1. The newer versions carry the Minecraft
+    // version completely: "26.3.0.95" belongs to Minecraft 26.3.
+    QString version = loaderVersion;
+    // The qualifiers ("+build.5", "-alpha.1") are not part of the version.
+    const int cut = version.indexOf(QRegularExpression(QStringLiteral("[^0-9.]")));
+    if (cut > 0)
+        version = version.left(cut);
+
+    const QStringList parts = version.split(QLatin1Char('.'));
+    if (parts.size() < 2)
+        return {};
+    bool ok = false;
+    const int major = parts.at(0).toInt(&ok);
+    if (!ok)
+        return {};
+    const int minor = parts.at(1).toInt(&ok);
+    if (!ok)
+        return {};
+
+    if (parts.size() >= 4) {
+        // The newer versions: <major>.<minor>.<revision>.<build>.
+        return QStringLiteral("%1.%2").arg(major).arg(minor);
+    }
+    if (major >= 20 && major <= 25) {
+        // The versions of Minecraft 1.20 and 1.21 leave out the leading one.
+        return QStringLiteral("1.%1.%2").arg(major).arg(minor);
+    }
+    // The first NeoForge versions (47.x for Minecraft 1.20.1) do not carry
+    // the Minecraft version at all.
+    return {};
+}
+
+QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QString &type,
+                                               const QString &gameVersion)
+{
+    QVariantList result;
+    QStringList versions;
+
+    QXmlStreamReader reader(xml);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.name() != QLatin1String("version"))
+            continue;
+        const QString version = reader.readElementText().trimmed();
+        if (!version.isEmpty())
+            versions.append(version);
+    }
+
+    // The maven metadata lists the versions in ascending order, so the newest
+    // version is the first one.
+    for (int index = versions.size() - 1; index >= 0; --index) {
+        const QString version = versions.at(index);
+        QString minecraftVersion;
+        if (type == QLatin1String("forge")) {
+            // Forge versions look like "1.21.1-52.1.20".
+            const int dash = version.indexOf(QLatin1Char('-'));
+            if (dash <= 0)
+                continue;
+            minecraftVersion = version.left(dash);
+        } else if (type == QLatin1String("neoforge")) {
+            minecraftVersion = minecraftVersionOfNeoForge(version);
+            if (minecraftVersion.isEmpty())
+                continue;
+        } else {
+            continue;
+        }
+
+        if (!gameVersion.isEmpty() && minecraftVersion != gameVersion)
+            continue;
+
+        QVariantMap map;
+        map.insert(QStringLiteral("type"), type);
+        map.insert(QStringLiteral("version"), version);
+        map.insert(QStringLiteral("stable"), true);
+        map.insert(QStringLiteral("minecraftVersion"), minecraftVersion);
+        result.append(map);
+    }
+    return result;
+}
+
+void LoaderManager::loadVersions(const QString &type, const QString &gameVersion)
+{
+    if (gameVersion.trimmed().isEmpty()) {
+        setError(tr("A Minecraft version is required to list loader versions."));
+        return;
+    }
+
+    m_type = type;
+
+    if (isInstallerLoader(type)) {
+        // Forge and NeoForge publish their versions in a maven repository.
+        const QString url = type == QLatin1String("forge")
+            ? QStringLiteral("%1/net/minecraftforge/forge/maven-metadata.xml").arg(kForgeBase)
+            : QStringLiteral("%1/net/neoforged/neoforge/maven-metadata.xml").arg(kNeoForgeBase);
+        QNetworkRequest request{QUrl(url)};
+        request.setHeader(QNetworkRequest::UserAgentHeader,
+                          QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+        if (m_reply) {
+            m_reply->disconnect(this);
+            m_reply->abort();
+            m_reply->deleteLater();
+        }
+        m_reply = m_network.get(request);
+        QNetworkReply *reply = m_reply;
+        connect(reply, &QNetworkReply::finished, this, [this, reply, type, gameVersion] {
+            Q_UNUSED(gameVersion);
+            if (m_reply == reply)
+                m_reply = nullptr;
+            reply->deleteLater();
+
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status < 200 || status >= 300) {
+                setError(tr("Could not load the %1 versions (HTTP %2).").arg(type).arg(status));
+                emit failed(error());
+                return;
+            }
+            const QVariantList versions = parseMavenVersions(reply->readAll(), type, gameVersion);
+            emit versionsReady(type, versions);
+        });
+        return;
+    }
+
+    const QUrl url(baseFor(type) + QStringLiteral("/versions/loader/") + gameVersion.trimmed());
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+    request.setRawHeader("Accept", "application/json");
+
+    if (m_reply) {
+        m_reply->disconnect(this);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+    m_reply = m_network.get(request);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, type, gameVersion] {
+        if (m_reply == reply)
+            m_reply = nullptr;
+        reply->deleteLater();
+
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray payload = reply->readAll();
+        if (status < 200 || status >= 300) {
+            setError(tr("Could not load %1 loader versions (HTTP %2).").arg(type).arg(status));
+            emit failed(error());
+            return;
+        }
+
+        QJsonParseError parseError{};
+        const QJsonDocument document = QJsonDocument::fromJson(payload, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+            setError(tr("The loader service returned an invalid response."));
+            emit failed(error());
+            return;
+        }
+
+        QVariantList versions;
+        const QJsonArray array = document.array();
+        for (const QJsonValue &value : array) {
+            const QJsonObject entry = value.toObject();
+            const QJsonObject loader = entry.value(QStringLiteral("loader")).toObject();
+            const QString version = loader.value(QStringLiteral("version")).toString();
+            if (version.isEmpty())
+                continue;
+            QVariantMap map;
+            map.insert(QStringLiteral("type"), type);
+            map.insert(QStringLiteral("version"), version);
+            map.insert(QStringLiteral("stable"), loader.value(QStringLiteral("stable")).toBool(false));
+            map.insert(QStringLiteral("maven"), loader.value(QStringLiteral("maven")).toString());
+            map.insert(QStringLiteral("minecraftVersion"), gameVersion);
+            versions.append(map);
+        }
+        emit versionsReady(type, versions);
+    });
+}
+
+void LoaderManager::install(const QString &type, const QString &gameVersion,
+                            const QString &loaderVersion, const QString &instanceId,
+                            const QString &gameDir, const QString &javaPath)
+{
+    if (m_busy) {
+        setError(tr("Another loader operation is already running."));
+        return;
+    }
+    if (m_type != type) {
+        m_type = type;
+        emit typeChanged();
+    }
+    m_gameVersion = gameVersion.trimmed();
+    m_loaderVersion = loaderVersion.trimmed();
+    m_instanceId = instanceId;
+    m_gameDir = gameDir;
+    m_javaPath = javaPath;
+    m_profile = {};
+    m_launchVersionId.clear();
+    m_cancelRequested = false;
+    m_outstandingHashes = 0;
+
+    m_busy = true;
+    setError({});
+    setStatus(tr("Preparing the %1 loader…").arg(type));
+    setProgress(-1.0, tr("Preparing…"));
+    emit busyChanged();
+
+    if (isInstallerLoader(type)) {
+        downloadInstaller(type, m_loaderVersion);
+        return;
+    }
+    fetchProfile(type, m_gameVersion, m_loaderVersion);
+}
+
+void LoaderManager::fetchProfile(const QString &type, const QString &gameVersion,
+                                 const QString &loaderVersion)
+{
+    setProgress(-1.0, tr("Looking up the loader profile…"));
+    const QUrl url(baseFor(type) + QStringLiteral("/versions/loader/") + gameVersion
+                   + QLatin1Char('/') + loaderVersion + QStringLiteral("/profile/json"));
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+    request.setRawHeader("Accept", "application/json");
+
+    if (m_reply) {
+        m_reply->disconnect(this);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+    m_reply = m_network.get(request);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_reply == reply)
+            m_reply = nullptr;
+        reply->deleteLater();
+
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray payload = reply->readAll();
+        if (status < 200 || status >= 300) {
+            fail(tr("Could not download the loader profile (HTTP %1).").arg(status));
+            return;
+        }
+
+        QString error;
+        const LoaderProfile profile = LoaderProfile::parse(payload, &error);
+        if (!profile.isValid()) {
+            fail(error.isEmpty() ? tr("The loader profile is invalid.") : error);
+            return;
+        }
+        m_profile = profile;
+        emit logMessage(tr("Loader profile %1").arg(profile.id));
+        fetchMissingHashes();
+    });
+}
+
+void LoaderManager::fetchMissingHashes()
+{
+    // The loader services do not always publish a hash for every library.
+    // Maven repositories expose the SHA-1 next to the artefact, so it is
+    // fetched from there before the libraries are downloaded.
+    setProgress(-1.0, tr("Looking up the library hashes…"));
+    for (LoaderLibrary &library : m_profile.libraries) {
+        if (!library.sha1.isEmpty())
+            continue;
+        ++m_outstandingHashes;
+        const QUrl url(library.downloadUrl() + QStringLiteral(".sha1"));
+        QNetworkRequest request(url);
+        request.setHeader(QNetworkRequest::UserAgentHeader,
+                          QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+        QNetworkReply *reply = m_network.get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            reply->deleteLater();
+            --m_outstandingHashes;
+            const QString hash = QString::fromLatin1(reply->readAll()).trimmed().toLower();
+            if (hash.size() == 40) {
+                for (LoaderLibrary &library : m_profile.libraries) {
+                    if (library.downloadUrl() + QStringLiteral(".sha1") == reply->request().url().toString()) {
+                        library.sha1 = hash;
+                        break;
+                    }
+                }
+            }
+            if (m_outstandingHashes == 0 && !m_cancelRequested)
+                startLibraryDownloads();
+        });
+    }
+
+    if (m_outstandingHashes == 0)
+        startLibraryDownloads();
+}
+
+void LoaderManager::startLibraryDownloads()
+{
+    if (m_cancelRequested) {
+        fail(tr("Loader installation canceled."));
+        return;
+    }
+    if (m_profile.libraries.isEmpty()) {
+        fail(tr("The loader profile does not contain any library."));
+        return;
+    }
+
+    const QString librariesDir = Paths::librariesDir();
+    QVector<DownloadRequest> requests;
+    for (const LoaderLibrary &library : m_profile.libraries) {
+        DownloadRequest request;
+        request.url = library.downloadUrl();
+        request.destination = QDir(librariesDir).filePath(library.relativePath());
+        request.sha1 = library.sha1;
+        request.size = library.size > 0 ? library.size : -1;
+        requests.append(request);
+    }
+
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
+    }
+    m_downloads = new DownloadManager(this);
+    m_downloads->setConcurrency(4);
+    m_downloads->setMaxAttempts(3);
+    connect(m_downloads, &DownloadManager::finished, this, &LoaderManager::onDownloadFinished);
+    connect(m_downloads, &DownloadManager::failed, this, [this](const QString &error) {
+        fail(tr("Loader download failed: %1").arg(error));
+    });
+    connect(m_downloads, &DownloadManager::canceled, this, [this] {
+        m_cancelRequested = true;
+        fail(tr("Loader installation canceled."));
+    });
+    connect(m_downloads, &DownloadManager::progress, this,
+            [this](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setStatus(tr("Downloading %1 loader libraries…").arg(m_profile.libraries.size()));
+                setProgress(bytesTotal > 0 ? double(received) / double(bytesTotal) : -1.0,
+                            Format::download(completed, total, received, bytesTotal));
+            });
+
+    setStatus(tr("Downloading %1 loader libraries…").arg(m_profile.libraries.size()));
+    m_downloads->enqueue(requests);
+    m_downloads->start();
+}
+
+void LoaderManager::onDownloadFinished()
+{
+    if (m_cancelRequested) {
+        fail(tr("Loader installation canceled."));
+        return;
+    }
+
+    // Store the profile so the launcher can use it when starting the game.
+    const QString path = profilePath(m_instanceId);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QJsonObject object;
+    object.insert(QStringLiteral("id"), m_profile.id);
+    object.insert(QStringLiteral("type"), m_type);
+    object.insert(QStringLiteral("loaderVersion"), m_loaderVersion);
+    object.insert(QStringLiteral("gameVersion"), m_gameVersion);
+    object.insert(QStringLiteral("mainClass"), m_profile.mainClass);
+    object.insert(QStringLiteral("inheritsFrom"), m_profile.inheritsFrom);
+    object.insert(QStringLiteral("arguments"), QJsonObject{
+        {QStringLiteral("jvm"), m_profile.jvmArguments},
+        {QStringLiteral("game"), m_profile.gameArguments},
+    });
+    QJsonArray libraries;
+    for (const LoaderLibrary &library : m_profile.libraries) {
+        libraries.append(QJsonObject{
+            {QStringLiteral("name"), library.name},
+            {QStringLiteral("url"), library.url},
+            {QStringLiteral("sha1"), library.sha1},
+            {QStringLiteral("size"), library.size},
+        });
+    }
+    object.insert(QStringLiteral("libraries"), libraries);
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        fail(tr("Could not store the loader profile: %1").arg(file.errorString()));
+        return;
+    }
+    file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
+    file.close();
+
+    m_busy = false;
+    setStatus(tr("%1 %2 installed.").arg(m_type, m_loaderVersion));
+    setProgress(1.0, {});
+    emit busyChanged();
+    emit finished(m_instanceId);
+}
+
+void LoaderManager::downloadInstaller(const QString &type, const QString &loaderVersion)
+{
+    const QString url = installerUrl(type, loaderVersion);
+    if (url.isEmpty()) {
+        fail(tr("There is no installer for the %1 loader.").arg(type));
+        return;
+    }
+
+    setStatus(tr("Downloading the %1 installer…").arg(type));
+    setProgress(-1.0, tr("Downloading the installer…"));
+
+    QNetworkRequest request{QUrl(url)};
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+    if (m_reply) {
+        m_reply->disconnect(this);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+    m_reply = m_network.get(request);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::downloadProgress, this,
+            [this](qint64 received, qint64 total) {
+                setProgress(total > 0 ? double(received) / double(total) : -1.0,
+                            Format::download(0, 0, received, total));
+            });
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_reply == reply)
+            m_reply = nullptr;
+        reply->deleteLater();
+
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status < 200 || status >= 300) {
+            fail(tr("Could not download the %1 installer (HTTP %2).").arg(m_type).arg(status));
+            return;
+        }
+        const QByteArray payload = reply->readAll();
+        if (payload.isEmpty()) {
+            fail(tr("The downloaded %1 installer is empty.").arg(m_type));
+            return;
+        }
+
+        const QString directory = QDir(Paths::cacheDir())
+                                      .filePath(QStringLiteral("installers/") + m_type);
+        QDir().mkpath(directory);
+        const QString path = QDir(directory).filePath(
+            QStringLiteral("%1-%2-installer.jar").arg(m_type, m_loaderVersion));
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            fail(tr("Cannot store the installer: %1").arg(file.errorString()));
+            return;
+        }
+        file.write(payload);
+        file.close();
+        onInstallerDownloaded(path);
+    });
+}
+
+void LoaderManager::writeLauncherProfile(const QString &gameDir)
+{
+    // The Forge and NeoForge installers need the profile files of the official
+    // launcher, otherwise they refuse to run.
+    QDir().mkpath(gameDir);
+
+    QJsonObject profile{
+        {QStringLiteral("name"), QStringLiteral("Default")},
+        {QStringLiteral("type"), QStringLiteral("custom")},
+        {QStringLiteral("created"), QDateTime::currentSecsSinceEpoch()},
+        {QStringLiteral("lastUsed"), QDateTime::currentSecsSinceEpoch()},
+        {QStringLiteral("lastVersion"), m_gameVersion},
+        {QStringLiteral("gameDir"), QStringLiteral(".")},
+        {QStringLiteral("javaArgs"), QString()},
+        {QStringLiteral("resolution"), QJsonObject{{QStringLiteral("width"), 854},
+                                                    {QStringLiteral("height"), 480}}},
+        {QStringLiteral("icon"), QStringLiteral("Grass")},
+        {QStringLiteral("env"), QJsonObject{{QStringLiteral("DISPLAY"), QStringLiteral("x11")}}},
+        {QStringLiteral("minecraftArguments"), QString()},
+        {QStringLiteral("hideLauncher"), false},
+    };
+
+    QJsonObject profiles{
+        {QStringLiteral("profiles"), QJsonObject{{QStringLiteral("Default"), profile}}},
+        {QStringLiteral("selectedProfile"), QStringLiteral("Default")},
+        {QStringLiteral("clientToken"), QStringLiteral("veyra-launcher")},
+        {QStringLiteral("authenticationDatabase"), QJsonObject()},
+        {QStringLiteral("launcherVersion"),
+         QJsonObject{{QStringLiteral("name"), QStringLiteral("Veyra")},
+                     {QStringLiteral("format"), 21}}},
+    };
+
+    QFile file(QDir(gameDir).filePath(QStringLiteral("launcher_profiles.json")));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(QJsonDocument(profiles).toJson(QJsonDocument::Indented));
+        file.close();
+    }
+
+    QFile accounts(QDir(gameDir).filePath(QStringLiteral("launcher_accounts.json")));
+    if (accounts.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        accounts.write(QJsonDocument(QJsonObject{{QStringLiteral("accounts"), QJsonObject()},
+                                                  {QStringLiteral("selectedAccount"), QJsonValue()}})
+                           .toJson(QJsonDocument::Indented));
+        accounts.close();
+    }
+}
+
+void LoaderManager::onInstallerDownloaded(const QString &installerPath)
+{
+    if (m_cancelRequested) {
+        fail(tr("Loader installation canceled."));
+        return;
+    }
+    if (m_javaPath.isEmpty()) {
+        fail(tr("A Java runtime is required to install the %1 loader.").arg(m_type));
+        return;
+    }
+
+    writeLauncherProfile(m_gameDir);
+    runInstaller(installerPath);
+}
+
+void LoaderManager::runInstaller(const QString &installerPath)
+{
+    setStatus(tr("Running the %1 installer…").arg(m_type));
+    setProgress(-1.0, tr("Running the installer…"));
+
+    QProcess *process = new QProcess(this);
+    process->setWorkingDirectory(m_gameDir);
+    process->setProcessChannelMode(QProcess::MergedChannels);
+
+    connect(process, &QProcess::readyReadStandardOutput, this, [process, this] {
+        const QString line = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
+        if (line.isEmpty())
+            return;
+        emit logMessage(line);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            fail(tr("The %1 installer could not be started: %2")
+                     .arg(m_type, process->errorString()));
+        }
+    });
+    connect(process, &QProcess::finished, this, [this, process](int exitCode, QProcess::ExitStatus) {
+        const int code = exitCode;
+        process->deleteLater();
+        onInstallerFinished(code);
+    });
+
+    QStringList arguments{QStringLiteral("-jar"), installerPath, QStringLiteral("--installClient"),
+                          m_gameDir};
+    process->start(m_javaPath, arguments);
+    if (!process->waitForStarted(30000)) {
+        fail(tr("The %1 installer could not be started: %2")
+                 .arg(m_type, process->errorString()));
+        return;
+    }
+    m_installerProcess = process;
+}
+
+void LoaderManager::moveInstallerResults()
+{
+    // The Forge and NeoForge installers put the version and the libraries
+    // into the game directory of the instance. The versions and the libraries
+    // are shared, so they are moved into the shared store.
+    QDir gameVersions(QDir(m_gameDir).filePath(QStringLiteral("versions")));
+    if (!gameVersions.exists())
+        return;
+
+    QDir().mkpath(Paths::versionsDir());
+    const QFileInfoList entries =
+        gameVersions.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &entry : entries) {
+        const QString target = QDir(Paths::versionsDir()).filePath(entry.fileName());
+        if (QFileInfo::exists(target))
+            continue;
+        if (!QDir().rename(entry.absoluteFilePath(), target)) {
+            emit logMessage(tr("Note: the version %1 could not be moved into the shared store.")
+                               .arg(entry.fileName()));
+        }
+    }
+    gameVersions.removeRecursively();
+
+    // The libraries of the loader are shared as well.
+    QDir gameLibraries(QDir(m_gameDir).filePath(QStringLiteral("libraries")));
+    if (!gameLibraries.exists())
+        return;
+    QDir().mkpath(Paths::librariesDir());
+    mergeLibraries(gameLibraries.absolutePath(), Paths::librariesDir());
+    gameLibraries.removeRecursively();
+}
+
+void LoaderManager::mergeLibraries(const QString &source, const QString &target)
+{
+    QDirIterator it(source, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString file = it.next();
+        const QString relative = QDir(source).relativeFilePath(file);
+        const QString destination = QDir(target).filePath(relative);
+        if (QFileInfo::exists(destination))
+            continue;
+        QDir().mkpath(QFileInfo(destination).absolutePath());
+        if (!QFile::rename(file, destination))
+            QFile::copy(file, destination);
+    }
+}
+
+void LoaderManager::onInstallerFinished(int exitCode)
+{
+    if (m_cancelRequested) {
+        fail(tr("Loader installation canceled."));
+        return;
+    }
+    if (exitCode != 0) {
+        fail(tr("The %1 installer failed with the exit code %2.").arg(m_type).arg(exitCode));
+        return;
+    }
+
+    // The installer writes the version and its libraries into the game
+    // directory, they belong into the shared store.
+    moveInstallerResults();
+
+    // The installer creates a version that inherits the Minecraft version.
+    QDir versionsDir(Paths::versionsDir());
+    QString found;
+    QDateTime newest;
+    const QFileInfoList entries =
+        versionsDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &entry : entries) {
+        const QString jsonPath = QDir(entry.absoluteFilePath())
+                                     .filePath(entry.fileName() + QStringLiteral(".json"));
+        QFile file(jsonPath);
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+        if (!document.isObject())
+            continue;
+        const QJsonObject object = document.object();
+        if (object.value(QStringLiteral("inheritsFrom")).toString() != m_gameVersion)
+            continue;
+        const QDateTime modified = entry.lastModified();
+        if (found.isEmpty() || modified > newest) {
+            found = entry.fileName();
+            newest = modified;
+        }
+    }
+
+    if (found.isEmpty()) {
+        fail(tr("The %1 installer did not create a version for Minecraft %2.")
+                 .arg(m_type, m_gameVersion));
+        return;
+    }
+
+    m_launchVersionId = found;
+    // The loader is stored in the instance manifest, not in a profile file.
+    m_busy = false;
+    setStatus(tr("%1 %2 installed.").arg(m_type, m_loaderVersion));
+    setProgress(1.0, {});
+    emit busyChanged();
+    emit finished(m_instanceId);
+}
+
+void LoaderManager::removeLoader(const QString &instanceId)
+{
+    QFile::remove(profilePath(instanceId));
+    emit logMessage(tr("Loader removed."));
+}
+
+void LoaderManager::cancel()
+{
+    if (!m_busy)
+        return;
+    m_cancelRequested = true;
+    if (m_installerProcess) {
+        m_installerProcess->kill();
+        return;
+    }
+    if (m_reply) {
+        m_reply->abort();
+        return;
+    }
+    if (m_downloads) {
+        m_downloads->cancel();
+        return;
+    }
+    fail(tr("Loader installation canceled."));
+}
+
+void LoaderManager::setStatus(const QString &status)
+{
+    if (m_status == status)
+        return;
+    m_status = status;
+    emit statusChanged();
+}
+
+void LoaderManager::setError(const QString &error)
+{
+    if (m_error == error)
+        return;
+    m_error = error;
+    emit errorChanged();
+}
+
+void LoaderManager::fail(const QString &error)
+{
+    m_busy = false;
+    setError(error);
+    setStatus({});
+    setProgress(0.0, {});
+    emit busyChanged();
+    emit failed(error);
+}
+
+void LoaderManager::setProgress(double value, const QString &text)
+{
+    const double clamped = qBound(-1.0, value, 1.0);
+    const bool changed = !qFuzzyCompare(m_progress + 1.0, clamped + 1.0) || m_progressText != text;
+    m_progress = clamped;
+    m_progressText = text;
+    if (changed)
+        emit progressChanged();
+}

@@ -1,0 +1,21 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+
+# Qt generated files
+*.qm
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# The desktop entry is written by the launcher itself
+data/veyra.desktop
+
+# Editors
+*.swp
+*~
+.vscode/
+.idea/
+compile_commands.json
+.cache/

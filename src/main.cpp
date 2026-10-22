@@ -1,0 +1,232 @@
+#include "core/Paths.h"
+#include "core/auth/AccountManager.h"
+#include "ui/AppController.h"
+#include "ui/IconImageProvider.h"
+#include "ui/Theme.h"
+
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QImage>
+#include <QMetaObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QStandardPaths>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QUrl>
+
+namespace {
+
+// The desktop entry is needed for the XDG desktop portal (the native file
+// dialog) and for the entry in the application menu. It is written into the
+// user directory when it is missing.
+void ensureDesktopEntry()
+{
+    const QString fileName = QStringLiteral("veyra.desktop");
+    for (const QString &directory : QStandardPaths::standardLocations(
+             QStandardPaths::ApplicationsLocation)) {
+        if (QFileInfo::exists(QDir(directory).filePath(fileName)))
+            return;
+    }
+
+    QFile source(QStringLiteral(":/") + fileName);
+    if (!source.open(QIODevice::ReadOnly))
+        return;
+
+    QByteArray content = source.readAll();
+    // The entry should start the program that is running right now.
+    const QString executable = QCoreApplication::applicationFilePath();
+    if (!executable.isEmpty()) {
+        content.replace("Exec=veyra\n",
+                        ("Exec=\"" + executable + "\"\n").toUtf8());
+    }
+
+    const QString target = QDir(QStandardPaths::writableLocation(
+                                   QStandardPaths::ApplicationsLocation))
+                               .filePath(fileName);
+    QFile destination(target);
+    if (!destination.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    destination.write(content);
+    destination.close();
+    destination.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup
+                               | QFile::ReadOther);
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("Veyra"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("veyra.local"));
+    QCoreApplication::setApplicationName(QStringLiteral("veyra"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(VEYRA_VERSION));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Veyra Launcher"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("veyra"));
+    // Qt's offscreen/minimal platforms often leave the icon theme unset. Use
+    // the system icon directories and Breeze as a fallback without overriding
+    // KDE's selected theme or accent color.
+    QStringList iconPaths = QIcon::themeSearchPaths();
+    const QStringList systemIconPaths = {
+        QDir::home().filePath(QStringLiteral(".local/share/icons")),
+        QStringLiteral("/usr/share/icons"),
+        QStringLiteral("/usr/local/share/icons"),
+    };
+    for (const QString &path : systemIconPaths) {
+        if (!iconPaths.contains(path))
+            iconPaths.append(path);
+    }
+    QIcon::setThemeSearchPaths(iconPaths);
+    if (QIcon::themeName().isEmpty())
+        QIcon::setThemeName(QStringLiteral("breeze"));
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("applications-games")));
+    ensureDesktopEntry();
+
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    const QString dataDir = Paths::ensureDataDirs();
+    if (dataDir.isEmpty())
+        qWarning("Veyra could not determine a writable data directory.");
+
+    AppController controller;
+    Theme theme;
+
+    // Development aid: start the LittleSkin authorisation code flow right
+    // away (VEYRA_LITTLESKIN_CLIENT_ID, VEYRA_LITTLESKIN_CLIENT_SECRET).
+    const QString littleskinClientId = qEnvironmentVariable("VEYRA_LITTLESKIN_CLIENT_ID");
+    const QString littleskinClientSecret = qEnvironmentVariable("VEYRA_LITTLESKIN_CLIENT_SECRET");
+    if (!littleskinClientId.isEmpty() && !littleskinClientSecret.isEmpty()) {
+        QObject::connect(&controller, &AppController::statusMessageChanged, &app, []() {
+            qInfo().noquote() << "[status] changed";
+        });
+        QObject::connect(controller.accounts(), &AccountManager::statusChanged, &app,
+                         [&controller] {
+                             qInfo().noquote() << "[account]" << controller.accounts()->status();
+                         });
+        QObject::connect(controller.accounts(), &AccountManager::errorChanged, &app,
+                         [&controller] {
+                             qInfo().noquote() << "[error]" << controller.accounts()->error();
+                         });
+        QObject::connect(controller.accounts(), &AccountManager::accountChanged, &app,
+                         [&controller] {
+                             qInfo().noquote() << "[accounts]"
+                                               << controller.accounts()->accountCount()
+                                               << controller.accounts()->playerName();
+                         });
+        QTimer::singleShot(1500, &app, [&controller, littleskinClientId, littleskinClientSecret] {
+            controller.signInYggdrasilOauthCode(
+                littleskinClientId, littleskinClientSecret,
+                controller.settings()->thirdPartyRedirectUri());
+        });
+    }
+
+    // The translation has to be installed before the engine is created: since
+    // Qt 6 the QML engine only registers the translators that are already
+    // installed in the application, and it needs them to retranslate the
+    // bindings when the language changes.
+    controller.applyUiLanguage();
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("breeze"), new IconImageProvider);
+    engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+
+    QObject::connect(
+        &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+        [](const QUrl &url) { qWarning("QML object creation failed: %s", qPrintable(url.toString())); },
+        Qt::QueuedConnection);
+    QObject::connect(
+        &engine, &QQmlApplicationEngine::warnings, &app,
+        [](const QList<QQmlError> &warnings) {
+            for (const QQmlError &warning : warnings)
+                qWarning("QML warning: %s", qPrintable(warning.toString()));
+        });
+
+    // Give the controller the engine so that it can retranslate the QML.
+    controller.applyUiLanguage(&engine);
+
+    engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+    if (engine.rootObjects().isEmpty()) {
+        qWarning("Veyra could not create its main window.");
+        return 1;
+    }
+
+    // Development aid for smoke tests and screenshots in headless environments.
+    const QString screenshotPath = qEnvironmentVariable("VEYRA_SCREENSHOT");
+    if (!screenshotPath.isEmpty()) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        const QString size = qEnvironmentVariable("VEYRA_SCREENSHOT_SIZE");
+        if (window && !size.isEmpty()) {
+            const QStringList parts = size.split(QLatin1Char('x'));
+            if (parts.size() == 2)
+                window->resize(parts.at(0).toInt(), parts.at(1).toInt());
+        }
+        // Optionally open a dialog before the screenshot is taken.
+        const QString dialog = qEnvironmentVariable("VEYRA_SCREENSHOT_DIALOG");
+        if (!dialog.isEmpty() && window) {
+            QTimer::singleShot(300, &app, [window, dialog] {
+                QMetaObject::invokeMethod(window, "openDialog", Q_ARG(QVariant, dialog));
+            });
+        }
+
+        // Optionally switch the interface language before the screenshot.
+        const QString language = qEnvironmentVariable("VEYRA_SCREENSHOT_LANGUAGE");
+        if (!language.isEmpty()) {
+            QTimer::singleShot(300, &app, [&controller, language] {
+                controller.setUiLanguage(language);
+            });
+        }
+
+        // Optionally open the details of a Modrinth project.
+        const QString project = qEnvironmentVariable("VEYRA_SCREENSHOT_PROJECT");
+        if (!project.isEmpty()) {
+            QTimer::singleShot(300, &app, [&controller, project] {
+                controller.showModDetails(project);
+            });
+        }
+
+        // Optionally run a Modrinth search before the screenshot is taken.
+        const QString search = qEnvironmentVariable("VEYRA_SCREENSHOT_SEARCH");
+        if (!search.isEmpty()) {
+            QTimer::singleShot(300, &app, [&controller, search] {
+                controller.searchMods(search);
+            });
+        }
+
+        // Optionally install a Modrinth project, the screenshot then catches
+        // the running download.
+        const QString install = qEnvironmentVariable("VEYRA_SCREENSHOT_INSTALL");
+        if (!install.isEmpty()) {
+            QTimer::singleShot(300, &app, [&controller, install] {
+                controller.installMod(install);
+            });
+        }
+
+        // Optionally install a mod loader ("fabric:0.20.1").
+        const QString loader = qEnvironmentVariable("VEYRA_SCREENSHOT_LOADER");
+        if (!loader.isEmpty()) {
+            const QStringList parts = loader.split(QLatin1Char(':'));
+            QTimer::singleShot(300, &app, [&controller, parts] {
+                controller.installLoader(parts.value(0),
+                                         parts.size() > 1 ? parts.value(1) : QString());
+            });
+        }
+        // The delay lets the screenshot catch a running download.
+        const QString delayText = qEnvironmentVariable("VEYRA_SCREENSHOT_DELAY_MS");
+        const int delay = delayText.isEmpty() ? 6000 : delayText.toInt();
+        QTimer::singleShot(delay, &app, [&app, window, screenshotPath] {
+            if (window) {
+                const QImage image = window->grabWindow();
+                if (!image.save(screenshotPath))
+                    qWarning("Could not save screenshot to %s", qPrintable(screenshotPath));
+            }
+            app.quit();
+        });
+    }
+
+    return app.exec();
+}

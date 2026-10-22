@@ -1,0 +1,2083 @@
+#include "core/Format.h"
+#include "core/JavaDetector.h"
+#include "core/launch/GameLauncher.h"
+#include "core/launch/GameLog.h"
+#include "core/launch/LaunchBuilder.h"
+#include "core/minecraft/DownloadManager.h"
+#include "core/minecraft/VersionManifest.h"
+#include "core/minecraft/VersionMeta.h"
+#include "core/minecraft/ZipExtractor.h"
+#include "core/auth/OfflineSession.h"
+#include "core/Paths.h"
+#include "core/mods/LoaderManager.h"
+#include "core/mods/ModManager.h"
+#include "core/mods/LoaderProfile.h"
+#include "core/Paths.h"
+#include "core/auth/YggdrasilAuth.h"
+#include "core/mods/ModpackInstaller.h"
+#include "core/Paths.h"
+#include "core/auth/YggdrasilAuth.h"
+#include "core/mods/ModpackInstaller.h"
+#include "core/minecraft/ZipWriter.h"
+#include "core/modrinth/ModrinthApi.h"
+#include "core/auth/AccountManager.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QtTest>
+#include <QtEndian>
+#include <QTranslator>
+
+#include <zlib.h>
+
+namespace {
+
+QJsonObject download(const QString &path, const QString &url, const QString &sha1, qint64 size)
+{
+    return {
+        {QStringLiteral("path"), path},
+        {QStringLiteral("url"), url},
+        {QStringLiteral("sha1"), sha1},
+        {QStringLiteral("size"), static_cast<double>(size)},
+    };
+}
+
+QJsonObject makeVersion(const QString &id, bool splitNatives = false)
+{
+    QJsonArray jvm;
+    jvm.append(QJsonObject{
+        {QStringLiteral("rules"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("action"), QStringLiteral("allow")},
+             {QStringLiteral("os"), QJsonObject{{QStringLiteral("name"), QStringLiteral("linux")}}},
+         }}},
+        {QStringLiteral("value"), QStringLiteral("-Djava.library.path=${natives_directory}")},
+    });
+    if (splitNatives) {
+        jvm.append(QStringLiteral("-Djava.library.path=${natives_directory}/java"));
+    }
+    jvm.append(QStringLiteral("-cp"));
+    jvm.append(QStringLiteral("${classpath}"));
+
+    QJsonArray game;
+    game.append(QStringLiteral("--username"));
+    game.append(QStringLiteral("${auth_player_name}"));
+    game.append(QStringLiteral("--version"));
+    game.append(QStringLiteral("${version_name}"));
+    game.append(QStringLiteral("--gameDir"));
+    game.append(QStringLiteral("${game_directory}"));
+    game.append(QStringLiteral("--assetsDir"));
+    game.append(QStringLiteral("${assets_root}"));
+    game.append(QStringLiteral("--assetIndex"));
+    game.append(QStringLiteral("${assets_index_name}"));
+    game.append(QStringLiteral("--uuid"));
+    game.append(QStringLiteral("${auth_uuid}"));
+    game.append(QStringLiteral("--accessToken"));
+    game.append(QStringLiteral("${auth_access_token}"));
+    game.append(QStringLiteral("--clientId"));
+    game.append(QStringLiteral("${clientid}"));
+    game.append(QStringLiteral("--xuid"));
+    game.append(QStringLiteral("${auth_xuid}"));
+    game.append(QStringLiteral("--versionType"));
+    game.append(QStringLiteral("${version_type}"));
+    game.append(QJsonObject{
+        {QStringLiteral("rules"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("action"), QStringLiteral("allow")},
+             {QStringLiteral("features"),
+              QJsonObject{{QStringLiteral("is_demo_user"), true}}},
+         }}},
+        {QStringLiteral("value"), QStringLiteral("--demo")},
+    });
+
+    QJsonArray libraries;
+    libraries.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("org.example:example:1.0")},
+        {QStringLiteral("downloads"),
+         QJsonObject{{QStringLiteral("artifact"),
+                      download(QStringLiteral("org/example/example/1.0/example-1.0.jar"),
+                               QStringLiteral("https://libraries.example/example.jar"),
+                               QStringLiteral("1111"), 10)}}},
+    });
+    libraries.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("org.lwjgl:lwjgl:3.3.1:natives-linux")},
+        {QStringLiteral("rules"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("action"), QStringLiteral("allow")},
+             {QStringLiteral("os"), QJsonObject{{QStringLiteral("name"), QStringLiteral("linux")}}},
+         }}},
+        {QStringLiteral("downloads"),
+         QJsonObject{{QStringLiteral("artifact"),
+                      download(QStringLiteral("org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1-natives-linux.jar"),
+                               QStringLiteral("https://libraries.example/natives.jar"),
+                               QStringLiteral("2222"), 20)}}},
+    });
+    libraries.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("org.windows:only:1.0")},
+        {QStringLiteral("rules"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("action"), QStringLiteral("allow")},
+             {QStringLiteral("os"), QJsonObject{{QStringLiteral("name"), QStringLiteral("windows")}}},
+         }}},
+        {QStringLiteral("downloads"),
+         QJsonObject{{QStringLiteral("artifact"),
+                      download(QStringLiteral("org/windows/only/1.0/only-1.0.jar"),
+                               QStringLiteral("https://libraries.example/windows.jar"),
+                               QStringLiteral("3333"), 30)}}},
+    });
+    libraries.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("org.legacy:lwjgl-platform:2.9.4")},
+        {QStringLiteral("natives"), QJsonObject{{QStringLiteral("linux"), QStringLiteral("natives-linux")}}},
+        {QStringLiteral("downloads"),
+         QJsonObject{
+             {QStringLiteral("classifiers"),
+              QJsonObject{{QStringLiteral("natives-linux"),
+                           download(QStringLiteral("org/legacy/natives-linux.jar"),
+                                    QStringLiteral("https://libraries.example/legacy.jar"),
+                                    QStringLiteral("4444"), 40)}}},
+         }},
+    });
+
+    return {
+        {QStringLiteral("id"), id},
+        {QStringLiteral("type"), QStringLiteral("release")},
+        {QStringLiteral("mainClass"), QStringLiteral("net.minecraft.client.main.Main")},
+        {QStringLiteral("assets"), QStringLiteral("5")},
+        {QStringLiteral("javaVersion"), QJsonObject{{QStringLiteral("majorVersion"), 17}}},
+        {QStringLiteral("assetIndex"),
+         QJsonObject{
+             {QStringLiteral("id"), QStringLiteral("5")},
+             {QStringLiteral("url"), QStringLiteral("https://meta.example/5.json")},
+             {QStringLiteral("sha1"), QStringLiteral("assetindex")},
+             {QStringLiteral("size"), 1000},
+             {QStringLiteral("totalSize"), 5000},
+         }},
+        {QStringLiteral("downloads"),
+         QJsonObject{{QStringLiteral("client"),
+                      download(QStringLiteral("client.jar"),
+                               QStringLiteral("https://meta.example/client.jar"),
+                               QStringLiteral("client"), 500)}}},
+        {QStringLiteral("arguments"),
+         QJsonObject{{QStringLiteral("jvm"), jvm}, {QStringLiteral("game"), game}}},
+        {QStringLiteral("libraries"), libraries},
+        {QStringLiteral("logging"),
+         QJsonObject{{QStringLiteral("client"),
+                      QJsonObject{
+                          {QStringLiteral("argument"),
+                           QStringLiteral("-Dlog4j.configurationFile=${path}")},
+                          {QStringLiteral("file"),
+                           QJsonObject{
+                               {QStringLiteral("id"), QStringLiteral("client-1.12.xml")},
+                               {QStringLiteral("url"), QStringLiteral("https://meta.example/log.xml")},
+                               {QStringLiteral("sha1"), QStringLiteral("log")},
+                               {QStringLiteral("size"), 12},
+                           }},
+                      }}}},
+    };
+}
+
+QByteArray makeStoredZip(const QVector<QPair<QByteArray, QByteArray>> &entries)
+{
+    QByteArray zip;
+    QVector<quint32> localOffsets;
+    QVector<uLong> checksums;
+
+    auto appendU16 = [&zip](quint16 value) {
+        char buffer[2];
+        qToLittleEndian(value, buffer);
+        zip.append(buffer, 2);
+    };
+    auto appendU32 = [&zip](quint32 value) {
+        char buffer[4];
+        qToLittleEndian(value, buffer);
+        zip.append(buffer, 4);
+    };
+
+    for (const auto &[name, content] : entries) {
+        const uLong crc = crc32(0L, reinterpret_cast<const Bytef *>(content.constData()),
+                                static_cast<uInt>(content.size()));
+        checksums.append(crc);
+        localOffsets.append(static_cast<quint32>(zip.size()));
+
+        appendU32(0x04034b50);
+        appendU16(20);
+        appendU16(0x0800);
+        appendU16(0);
+        appendU16(0);
+        appendU16(0);
+        appendU32(crc);
+        appendU32(static_cast<quint32>(content.size()));
+        appendU32(static_cast<quint32>(content.size()));
+        appendU16(static_cast<quint16>(name.size()));
+        appendU16(0);
+        zip.append(name);
+        zip.append(content);
+    }
+
+    const quint32 centralOffset = static_cast<quint32>(zip.size());
+    for (int i = 0; i < entries.size(); ++i) {
+        const auto &[name, content] = entries.at(i);
+        appendU32(0x02014b50);
+        appendU16(20);
+        appendU16(20);
+        appendU16(0x0800);
+        appendU16(0);
+        appendU16(0);
+        appendU16(0);
+        appendU32(checksums.at(i));
+        appendU32(static_cast<quint32>(content.size()));
+        appendU32(static_cast<quint32>(content.size()));
+        appendU16(static_cast<quint16>(name.size()));
+        appendU16(0);
+        appendU16(0);
+        appendU16(0);
+        appendU16(0);
+        appendU32(0);
+        appendU32(localOffsets.at(i));
+        zip.append(name);
+    }
+
+    const quint32 centralSize = static_cast<quint32>(zip.size()) - centralOffset;
+    appendU32(0x06054b50);
+    appendU16(0);
+    appendU16(0);
+    appendU16(static_cast<quint16>(entries.size()));
+    appendU16(static_cast<quint16>(entries.size()));
+    appendU32(centralSize);
+    appendU32(centralOffset);
+    appendU16(0);
+    return zip;
+}
+
+AuthResult testAuth()
+{
+    AuthResult auth;
+    auth.refreshToken = QStringLiteral("refresh-token");
+    auth.minecraftAccessToken = QStringLiteral("secret-minecraft-token");
+    auth.minecraftExpiresAt = QDateTime::currentDateTime().addSecs(3600);
+    auth.playerName = QStringLiteral("TestPlayer");
+    auth.playerUuid = QStringLiteral("00000000-0000-0000-0000-000000000001");
+    auth.xuid = QStringLiteral("123456");
+    auth.clientId = QStringLiteral("test-client");
+    auth.ownsMinecraft = true;
+    return auth;
+}
+
+// Minimal HTTP server used to exercise DownloadManager retry, cancel and
+// SHA-1 validation paths without touching the network.
+class TestHttpServer : public QObject
+{
+public:
+    enum class Mode { Normal, FailFirst, StallAfterHeader };
+
+    explicit TestHttpServer(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (m_server.hasPendingConnections())
+                handleConnection(m_server.nextPendingConnection());
+        });
+    }
+
+    bool listen()
+    {
+        return m_server.listen(QHostAddress::LocalHost, 0);
+    }
+
+    QUrl url(const QString &path = QStringLiteral("/file.bin")) const
+    {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1%2")
+                        .arg(m_server.serverPort())
+                        .arg(path));
+    }
+
+    Mode mode = Mode::Normal;
+    QByteArray body;
+    int requestCount = 0;
+
+private:
+    void handleConnection(QTcpSocket *socket)
+    {
+        ++requestCount;
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket] { respond(socket); });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+
+    void respond(QTcpSocket *socket)
+    {
+        if (!socket->canReadLine())
+            return;
+        // Drain the request head; we only care about the status we return.
+        while (socket->canReadLine()) {
+            const QByteArray line = socket->readLine();
+            if (line == "\r\n" || line == "\n")
+                break;
+        }
+
+        if (mode == Mode::FailFirst && requestCount == 1) {
+            socket->write("HTTP/1.1 500 Internal Server Error\r\n"
+                          "Content-Length: 0\r\n"
+                          "Connection: close\r\n\r\n");
+            socket->disconnectFromHost();
+            return;
+        }
+
+        if (mode == Mode::StallAfterHeader) {
+            socket->write("HTTP/1.1 200 OK\r\n"
+                          "Content-Length: 1048576\r\n"
+                          "Connection: keep-alive\r\n\r\n");
+            socket->write(QByteArray(1024, 'x'));
+            socket->flush();
+            // Keep streaming so the client stays busy with a partially
+            // written file until it aborts the request.
+            m_stalled.append(QPointer<QTcpSocket>(socket));
+            if (!m_chunkerActive) {
+                m_chunkerActive = true;
+                m_chunker.setInterval(60);
+                connect(&m_chunker, &QTimer::timeout, this, [this] {
+                    const auto sockets = m_stalled;
+                    for (const QPointer<QTcpSocket> &s : sockets) {
+                        if (!s || s->state() != QAbstractSocket::ConnectedState) {
+                            m_stalled.removeAll(s);
+                            continue;
+                        }
+                        s->write(QByteArray(4096, 'x'));
+                        s->flush();
+                    }
+                });
+                m_chunker.start();
+            }
+            return; // intentionally stall to keep the reply active
+        }
+
+        const QByteArray payload = body;
+        socket->write("HTTP/1.1 200 OK\r\n"
+                      "Content-Length: " + QByteArray::number(payload.size()) + "\r\n"
+                      "Connection: close\r\n\r\n");
+        socket->write(payload);
+        socket->disconnectFromHost();
+    }
+
+    QTcpServer m_server;
+    QTimer m_chunker;
+    bool m_chunkerActive = false;
+    QList<QPointer<QTcpSocket>> m_stalled;
+};
+
+Platform linuxPlatform()
+{
+    Platform platform;
+    platform.osName = QStringLiteral("linux");
+    platform.osArch = QStringLiteral("x86_64");
+    platform.osVersion = QStringLiteral("6.0");
+    platform.features = {
+        {QStringLiteral("is_demo_user"), false},
+        {QStringLiteral("has_custom_resolution"), false},
+    };
+    return platform;
+}
+
+} // namespace
+
+class TestCore : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void manifestParsing();
+    void ruleEvaluation();
+    void versionMetaParsing();
+    void clientDownloadWithoutPath();
+    void flatNativeLibraries();
+    void splitNativeLibraries();
+    void launchBuilderModern();
+    void launchBuilderLegacy();
+    void launchBuilderRejectsUnresolvedPlaceholder();
+    void redaction();
+    void javaVersionParsing();
+    void javaOutputParsing();
+    void gameLauncherProcess();
+    void downloadManagerRetriesOnServerError();
+    void downloadManagerCancelRemovesPartial();
+    void downloadManagerRejectsBadSha1();
+    void zipExtraction();
+    void zipRejectsTraversal();
+    void modrinthSearchParsing();
+    void modrinthVersionParsing();
+    void modrinthUrlBuilding();
+    void loaderProfileParsing();
+    void offlineSession();
+    void zipReadEntry();
+    void zipExtractSubdirectory();
+    void modpackIndexParsing();
+    void multipleAccounts();
+    void legacyAccountStore();
+    void versionMetaMerge();
+    void loaderVersionDiscovery();
+    void zipWriterRoundTrip();
+    void chineseTranslation();
+    void sharedGameData();
+    void yggdrasilHelpers();
+    void accountNamesAndSwitching();
+    void thirdPartyAccountCanPlay();
+    void thirdPartyLaunchFailureIsReported();
+    void yggdrasilTokenExpiry();
+    void log4jParsing();
+    void modIndexHandling();
+    void byteFormatting();
+};
+
+void TestCore::manifestParsing()
+{
+    const QByteArray json = R"({
+        "latest": {"release": "1.21.8", "snapshot": "25w31a"},
+        "versions": [
+            {"id": "1.21.8", "type": "release", "url": "https://example/1.21.8.json",
+             "sha1": "abc", "releaseTime": "2025-07-17T10:00:00+00:00"},
+            {"id": "25w31a", "type": "snapshot", "url": "https://example/25w31a.json",
+             "sha1": "def", "releaseTime": "2025-07-29T10:00:00+00:00"}
+        ]
+    })";
+
+    QString error;
+    const VersionManifest manifest = VersionManifest::parse(json, &error);
+    QVERIFY2(manifest.isValid(), qPrintable(error));
+    QCOMPARE(manifest.latestRelease, QStringLiteral("1.21.8"));
+    QCOMPARE(manifest.latestSnapshot, QStringLiteral("25w31a"));
+    QCOMPARE(manifest.versions.size(), 2);
+    QVERIFY(manifest.find(QStringLiteral("25w31a")));
+    QCOMPARE(manifest.find(QStringLiteral("missing")), nullptr);
+}
+
+void TestCore::ruleEvaluation()
+{
+    Rule allowLinux;
+    allowLinux.action = QStringLiteral("allow");
+    allowLinux.osName = QStringLiteral("linux");
+
+    Rule disallowArm;
+    disallowArm.action = QStringLiteral("disallow");
+    disallowArm.osArch = QStringLiteral("arm64");
+
+    QHash<QString, bool> features;
+    QVERIFY(rulesAllow({}, QStringLiteral("linux"), QStringLiteral("x86_64"), features));
+    QVERIFY(rulesAllow({allowLinux}, QStringLiteral("linux"), QStringLiteral("x86_64"), features));
+    QVERIFY(!rulesAllow({allowLinux}, QStringLiteral("windows"), QStringLiteral("x86_64"), features));
+    QVERIFY(!rulesAllow({allowLinux, disallowArm}, QStringLiteral("linux"),
+                        QStringLiteral("arm64"), features));
+
+    Rule featureRule;
+    featureRule.action = QStringLiteral("allow");
+    featureRule.features.insert(QStringLiteral("is_demo_user"), true);
+    features.insert(QStringLiteral("is_demo_user"), false);
+    QVERIFY(!rulesAllow({featureRule}, QStringLiteral("linux"), QStringLiteral("x86_64"), features));
+    features.insert(QStringLiteral("is_demo_user"), true);
+    QVERIFY(rulesAllow({featureRule}, QStringLiteral("linux"), QStringLiteral("x86_64"), features));
+}
+
+void TestCore::versionMetaParsing()
+{
+    QString error;
+    const VersionMeta meta = VersionMeta::parseObject(makeVersion(QStringLiteral("1.20.1")), &error);
+    QVERIFY2(meta.isValid(), qPrintable(error));
+    QCOMPARE(meta.id, QStringLiteral("1.20.1"));
+    QCOMPARE(meta.mainClass, QStringLiteral("net.minecraft.client.main.Main"));
+    QCOMPARE(meta.javaMajorVersion, 17);
+    QCOMPARE(meta.assetIndex.id, QStringLiteral("5"));
+    QVERIFY(meta.client.isValid());
+    QVERIFY(meta.logging.isValid());
+    QVERIFY(meta.hasModernArguments());
+    QVERIFY(!meta.usesSplitNatives());
+    QCOMPARE(meta.nativesRootDir(QStringLiteral("/g/versions")),
+             QStringLiteral("/g/versions/1.20.1/natives"));
+    QCOMPARE(meta.nativesExtractionDir(QStringLiteral("/g")), meta.nativesRootDir(QStringLiteral("/g")));
+}
+
+void TestCore::clientDownloadWithoutPath()
+{
+    QJsonObject root = makeVersion(QStringLiteral("1.20.1"));
+    QJsonObject downloads = root.value(QStringLiteral("downloads")).toObject();
+    QJsonObject client = downloads.value(QStringLiteral("client")).toObject();
+    client.remove(QStringLiteral("path"));
+    downloads.insert(QStringLiteral("client"), client);
+    root.insert(QStringLiteral("downloads"), downloads);
+
+    const VersionMeta meta = VersionMeta::parseObject(root, nullptr);
+    QVERIFY(meta.isValid());
+    QVERIFY(meta.client.isValid());
+    QCOMPARE(meta.client.path, QStringLiteral("1.20.1.jar"));
+}
+
+void TestCore::flatNativeLibraries()
+{
+    const VersionMeta meta =
+        VersionMeta::parseObject(makeVersion(QStringLiteral("1.20.1")), nullptr);
+    const Platform platform = linuxPlatform();
+    const auto libraries = meta.allowedLibraries(platform);
+
+    bool foundNative = false;
+    bool foundWindows = false;
+    for (const Library *library : libraries) {
+        if (library->name == QStringLiteral("org.lwjgl:lwjgl:3.3.1:natives-linux"))
+            foundNative = true;
+        if (library->name == QStringLiteral("org.windows:only:1.0"))
+            foundWindows = true;
+    }
+    QVERIFY(foundNative);
+    QVERIFY(!foundWindows);
+
+    const QStringList classpath =
+        meta.classpath(QStringLiteral("/g/libraries"), QStringLiteral("/g/versions"), platform);
+    QVERIFY(classpath.contains(QStringLiteral("/g/libraries/org/example/example/1.0/example-1.0.jar")));
+    QVERIFY(!classpath.contains(QStringLiteral("/g/libraries/org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1-natives-linux.jar")));
+    QVERIFY(classpath.contains(QStringLiteral("/g/versions/1.20.1/1.20.1.jar")));
+
+    const auto natives = meta.nativeLibraries(platform);
+    QCOMPARE(natives.size(), 2);
+    bool hasModern = false;
+    bool hasLegacy = false;
+    for (const auto &[name, download] : natives) {
+        if (name == QStringLiteral("org.lwjgl:lwjgl:3.3.1:natives-linux")) {
+            hasModern = true;
+            QCOMPARE(download.path, QStringLiteral("org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1-natives-linux.jar"));
+        }
+        if (name == QStringLiteral("org.legacy:lwjgl-platform:2.9.4")) {
+            hasLegacy = true;
+            QCOMPARE(download.path, QStringLiteral("org/legacy/natives-linux.jar"));
+        }
+    }
+    QVERIFY(hasModern);
+    QVERIFY(hasLegacy);
+}
+
+void TestCore::splitNativeLibraries()
+{
+    const VersionMeta meta =
+        VersionMeta::parseObject(makeVersion(QStringLiteral("26.3"), true), nullptr);
+    QVERIFY(meta.usesSplitNatives());
+    QCOMPARE(meta.nativesExtractionDir(QStringLiteral("/g/versions")),
+             QStringLiteral("/g/versions/26.3/natives/java"));
+
+    const QStringList classpath =
+        meta.classpath(QStringLiteral("/g/libraries"), QStringLiteral("/g/versions"),
+                       linuxPlatform());
+    QVERIFY(classpath.contains(
+        QStringLiteral("/g/libraries/org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1-natives-linux.jar")));
+}
+
+void TestCore::launchBuilderModern()
+{
+    const VersionMeta meta =
+        VersionMeta::parseObject(makeVersion(QStringLiteral("1.20.1")), nullptr);
+    LaunchOptions options;
+    options.javaPath = QStringLiteral("/usr/bin/java");
+    options.gameDir = QStringLiteral("/tmp/veyra-test/game");
+    options.assetsDir = QStringLiteral("/tmp/veyra-test/game/assets");
+    options.nativesDir = QStringLiteral("/tmp/veyra-test/game/versions/1.20.1/natives");
+    options.libraryDir = QStringLiteral("/tmp/veyra-test/game/libraries");
+    options.clientJar = QStringLiteral("/tmp/veyra-test/game/versions/1.20.1/1.20.1.jar");
+    options.loggingConfigPath = QStringLiteral("/tmp/veyra-test/game/assets/log_configs/client-1.12.xml");
+    options.memoryMb = 4096;
+
+    const LaunchPlan plan = LaunchBuilder::build(meta, testAuth(), options, linuxPlatform());
+    QVERIFY2(plan.valid, qPrintable(plan.error));
+    QCOMPARE(plan.program, QStringLiteral("/usr/bin/java"));
+    QVERIFY(plan.arguments.contains(QStringLiteral("-Xmx4096m")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("-Dlog4j.configurationFile=/tmp/veyra-test/game/assets/log_configs/client-1.12.xml")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("--username")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("TestPlayer")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("secret-minecraft-token")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("00000000000000000000000000000001")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("net.minecraft.client.main.Main")));
+    QVERIFY(!plan.arguments.contains(QStringLiteral("--demo")));
+    QVERIFY(plan.arguments.indexOf(QStringLiteral("net.minecraft.client.main.Main"))
+            < plan.arguments.indexOf(QStringLiteral("--username")));
+    QVERIFY(plan.classpathEntries.contains(
+        QStringLiteral("/tmp/veyra-test/game/libraries/org/example/example/1.0/example-1.0.jar")));
+
+    for (const QString &argument : plan.arguments)
+        QVERIFY2(!argument.contains(QStringLiteral("${")), qPrintable(argument));
+}
+
+void TestCore::launchBuilderLegacy()
+{
+    QJsonObject root = makeVersion(QStringLiteral("1.8.9"));
+    root.remove(QStringLiteral("arguments"));
+    root.insert(QStringLiteral("minecraftArguments"),
+                QStringLiteral("--username ${auth_player_name} --session ${auth_session} "
+                               "--gameDir ${game_directory} --assetsDir ${assets_root} "
+                               "--userProperties ${user_properties} --uuid ${auth_uuid} "
+                               "--accessToken ${auth_access_token} --version ${version_name}"));
+
+    const VersionMeta meta = VersionMeta::parseObject(root, nullptr);
+    QVERIFY(meta.isValid());
+    QVERIFY(!meta.hasModernArguments());
+
+    LaunchOptions options;
+    options.javaPath = QStringLiteral("/usr/bin/java");
+    options.gameDir = QStringLiteral("/tmp/legacy");
+    options.assetsDir = QStringLiteral("/tmp/legacy/assets");
+    options.nativesDir = QStringLiteral("/tmp/legacy/natives");
+    options.libraryDir = QStringLiteral("/tmp/legacy/libraries");
+    options.clientJar = QStringLiteral("/tmp/legacy/versions/1.8.9/1.8.9.jar");
+
+    const LaunchPlan plan = LaunchBuilder::build(meta, testAuth(), options, linuxPlatform());
+    QVERIFY2(plan.valid, qPrintable(plan.error));
+    QVERIFY(plan.arguments.contains(QStringLiteral("-Djava.library.path=/tmp/legacy/natives")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("--session")));
+    QVERIFY(plan.arguments.contains(
+        QStringLiteral("token:secret-minecraft-token:00000000000000000000000000000001")));
+    QVERIFY(plan.arguments.contains(QStringLiteral("{}")));
+}
+
+void TestCore::launchBuilderRejectsUnresolvedPlaceholder()
+{
+    QJsonObject root = makeVersion(QStringLiteral("1.20.1"));
+    QJsonObject arguments = root.value(QStringLiteral("arguments")).toObject();
+    QJsonArray game = arguments.value(QStringLiteral("game")).toArray();
+    game.append(QStringLiteral("--unknown"));
+    game.append(QStringLiteral("${not_a_real_placeholder}"));
+    arguments.insert(QStringLiteral("game"), game);
+    root.insert(QStringLiteral("arguments"), arguments);
+
+    const VersionMeta meta = VersionMeta::parseObject(root, nullptr);
+    LaunchOptions options;
+    options.javaPath = QStringLiteral("/usr/bin/java");
+    options.gameDir = QStringLiteral("/tmp/game");
+    options.assetsDir = QStringLiteral("/tmp/game/assets");
+    options.nativesDir = QStringLiteral("/tmp/game/natives");
+    options.libraryDir = QStringLiteral("/tmp/game/libraries");
+
+    const LaunchPlan plan = LaunchBuilder::build(meta, testAuth(), options, linuxPlatform());
+    QVERIFY(!plan.valid);
+    QVERIFY(plan.error.contains(QStringLiteral("not_a_real_placeholder")));
+}
+
+void TestCore::redaction()
+{
+    const QStringList arguments = {
+        QStringLiteral("java"),
+        QStringLiteral("--accessToken"),
+        QStringLiteral("super-secret"),
+        QStringLiteral("--session"),
+        QStringLiteral("token:also-secret:uuid"),
+        QStringLiteral("--accessToken=inline-secret"),
+        QStringLiteral("--username"),
+        QStringLiteral("Player"),
+    };
+    const QStringList redacted = LaunchBuilder::redact(arguments);
+    QVERIFY(!redacted.contains(QStringLiteral("super-secret")));
+    QVERIFY(!redacted.contains(QStringLiteral("token:also-secret:uuid")));
+    QVERIFY(!redacted.contains(QStringLiteral("--accessToken=inline-secret")));
+    QVERIFY(redacted.contains(QStringLiteral("<redacted>")));
+    QVERIFY(redacted.contains(QStringLiteral("Player")));
+}
+
+void TestCore::javaVersionParsing()
+{
+    QCOMPARE(JavaDetector::parseMajorVersion(QStringLiteral("1.8.0_402")), 8);
+    QCOMPARE(JavaDetector::parseMajorVersion(QStringLiteral("17.0.10")), 17);
+    QCOMPARE(JavaDetector::parseMajorVersion(QStringLiteral("21")), 21);
+    QCOMPARE(JavaDetector::parseMajorVersion(QStringLiteral("25-ea")), 25);
+    QCOMPARE(JavaDetector::parseMajorVersion(QString()), 0);
+}
+
+void TestCore::javaOutputParsing()
+{
+    const QByteArray output = R"(Picked up JAVA_TOOL_OPTIONS: -Dfoo=bar
+Property settings:
+    java.version = 21.0.12
+    java.vendor = Arch Linux
+    java.home = /usr/lib/jvm/java-21-openjdk
+    os.arch = amd64
+
+openjdk version "21.0.12" 2026-07-21
+OpenJDK Runtime Environment (build 21.0.12+7)
+)";
+    const JavaInfo info = JavaDetector::parseOutput(QStringLiteral("/usr/bin/java"), output, 0);
+    QVERIFY(info.valid);
+    QCOMPARE(info.majorVersion, 21);
+    QCOMPARE(info.version, QStringLiteral("21.0.12"));
+    QCOMPARE(info.vendor, QStringLiteral("Arch Linux"));
+    QCOMPARE(info.architecture, QStringLiteral("amd64"));
+
+    const JavaInfo failed = JavaDetector::parseOutput(QStringLiteral("/bin/false"), {}, 1);
+    QVERIFY(!failed.valid);
+}
+
+void TestCore::gameLauncherProcess()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    LaunchPlan plan;
+    plan.valid = true;
+    plan.program = QStringLiteral("/bin/sh");
+    plan.arguments = {QStringLiteral("-c"),
+                      QStringLiteral("printf 'veyra-process-test\\n'; exit 3")};
+    plan.workingDirectory = dir.path();
+    plan.nativesExtractionDirectory = dir.path();
+    plan.environment = QProcessEnvironment::systemEnvironment();
+
+    GameLauncher launcher;
+    QSignalSpy finished(&launcher, &GameLauncher::finished);
+    QSignalSpy failed(&launcher, &GameLauncher::startFailed);
+    QVERIFY(launcher.launch(plan, dir.filePath(QStringLiteral("launch.log"))));
+    QVERIFY2(finished.wait(5000), "The test process did not finish in time.");
+    QCOMPARE(launcher.exitCode(), 3);
+    QVERIFY(!launcher.isRunning());
+    QVERIFY(failed.isEmpty());
+    QVERIFY(launcher.logText().contains(QStringLiteral("veyra-process-test")));
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("launch.log"))));
+}
+
+void TestCore::downloadManagerRetriesOnServerError()
+{
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    server.mode = TestHttpServer::Mode::FailFirst;
+    server.body = QByteArrayLiteral("veyra-retry-body");
+    const QString sha1 = QString::fromLatin1(
+        QCryptographicHash::hash(server.body, QCryptographicHash::Sha1).toHex());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString destination = dir.filePath(QStringLiteral("file.bin"));
+
+    DownloadManager manager;
+    manager.setMaxAttempts(3);
+    manager.setConcurrency(1);
+    DownloadRequest request;
+    request.url = server.url().toString();
+    request.destination = destination;
+    request.sha1 = sha1;
+    request.size = server.body.size();
+    manager.enqueue({request});
+
+    QSignalSpy finished(&manager, &DownloadManager::finished);
+    QSignalSpy failed(&manager, &DownloadManager::failed);
+    manager.start();
+
+    // First attempt returns 500; the manager must retry and succeed on the
+    // second attempt after the retry delay.
+    QVERIFY2(finished.wait(10000), "The retried download did not finish in time.");
+    QVERIFY(failed.isEmpty());
+    QCOMPARE(server.requestCount, 2);
+    QCOMPARE(manager.completedCount(), 1);
+
+    QFile file(destination);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), server.body);
+}
+
+void TestCore::downloadManagerCancelRemovesPartial()
+{
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    server.mode = TestHttpServer::Mode::StallAfterHeader;
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString destination = dir.filePath(QStringLiteral("partial.bin"));
+
+    DownloadManager manager;
+    manager.setConcurrency(1);
+    DownloadRequest request;
+    request.url = server.url().toString();
+    request.destination = destination;
+    request.size = 1048576;
+    manager.enqueue({request});
+
+    QSignalSpy canceled(&manager, &DownloadManager::canceled);
+    QSignalSpy finished(&manager, &DownloadManager::finished);
+    QSignalSpy failed(&manager, &DownloadManager::failed);
+
+    // Cancel as soon as the transfer really delivered bytes, so the request is
+    // aborted while a partially written file exists. (Qt creates the working
+    // file with O_TMPFILE, so it has no visible directory entry.)
+    qint64 received = 0;
+    QObject::connect(&manager, &DownloadManager::progress, &manager,
+                     [&manager, &received](int, int, qint64 bytesReceived, qint64) {
+                         if (bytesReceived > 0) {
+                             received = bytesReceived;
+                             manager.cancel();
+                         }
+                     });
+
+    manager.start();
+
+    QTRY_VERIFY_WITH_TIMEOUT(canceled.count() > 0, 15000);
+    QVERIFY2(received > 0, "Cancel happened before any byte was received.");
+    QVERIFY(finished.isEmpty());
+    QVERIFY(failed.isEmpty());
+    // A canceled download must not leave a truncated file behind.
+    QVERIFY(!QFileInfo::exists(destination));
+    const QStringList leftovers = QDir(dir.path()).entryList(QDir::Files | QDir::Hidden);
+    QVERIFY2(leftovers.isEmpty(),
+             qPrintable(QStringLiteral("Leftover files after cancel: %1")
+                            .arg(leftovers.join(QStringLiteral(", ")))));
+}
+
+void TestCore::downloadManagerRejectsBadSha1()
+{
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    server.mode = TestHttpServer::Mode::Normal;
+    server.body = QByteArrayLiteral("corrupted-payload");
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString destination = dir.filePath(QStringLiteral("bad.bin"));
+
+    DownloadManager manager;
+    manager.setMaxAttempts(1); // no retries: fail fast
+    manager.setConcurrency(1);
+    DownloadRequest request;
+    request.url = server.url().toString();
+    request.destination = destination;
+    // Expected SHA-1 does not match what the server actually serves.
+    request.sha1 = QStringLiteral("0000000000000000000000000000000000000000");
+    request.size = server.body.size();
+    manager.enqueue({request});
+
+    QSignalSpy failed(&manager, &DownloadManager::failed);
+    QSignalSpy finished(&manager, &DownloadManager::finished);
+    manager.start();
+
+    QVERIFY2(failed.wait(10000), "The SHA-1 failure did not complete in time.");
+    QVERIFY(finished.isEmpty());
+    QVERIFY(manager.completedCount() == 0);
+    QVERIFY(!QFileInfo::exists(destination));
+}
+
+void TestCore::zipExtraction()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archivePath = dir.filePath(QStringLiteral("natives.zip"));
+    const QByteArray content = QByteArrayLiteral("native-library-data");
+    QFile archive(archivePath);
+    QVERIFY(archive.open(QIODevice::WriteOnly));
+    archive.write(makeStoredZip({
+        {QByteArrayLiteral("linux/"), {}},
+        {QByteArrayLiteral("linux/x64/"), {}},
+        {QByteArrayLiteral("linux/x64/libtest.so"), content},
+        {QByteArrayLiteral("META-INF/MANIFEST.MF"), QByteArrayLiteral("ignored")},
+    }));
+    archive.close();
+
+    const QString destination = dir.filePath(QStringLiteral("out"));
+    QString error;
+    QVERIFY2(ZipExtractor::extract(archivePath, destination, &error), qPrintable(error));
+
+    QFile extracted(QDir(destination).filePath(QStringLiteral("linux/x64/libtest.so")));
+    QVERIFY(extracted.open(QIODevice::ReadOnly));
+    QCOMPARE(extracted.readAll(), content);
+
+    QVERIFY(!QFileInfo::exists(QDir(destination).filePath(QStringLiteral("META-INF/MANIFEST.MF"))));
+    QVERIFY(QFileInfo(QDir(destination).filePath(QStringLiteral("linux/x64"))).isDir());
+}
+
+void TestCore::zipRejectsTraversal()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archivePath = dir.filePath(QStringLiteral("evil.zip"));
+    QFile archive(archivePath);
+    QVERIFY(archive.open(QIODevice::WriteOnly));
+    archive.write(makeStoredZip({{QByteArrayLiteral("../escape.txt"), QByteArrayLiteral("bad")}}));
+    archive.close();
+
+    const QString destination = dir.filePath(QStringLiteral("out"));
+    QString error;
+    QVERIFY(!ZipExtractor::extract(archivePath, destination, &error));
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("escape.txt"))));
+}
+
+QTEST_MAIN(TestCore)
+
+void TestCore::modrinthSearchParsing()
+{
+    const QByteArray json = R"({
+        "hits": [
+            {
+                "project_id": "AANobbMI",
+                "slug": "sodium",
+                "title": "Sodium",
+                "description": "A rendering engine replacement.",
+                "categories": ["fabric", "optimization"],
+                "versions": ["1.21.1", "26.3"],
+                "follows": 41963,
+                "date_created": "2021-01-03T00:53:34.185936+00:00",
+                "date_modified": "2026-10-15T17:51:36.063140+00:00",
+                "latest_version": "g6ju16VJ",
+                "license": "LicenseRef-Polyform",
+                "author": "jellysquid3",
+                "icon_url": "https://cdn.modrinth.com/data/AANobbMI/icon.webp",
+                "downloads": 249863192,
+                "project_type": "mod"
+            }
+        ],
+        "offset": 0,
+        "limit": 20,
+        "total_hits": 1
+    })";
+
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    QVERIFY(document.isObject());
+    const QVector<ModrinthProject> projects = ModrinthApi::parseSearch(document.object());
+    QCOMPARE(projects.size(), 1);
+    QCOMPARE(projects.first().id, QStringLiteral("AANobbMI"));
+    QCOMPARE(projects.first().slug, QStringLiteral("sodium"));
+    QCOMPARE(projects.first().title, QStringLiteral("Sodium"));
+    QCOMPARE(projects.first().author, QStringLiteral("jellysquid3"));
+    QCOMPARE(projects.first().categories, QStringList({QStringLiteral("fabric"),
+                                                      QStringLiteral("optimization")}));
+    QCOMPARE(projects.first().downloads, Q_INT64_C(249863192));
+    QCOMPARE(projects.first().follows, Q_INT64_C(41963));
+    QVERIFY(projects.first().iconUrl.contains(QStringLiteral("cdn.modrinth.com")));
+}
+
+void TestCore::modrinthVersionParsing()
+{
+    const QByteArray json = R"([{
+        "id": "g6ju16VJ",
+        "project_id": "AANobbMI",
+        "name": "Sodium 0.9.3-beta.1 for Fabric 26.3",
+        "version_number": "mc26.3-0.9.3-beta.1-fabric",
+        "game_versions": ["26.3"],
+        "version_type": "release",
+        "loaders": ["fabric"],
+        "dependencies": [
+            {"version_id": "dep1", "project_id": "depProject",
+             "file_name": "dep.jar", "dependency_type": "required"},
+            {"version_id": "dep2", "project_id": "otherProject",
+             "file_name": "other.jar", "dependency_type": "optional"}
+        ],
+        "date_published": "2026-10-15T17:51:44.107526Z",
+        "downloads": 1234,
+        "changelog": "notes",
+        "files": [
+            {
+                "hashes": {"sha512": "884a1ef0", "sha1": "1e6aec74"},
+                "url": "https://cdn.modrinth.com/data/AANobbMI/sodium.jar",
+                "filename": "sodium-fabric-0.9.3-beta.1+mc26.3.jar",
+                "primary": true,
+                "size": 1912496,
+                "file_type": null
+            },
+            {
+                "hashes": {"sha512": "aaaa", "sha1": "bbbb"},
+                "url": "https://cdn.modrinth.com/data/AANobbMI/sources.jar",
+                "filename": "sources.jar",
+                "primary": false,
+                "size": 10,
+                "file_type": null
+            }
+        ]
+    }])";
+
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    QVERIFY(document.isArray());
+    const QVector<ModrinthVersion> versions = ModrinthApi::parseVersions(document.array());
+    QCOMPARE(versions.size(), 1);
+
+    const ModrinthVersion version = versions.first();
+    QCOMPARE(version.id, QStringLiteral("g6ju16VJ"));
+    QCOMPARE(version.projectId, QStringLiteral("AANobbMI"));
+    QCOMPARE(version.versionNumber, QStringLiteral("mc26.3-0.9.3-beta.1-fabric"));
+    QCOMPARE(version.gameVersions, QStringList({QStringLiteral("26.3")}));
+    QCOMPARE(version.loaders, QStringList({QStringLiteral("fabric")}));
+    QCOMPARE(version.files.size(), 2);
+    QVERIFY(version.isValid());
+
+    QVERIFY(version.primaryFile());
+    QCOMPARE(version.primaryFile()->filename,
+             QStringLiteral("sodium-fabric-0.9.3-beta.1+mc26.3.jar"));
+    QCOMPARE(version.primaryFile()->sha1, QStringLiteral("1e6aec74"));
+    QCOMPARE(version.primaryFile()->sha512, QStringLiteral("884a1ef0"));
+    QCOMPARE(version.primaryFile()->size, Q_INT64_C(1912496));
+
+    QCOMPARE(version.dependencies.size(), 2);
+    QVERIFY(version.dependencies.at(0).isRequired());
+    QCOMPARE(version.dependencies.at(0).versionId, QStringLiteral("dep1"));
+    QVERIFY(!version.dependencies.at(1).isRequired());
+}
+
+void TestCore::modrinthUrlBuilding()
+{
+    const QUrl search = ModrinthApi::searchUrl(QStringLiteral("sodium"),
+                                                QStringLiteral("26.3"),
+                                                {QStringLiteral("fabric")}, 25, 0);
+    QVERIFY(search.host().contains(QStringLiteral("modrinth.com")));
+    const QString query = search.query(QUrl::FullyEncoded);
+    QVERIFY(query.contains(QStringLiteral("query=sodium")));
+    // The facets have to be a JSON array of arrays.
+    QVERIFY(query.contains(QStringLiteral("facets=[[%22versions:26.3%22],[%22categories:fabric%22]]")));
+    QVERIFY(query.contains(QStringLiteral("limit=25")));
+
+    const QUrl versions = ModrinthApi::versionsUrl(QStringLiteral("AANobbMI"),
+                                                    QStringLiteral("26.3"),
+                                                    {QStringLiteral("fabric")});
+    const QString versionsQuery = versions.query(QUrl::FullyEncoded);
+    // The game version filter must be a quoted JSON array, otherwise Modrinth
+    // silently ignores it.
+    QVERIFY(versionsQuery.contains(QStringLiteral("game_versions=[%2226.3%22]")));
+    QVERIFY(versionsQuery.contains(QStringLiteral("loaders=[%22fabric%22]")));
+}
+
+void TestCore::loaderProfileParsing()
+{
+    const QByteArray json = R"({
+        "id": "fabric-loader-0.20.1-26.3",
+        "inheritsFrom": "26.3",
+        "releaseTime": "2026-09-15T11:23:02+00:00",
+        "time": "2026-09-15T11:29:26+00:00",
+        "type": "fabric",
+        "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        "arguments": {
+            "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "],
+            "game": []
+        },
+        "libraries": [
+            {"name": "net.fabricmc:fabric-loader:0.20.1",
+             "url": "https://maven.fabricmc.net/",
+             "sha1": "0123456789abcdef0123456789abcdef01234567"},
+            {"name": "org.ow2.asm:asm:9.10.1",
+             "url": "https://maven.fabricmc.net/"}
+        ]
+    })";
+
+    QString error;
+    const LoaderProfile profile = LoaderProfile::parse(json, &error);
+    QVERIFY2(profile.isValid(), qPrintable(error));
+    QCOMPARE(profile.id, QStringLiteral("fabric-loader-0.20.1-26.3"));
+    QCOMPARE(profile.inheritsFrom, QStringLiteral("26.3"));
+    QCOMPARE(profile.mainClass,
+             QStringLiteral("net.fabricmc.loader.impl.launch.knot.KnotClient"));
+    QCOMPARE(profile.libraries.size(), 2);
+    QCOMPARE(profile.jvmArguments.size(), 1);
+
+    const LoaderLibrary &loader = profile.libraries.at(0);
+    QCOMPARE(loader.groupId, QStringLiteral("net.fabricmc"));
+    QCOMPARE(loader.artifactId, QStringLiteral("fabric-loader"));
+    QCOMPARE(loader.version, QStringLiteral("0.20.1"));
+    QCOMPARE(loader.relativePath(),
+             QStringLiteral("net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"));
+    QCOMPARE(loader.downloadUrl(),
+             QStringLiteral("https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/"
+                            "fabric-loader-0.20.1.jar"));
+    QCOMPARE(loader.sha1, QStringLiteral("0123456789abcdef0123456789abcdef01234567"));
+}
+
+void TestCore::offlineSession()
+{
+    // The UUID the vanilla client derives from the player name.
+    QCOMPARE(OfflineSession::uuidForName(QStringLiteral("Notch")),
+             QStringLiteral("b50ad385-829d-3141-a216-7e7d7539ba7f"));
+    QCOMPARE(OfflineSession::uuidForName(QStringLiteral("jeb_")),
+             QStringLiteral("a762f560-4fce-3236-812a-b80efff0b62b"));
+
+    QVERIFY(OfflineSession::isValidName(QStringLiteral("Player")));
+    QVERIFY(!OfflineSession::isValidName(QString()));
+    QVERIFY(!OfflineSession::isValidName(QStringLiteral("   ")));
+    QVERIFY(!OfflineSession::isValidName(QStringLiteral("has space")));
+    QVERIFY(!OfflineSession::isValidName(QString(17, QLatin1Char('a'))));
+
+    const AuthResult result = OfflineSession::makeResult(QStringLiteral("VeyraPlayer"));
+    QVERIFY(result.offline);
+    QVERIFY(result.isValid());
+    QVERIFY(!result.ownsMinecraft);
+    QCOMPARE(result.playerName, QStringLiteral("VeyraPlayer"));
+    QCOMPARE(result.playerUuid, QStringLiteral("0cfea050-f090-3e90-bd36-07096f7daf34"));
+    QCOMPARE(result.minecraftAccessToken, QStringLiteral("0"));
+}
+
+
+namespace {
+
+// Writes a minimal ZIP archive (stored entries, no compression).
+void appendU16(QByteArray *target, quint16 value)
+{
+    target->append(char(value & 0xFF));
+    target->append(char((value >> 8) & 0xFF));
+}
+
+void appendU32(QByteArray *target, quint32 value)
+{
+    target->append(char(value & 0xFF));
+    target->append(char((value >> 8) & 0xFF));
+    target->append(char((value >> 16) & 0xFF));
+    target->append(char((value >> 24) & 0xFF));
+}
+
+bool writeTestZip(const QString &path, const QHash<QString, QByteArray> &entries)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+
+    QByteArray central;
+    quint32 offset = 0;
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+        const QByteArray name = it.key().toUtf8();
+        const QByteArray &data = it.value();
+
+        QByteArray local;
+        local.append(QByteArray::fromHex("504b0304"));
+        appendU16(&local, 20);          // version needed
+        appendU16(&local, 0);           // flags
+        appendU16(&local, 0);           // method: stored
+        appendU16(&local, 0);           // time
+        appendU16(&local, 0);           // date
+        appendU32(&local, static_cast<quint32>(
+            crc32(0L, reinterpret_cast<const Bytef *>(data.constData()),
+                  static_cast<uInt>(data.size()))));
+        appendU32(&local, static_cast<quint32>(data.size()));
+        appendU32(&local, static_cast<quint32>(data.size()));
+        appendU16(&local, static_cast<quint16>(name.size()));
+        appendU16(&local, 0);           // extra length
+        local.append(name);
+        local.append(data);
+        file.write(local);
+
+        central.append(QByteArray::fromHex("504b0102"));
+        appendU16(&central, 20);        // version made by
+        appendU16(&central, 20);        // version needed
+        appendU16(&central, 0);         // flags
+        appendU16(&central, 0);         // method
+        appendU16(&central, 0);         // time
+        appendU16(&central, 0);         // date
+        appendU32(&central, static_cast<quint32>(
+            crc32(0L, reinterpret_cast<const Bytef *>(data.constData()),
+                  static_cast<uInt>(data.size()))));
+        appendU32(&central, static_cast<quint32>(data.size()));
+        appendU32(&central, static_cast<quint32>(data.size()));
+        appendU16(&central, static_cast<quint16>(name.size()));
+        appendU16(&central, 0);         // extra length
+        appendU16(&central, 0);         // comment length
+        appendU16(&central, 0);         // disk number
+        appendU16(&central, 0);         // internal attributes
+        appendU32(&central, 0);         // external attributes
+        appendU32(&central, offset);    // local header offset
+        central.append(name);
+
+        offset += static_cast<quint32>(local.size());
+    }
+
+    QByteArray eocd;
+    eocd.append(QByteArray::fromHex("504b0506"));
+    appendU16(&eocd, 0);                          // disk number
+    appendU16(&eocd, 0);                          // disk with the directory
+    appendU16(&eocd, static_cast<quint16>(entries.size()));
+    appendU16(&eocd, static_cast<quint16>(entries.size()));
+    appendU32(&eocd, static_cast<quint32>(central.size()));
+    appendU32(&eocd, offset);
+    appendU16(&eocd, 0);                          // comment length
+
+    file.write(central);
+    file.write(eocd);
+    file.close();
+    return true;
+}
+
+} // namespace
+
+void TestCore::zipReadEntry()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archive = dir.filePath(QStringLiteral("test.zip"));
+
+    QHash<QString, QByteArray> entries;
+    entries.insert(QStringLiteral("modrinth.index.json"), QByteArrayLiteral("{\"a\":1}"));
+    entries.insert(QStringLiteral("overrides/options.txt"), QByteArrayLiteral("fov:90\n"));
+    QVERIFY(writeTestZip(archive, entries));
+
+    QByteArray content;
+    QString error;
+    QVERIFY2(ZipExtractor::readEntry(archive, QStringLiteral("modrinth.index.json"), &content,
+                                     &error),
+             qPrintable(error));
+    QCOMPARE(content, QByteArrayLiteral("{\"a\":1}"));
+
+    QVERIFY(!ZipExtractor::readEntry(archive, QStringLiteral("missing.json"), &content, &error));
+    QVERIFY(!error.isEmpty());
+
+    QStringList names;
+    QVERIFY(ZipExtractor::listEntries(archive, &names, &error));
+    QCOMPARE(names.size(), 2);
+    QVERIFY(names.contains(QStringLiteral("overrides/options.txt")));
+}
+
+void TestCore::zipExtractSubdirectory()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archive = dir.filePath(QStringLiteral("test.zip"));
+    const QString target = dir.filePath(QStringLiteral("out"));
+
+    QHash<QString, QByteArray> entries;
+    entries.insert(QStringLiteral("modrinth.index.json"), QByteArrayLiteral("{}"));
+    entries.insert(QStringLiteral("overrides/options.txt"), QByteArrayLiteral("fov:90\n"));
+    entries.insert(QStringLiteral("overrides/config/test.cfg"), QByteArrayLiteral("x\n"));
+    entries.insert(QStringLiteral("client-overrides/options.txt"), QByteArrayLiteral("fov:70\n"));
+    QVERIFY(writeTestZip(archive, entries));
+
+    QString error;
+    QVERIFY2(ZipExtractor::extractSubdirectory(archive, QStringLiteral("overrides/"), target,
+                                               &error),
+             qPrintable(error));
+    QVERIFY(QFileInfo::exists(QDir(target).filePath(QStringLiteral("options.txt"))));
+    QVERIFY(QFileInfo::exists(QDir(target).filePath(QStringLiteral("config/test.cfg"))));
+    // The prefix must be stripped and other directories must be left alone.
+    QVERIFY(!QFileInfo::exists(QDir(target).filePath(QStringLiteral("overrides/options.txt"))));
+    QVERIFY(!QFileInfo::exists(QDir(target).filePath(QStringLiteral("client-overrides/options.txt"))));
+    QVERIFY(!QFileInfo::exists(QDir(target).filePath(QStringLiteral("modrinth.index.json"))));
+}
+
+void TestCore::modpackIndexParsing()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archive = dir.filePath(QStringLiteral("pack.mrpack"));
+
+    const QByteArray index = R"({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": "1.0.0",
+        "name": "Test Pack",
+        "summary": "A test pack",
+        "files": [
+            {"path": "mods/sodium.jar",
+             "hashes": {"sha1": "abc", "sha512": "def"},
+             "env": {"client": "required", "server": "unsupported"},
+             "downloads": ["https://cdn.modrinth.com/data/x/sodium.jar"],
+             "fileSize": 42},
+            {"path": "config/server.toml",
+             "hashes": {"sha1": "111", "sha512": "222"},
+             "env": {"client": "unsupported", "server": "required"},
+             "downloads": ["https://cdn.modrinth.com/data/x/server.toml"],
+             "fileSize": 7}
+        ],
+        "dependencies": {"minecraft": "26.3", "fabric-loader": "0.20.1"}
+    })";
+
+    QHash<QString, QByteArray> entries;
+    entries.insert(QStringLiteral("modrinth.index.json"), index);
+    entries.insert(QStringLiteral("overrides/options.txt"), QByteArrayLiteral("fov:90\n"));
+    entries.insert(QStringLiteral("client-overrides/options.txt"), QByteArrayLiteral("fov:70\n"));
+    QVERIFY(writeTestZip(archive, entries));
+
+    ModpackInfo info;
+    QString error;
+    QVERIFY2(ModpackInstaller::inspect(archive, &info, &error), qPrintable(error));
+    QCOMPARE(info.name, QStringLiteral("Test Pack"));
+    QCOMPARE(info.minecraftVersion, QStringLiteral("26.3"));
+    QCOMPARE(info.loaderType, QStringLiteral("fabric"));
+    QCOMPARE(info.loaderVersion, QStringLiteral("0.20.1"));
+    QCOMPARE(info.files.size(), 2);
+    QVERIFY(info.hasOverrides);
+    QVERIFY(info.hasClientOverrides);
+    QCOMPARE(info.totalSize(), Q_INT64_C(49));
+
+    // Server only files must not be installed on the client.
+    QVERIFY(info.files.at(0).appliesToClient());
+    QVERIFY(!info.files.at(1).appliesToClient());
+
+    // The overrides end up in the game directory, the client overrides win.
+    const QString gameDir = dir.filePath(QStringLiteral("game"));
+    QVERIFY2(ModpackInstaller::applyOverrides(info, gameDir, &error), qPrintable(error));
+    QFile options(QDir(gameDir).filePath(QStringLiteral("options.txt")));
+    QVERIFY(options.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(options.readAll()), QStringLiteral("fov:70\n"));
+
+    // A file that is not a modpack must be rejected.
+    const QString other = dir.filePath(QStringLiteral("other.zip"));
+    QHash<QString, QByteArray> otherEntries;
+    otherEntries.insert(QStringLiteral("readme.txt"), QByteArrayLiteral("hello"));
+    QVERIFY(writeTestZip(other, otherEntries));
+    QVERIFY(!ModpackInstaller::inspect(other, &info, &error));
+    QVERIFY(!error.isEmpty());
+}
+
+void TestCore::multipleAccounts()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+
+    {
+        AccountManager manager;
+        QVERIFY(!manager.signedIn());
+        QCOMPARE(manager.accountCount(), 0);
+
+        manager.signInOffline(QStringLiteral("PlayerOne"));
+        QVERIFY(manager.signedIn());
+        QCOMPARE(manager.accountCount(), 1);
+        QVERIFY(manager.offlineMode());
+        QVERIFY(manager.canPlay());
+
+        manager.signInOffline(QStringLiteral("PlayerTwo"));
+        QCOMPARE(manager.accountCount(), 2);
+        // The newest account is selected.
+        QCOMPARE(manager.playerName(), QStringLiteral("PlayerTwo"));
+
+        const QVariantList accounts = manager.accounts();
+        QCOMPARE(accounts.size(), 2);
+        QCOMPARE(accounts.at(0).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("PlayerOne"));
+        QCOMPARE(accounts.at(1).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("PlayerTwo"));
+        QCOMPARE(accounts.at(1).toMap().value(QStringLiteral("selected")).toBool(), true);
+
+        manager.selectAccount(accounts.at(0).toMap().value(QStringLiteral("id")).toString());
+        QCOMPARE(manager.playerName(), QStringLiteral("PlayerOne"));
+
+        QVERIFY(manager.removeAccount(accounts.at(0).toMap().value(QStringLiteral("id")).toString()));
+        QCOMPARE(manager.accountCount(), 1);
+        QCOMPARE(manager.playerName(), QStringLiteral("PlayerTwo"));
+
+        // Invalid names are refused.
+        manager.signInOffline(QStringLiteral("bad name"));
+        QCOMPARE(manager.accountCount(), 1);
+    }
+
+    // A Microsoft account joins the offline ones.
+    {
+        AccountManager manager;
+        const QString path = QDir(dir.path()).filePath(QStringLiteral("accounts.json"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        QJsonArray accounts = root.value(QStringLiteral("accounts")).toArray();
+        accounts.append(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")},
+            {QStringLiteral("type"), QStringLiteral("microsoft")},
+            {QStringLiteral("name"), QStringLiteral("MicrosoftUser")},
+            {QStringLiteral("uuid"), QStringLiteral("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")},
+            {QStringLiteral("refreshToken"), QStringLiteral("token")},
+            {QStringLiteral("ownsMinecraft"), true},
+        });
+        root.insert(QStringLiteral("accounts"), accounts);
+        file.close();
+
+        QFile write(path);
+        QVERIFY(write.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        write.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        write.close();
+    }
+
+    // Offline and Microsoft accounts live side by side.
+    {
+        AccountManager manager;
+        QCOMPARE(manager.accountCount(), 2);
+
+        // Switch to the Microsoft account.
+        QString microsoftId;
+        for (const QVariant &value : manager.accounts()) {
+            const QVariantMap map = value.toMap();
+            if (map.value(QStringLiteral("type")).toString() == QLatin1String("Microsoft"))
+                microsoftId = map.value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!microsoftId.isEmpty());
+
+        manager.selectAccount(microsoftId);
+        QCOMPARE(manager.playerName(), QStringLiteral("MicrosoftUser"));
+        QCOMPARE(manager.accountType(), QStringLiteral("Microsoft"));
+        QVERIFY(manager.ownsMinecraft());
+        QVERIFY(!manager.offlineMode());
+        QVERIFY(manager.canPlay());
+
+        // The offline account is still there and can be selected again.
+        QString offlineId;
+        for (const QVariant &value : manager.accounts()) {
+            const QVariantMap map = value.toMap();
+            if (map.value(QStringLiteral("offline")).toBool())
+                offlineId = map.value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!offlineId.isEmpty());
+        manager.selectAccount(offlineId);
+        QCOMPARE(manager.playerName(), QStringLiteral("PlayerTwo"));
+        QVERIFY(manager.offlineMode());
+        QCOMPARE(manager.accountType(), QStringLiteral("Offline"));
+        // An offline session may start the game, but it owns no content.
+        QVERIFY(manager.canPlay());
+        QVERIFY(!manager.ownsMinecraft());
+    }
+
+    // Everything survives a restart, including the selection.
+    {
+        AccountManager manager;
+        QCOMPARE(manager.accountCount(), 2);
+        QCOMPARE(manager.playerName(), QStringLiteral("PlayerTwo"));
+        QVERIFY(manager.offlineMode());
+    }
+
+    qunsetenv("VEYRA_CONFIG_DIR");
+}
+
+void TestCore::legacyAccountStore()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+
+    // Version 1 of the store held a single account.
+    const QString path = QDir(dir.path()).filePath(QStringLiteral("accounts.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(R"({
+        "formatVersion": 1,
+        "account": {
+            "uuid": "11111111-2222-3333-4444-555555555555",
+            "name": "LegacyUser",
+            "refreshToken": "token",
+            "minecraftAccessToken": "access",
+            "ownsMinecraft": true
+        }
+    })");
+    file.close();
+
+    {
+        AccountManager manager;
+        QCOMPARE(manager.accountCount(), 1);
+        QCOMPARE(manager.playerName(), QStringLiteral("LegacyUser"));
+        QVERIFY(manager.ownsMinecraft());
+        QVERIFY(manager.canPlay());
+        QVERIFY(!manager.offlineMode());
+    }
+
+    // The store is rewritten in the new format.
+    QFile rewritten(path);
+    QVERIFY(rewritten.open(QIODevice::ReadOnly));
+    const QJsonObject root = QJsonDocument::fromJson(rewritten.readAll()).object();
+    QCOMPARE(root.value(QStringLiteral("formatVersion")).toInt(), 2);
+    QCOMPARE(root.value(QStringLiteral("accounts")).toArray().size(), 1);
+    QCOMPARE(root.value(QStringLiteral("selectedId")).toString(),
+             QStringLiteral("11111111-2222-3333-4444-555555555555"));
+
+    qunsetenv("VEYRA_CONFIG_DIR");
+}
+
+
+void TestCore::versionMetaMerge()
+{
+    // The parent is a normal Minecraft version.
+    QJsonObject parentObject = makeVersion(QStringLiteral("26.3"));
+    parentObject.insert(QStringLiteral("downloads"),
+                        QJsonObject{{QStringLiteral("client"),
+                                     download(QStringLiteral("26.3.jar"),
+                                              QStringLiteral("https://meta.example/26.3.jar"),
+                                              QStringLiteral("abc"), 500)}});
+    const VersionMeta parent = VersionMeta::parseObject(parentObject, nullptr);
+    QVERIFY(parent.isValid());
+
+    // The child is the version of a mod loader.
+    const QJsonObject forgeLibrary{
+        {QStringLiteral("name"), QStringLiteral("net.minecraftforge:forge:26.3-66.0.0:universal")},
+        {QStringLiteral("downloads"),
+         QJsonObject{{QStringLiteral("artifact"),
+                      download(QStringLiteral("net/minecraftforge/forge/26.3-66.0.13/forge-universal.jar"),
+                               QStringLiteral("https://maven.example/forge.jar"),
+                               QStringLiteral("def"), 100)}}},
+    };
+    const QJsonObject childObject{
+        {QStringLiteral("id"), QStringLiteral("26.3-forge-66.0.0")},
+        {QStringLiteral("inheritsFrom"), QStringLiteral("26.3")},
+        {QStringLiteral("type"), QStringLiteral("release")},
+        {QStringLiteral("mainClass"), QStringLiteral("net.minecraftforge.bootstrap.ForgeBootstrap")},
+        {QStringLiteral("arguments"),
+         QJsonObject{{QStringLiteral("game"),
+                      QJsonArray{QStringLiteral("--launchTarget"), QStringLiteral("forge_client")}},
+                      {QStringLiteral("jvm"),
+                       QJsonArray{QStringLiteral("-XX:+UseCompactObjectHeaders")}}}},
+        {QStringLiteral("libraries"), QJsonArray{forgeLibrary}},
+    };
+    const VersionMeta child = VersionMeta::parseObject(childObject, nullptr);
+    QVERIFY(child.isValid());
+
+    const VersionMeta merged = VersionMeta::merge(parent, child);
+    QCOMPARE(merged.id, QStringLiteral("26.3-forge-66.0.0"));
+    // The main class and the id come from the child.
+    QCOMPARE(merged.mainClass, QStringLiteral("net.minecraftforge.bootstrap.ForgeBootstrap"));
+    // The client, the assets and the Java version come from the parent.
+    QCOMPARE(merged.clientVersionId, QStringLiteral("26.3"));
+    QCOMPARE(merged.client.path, QStringLiteral("26.3.jar"));
+    QCOMPARE(merged.assetIndex.id, QStringLiteral("5"));
+    QCOMPARE(merged.javaMajorVersion, 17);
+    // Both versions contribute their libraries and arguments.
+    QCOMPARE(merged.libraries.size(), parent.libraries.size() + 1);
+    QVERIFY(merged.gameArguments.contains(QStringLiteral("--username")));
+    QVERIFY(merged.gameArguments.contains(QStringLiteral("--launchTarget")));
+    QVERIFY(merged.jvmArguments.contains(QStringLiteral("-XX:+UseCompactObjectHeaders")));
+
+    // The natives and the client jar belong to the inherited version.
+    QCOMPARE(merged.nativesRootDir(QStringLiteral("/g/versions")),
+             QStringLiteral("/g/versions/26.3/natives"));
+    const QStringList classpath =
+        merged.classpath(QStringLiteral("/g/libraries"), QStringLiteral("/g/versions"),
+                         linuxPlatform());
+    QVERIFY(classpath.contains(QStringLiteral("/g/versions/26.3/26.3.jar")));
+    QVERIFY(classpath.contains(
+        QStringLiteral("/g/libraries/net/minecraftforge/forge/26.3-66.0.13/forge-universal.jar")));
+}
+
+void TestCore::loaderVersionDiscovery()
+{
+    // The maven metadata of a mod loader repository.
+    const QByteArray xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>net.minecraftforge</groupId>
+  <artifactId>forge</artifactId>
+  <versioning>
+    <versions>
+      <version>26.3-66.0.11</version>
+      <version>26.3-66.0.12</version>
+      <version>26.3-66.0.13</version>
+      <version>1.21.1-52.1.20</version>
+    </versions>
+  </versioning>
+</metadata>)";
+
+    const QVariantList versions = LoaderManager::parseMavenVersions(xml, QStringLiteral("forge"),
+                                                                    QStringLiteral("26.3"));
+    QCOMPARE(versions.size(), 3);
+    // The newest version comes first.
+    QCOMPARE(versions.first().toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("26.3-66.0.13"));
+    QCOMPARE(versions.first().toMap().value(QStringLiteral("minecraftVersion")).toString(),
+             QStringLiteral("26.3"));
+
+    // A different Minecraft version has its own list.
+    const QVariantList older = LoaderManager::parseMavenVersions(xml, QStringLiteral("forge"),
+                                                                  QStringLiteral("1.21.1"));
+    QCOMPARE(older.size(), 1);
+    QCOMPARE(older.first().toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("1.21.1-52.1.20"));
+
+    // The NeoForge versions carry the Minecraft version in their name.
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("21.1.172")),
+             QStringLiteral("1.21.1"));
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("20.2.86")),
+             QStringLiteral("1.20.2"));
+    // The newer NeoForge versions contain the whole Minecraft version.
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("26.3.0.95")),
+             QStringLiteral("26.3"));
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("26.1.2.122")),
+             QStringLiteral("26.1"));
+    // The qualifiers are not part of the version.
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("26.1.0.0-alpha.1+snapshot-1")),
+             QStringLiteral("26.1"));
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("21.1.263+build.5")),
+             QStringLiteral("1.21.1"));
+    // The first NeoForge versions do not carry the Minecraft version.
+    QVERIFY(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("47.1.106")).isEmpty());
+    QVERIFY(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("nonsense")).isEmpty());
+
+    // The NeoForge versions are filtered by the Minecraft version as well.
+    const QByteArray neoXml = QByteArrayLiteral(
+        "<metadata><versioning><versions>\n"
+        "  <version>21.1.264</version>\n"
+        "  <version>26.2.0.93</version>\n"
+        "  <version>26.3.0.94</version>\n"
+        "  <version>26.3.0.95</version>\n"
+        "</versions></versioning></metadata>");
+    const QVariantList neoVersions = LoaderManager::parseMavenVersions(
+        neoXml, QStringLiteral("neoforge"), QStringLiteral("26.3"));
+    QCOMPARE(neoVersions.size(), 2);
+    QCOMPARE(neoVersions.first().toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("26.3.0.95"));
+    QCOMPARE(neoVersions.first().toMap().value(QStringLiteral("minecraftVersion")).toString(),
+             QStringLiteral("26.3"));
+
+    // The installer URLs of the official repositories.
+    QCOMPARE(LoaderManager::installerUrl(QStringLiteral("forge"), QStringLiteral("26.3-66.0.13")),
+             QStringLiteral("https://maven.minecraftforge.net/net/minecraftforge/forge/"
+                            "26.3-66.0.13/forge-26.3-66.0.13-installer.jar"));
+    QCOMPARE(LoaderManager::installerUrl(QStringLiteral("neoforge"), QStringLiteral("21.1.172")),
+             QStringLiteral("https://maven.neoforged.net/releases/net/neoforged/neoforge/"
+                            "21.1.172/neoforge-21.1.172-installer.jar"));
+    QVERIFY(LoaderManager::installerUrl(QStringLiteral("fabric"), QStringLiteral("1.0")).isEmpty());
+}
+
+void TestCore::zipWriterRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = dir.filePath(QStringLiteral("source"));
+    QVERIFY(QDir().mkpath(source + QStringLiteral("/mods")));
+    {
+        QFile file(source + QStringLiteral("/mods/example.jar"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        // Compressible content.
+        file.write(QByteArray(8192, 'a'));
+    }
+    {
+        QFile file(source + QStringLiteral("/options.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fov:90\n");
+    }
+
+    const QString archive = dir.filePath(QStringLiteral("out.zip"));
+    QString error;
+    QVERIFY2(ZipWriter::writeDirectory(archive, source, &error), qPrintable(error));
+    QVERIFY(QFileInfo(archive).size() > 0);
+
+    const QString target = dir.filePath(QStringLiteral("target"));
+    QVERIFY2(ZipExtractor::extract(archive, target, &error), qPrintable(error));
+    QVERIFY(QFileInfo::exists(QDir(target).filePath(QStringLiteral("mods/example.jar"))));
+    QCOMPARE(QFileInfo(QDir(target).filePath(QStringLiteral("mods/example.jar"))).size(),
+             Q_INT64_C(8192));
+
+    QFile options(QDir(target).filePath(QStringLiteral("options.txt")));
+    QVERIFY(options.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(options.readAll()), QStringLiteral("fov:90\n"));
+}
+
+void TestCore::chineseTranslation()
+{
+    // The compiled translation of the launcher (built by the linguist tools).
+    QTranslator translator;
+    const QStringList candidates{
+        QStringLiteral("veyra_zh_CN.qm"),
+        QStringLiteral("../veyra_zh_CN.qm"),
+        QStringLiteral(VEYRA_BUILD_DIR "/veyra_zh_CN.qm"),
+        QStringLiteral("translations/veyra_zh_CN.qm"),
+    };
+    bool loaded = false;
+    for (const QString &candidate : candidates) {
+        if (QFileInfo::exists(candidate) && translator.load(candidate)) {
+            loaded = true;
+            break;
+        }
+    }
+    if (!loaded) {
+        QSKIP("The compiled Chinese translation was not found.");
+    }
+
+    // A QML string and a core string are both translated.
+    QCOMPARE(translator.translate("Main", "Overview"), QStringLiteral("概览"));
+    QCOMPARE(translator.translate("AppController", "Minecraft is running."),
+             QStringLiteral("Minecraft 正在运行。"));
+    QCOMPARE(translator.translate("AccountManager", "Signed out."), QStringLiteral("已退出登录。"));
+    // Placeholders are kept.
+    QCOMPARE(translator.translate("AppController", "Minecraft %1"),
+             QStringLiteral("Minecraft %1"));
+}
+
+void TestCore::sharedGameData()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+
+    // The instance holds the data of the game only.
+    const QString gameDir = Paths::gameDirForName(QStringLiteral("Test Instance"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/mods")));
+
+    // The shared game data lives in the data directory.
+    {
+        const QString path = QDir(Paths::assetsDir()).filePath(QStringLiteral("objects/abc"));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("payload");
+    }
+    {
+        const QString path = QDir(Paths::librariesDir())
+                                 .filePath(QStringLiteral("example/example-1.0.jar"));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("jar");
+    }
+    {
+        const QString path = QDir(Paths::versionsDir()).filePath(QStringLiteral("26.3/26.3.jar"));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("jar");
+    }
+
+    QString error;
+    QVERIFY2(Paths::ensureGameDirs(&error), qPrintable(error));
+
+    // The shared game data lives in the data directory.
+    QVERIFY(QFileInfo::exists(QDir(Paths::assetsDir()).filePath(QStringLiteral("objects/abc"))));
+    QVERIFY(QFileInfo::exists(
+        QDir(Paths::librariesDir()).filePath(QStringLiteral("example/example-1.0.jar"))));
+    QVERIFY(QFileInfo::exists(
+        QDir(Paths::versionsDir()).filePath(QStringLiteral("26.3/26.3.jar"))));
+
+    // The instance directory holds the data of the game only, it does not
+    // contain the shared game data and it has no links.
+    QVERIFY(QFileInfo(QDir(gameDir).filePath(QStringLiteral("mods"))).isDir());
+    for (const QString &name : {QStringLiteral("assets"), QStringLiteral("libraries"),
+                                QStringLiteral("versions")}) {
+        QVERIFY(!QFileInfo::exists(QDir(gameDir).filePath(name)));
+    }
+
+    // An instance lives in the versions folder and is named after the
+    // instance.
+    const QString instanceGameDir = Paths::gameDirForName(QStringLiteral("Test Instance"));
+    QCOMPARE(QDir::cleanPath(instanceGameDir),
+             QDir::cleanPath(QDir(Paths::versionsDir()).filePath(QStringLiteral("Test Instance"))));
+
+    qunsetenv("VEYRA_DATA_DIR");
+}
+
+void TestCore::yggdrasilHelpers()
+{
+    // The address of the API is completed the way authlib-injector does it.
+    QCOMPARE(YggdrasilAuth::normalizeServerUrl(QStringLiteral("littleskin.cn")),
+             QStringLiteral("https://littleskin.cn/api/yggdrasil"));
+    QCOMPARE(YggdrasilAuth::normalizeServerUrl(QStringLiteral("https://littleskin.cn/")),
+             QStringLiteral("https://littleskin.cn/api/yggdrasil"));
+    QCOMPARE(YggdrasilAuth::normalizeServerUrl(
+                 QStringLiteral("https://example.com/api/yggdrasil")),
+             QStringLiteral("https://example.com/api/yggdrasil"));
+    QCOMPARE(YggdrasilAuth::normalizeServerUrl(QStringLiteral("  ")), QString());
+
+    // The textures are passed to the game as --userProperties.
+    YggdrasilSession session;
+    session.textures = QStringLiteral("dGV4dHVyZXM=");
+    QCOMPARE(session.userProperties(),
+             QStringLiteral("{\"textures\":\"dGV4dHVyZXM=\"}"));
+    session.textures.clear();
+    QCOMPARE(session.userProperties(), QStringLiteral("{}"));
+
+    // The claims of an ID token are read without checking the signature.
+    const QString payload = QString::fromUtf8(
+        QJsonDocument(QJsonObject{
+            {QStringLiteral("sub"), QStringLiteral("42")},
+            {QStringLiteral("selectedProfile"),
+             QJsonObject{{QStringLiteral("id"), QStringLiteral("uuid-1")},
+                         {QStringLiteral("name"), QStringLiteral("Player")}}},
+        }).toJson(QJsonDocument::Compact));
+    const QString token = QStringLiteral("header.") + QString::fromLatin1(
+                                              payload.toUtf8().toBase64(QByteArray::Base64UrlEncoding
+                                                                               | QByteArray::OmitTrailingEquals))
+                          + QStringLiteral(".signature");
+    const QJsonObject claims = YggdrasilAuth::decodeIdToken(token);
+    QCOMPARE(claims.value(QStringLiteral("selectedProfile")).toObject()
+                 .value(QStringLiteral("name")).toString(),
+             QStringLiteral("Player"));
+    QVERIFY(YggdrasilAuth::decodeIdToken(QStringLiteral("garbage")).isEmpty());
+}
+
+void TestCore::accountNamesAndSwitching()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+
+    {
+        AccountManager manager;
+        // The same offline name twice is the same account.
+        manager.signInOffline(QStringLiteral("Steve"));
+        QCOMPARE(manager.accountCount(), 1);
+        manager.signInOffline(QStringLiteral("Steve"));
+        QCOMPARE(manager.accountCount(), 1);
+        QCOMPARE(manager.playerName(), QStringLiteral("Steve"));
+        QVERIFY(manager.status().contains(QStringLiteral("Steve")));
+
+        // A Microsoft account with the same name is a different account.
+        const QString path = QDir(dir.path()).filePath(QStringLiteral("accounts.json"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        QJsonArray accounts = root.value(QStringLiteral("accounts")).toArray();
+        accounts.append(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("11111111-2222-3333-4444-555555555555")},
+            {QStringLiteral("type"), QStringLiteral("microsoft")},
+            {QStringLiteral("name"), QStringLiteral("Steve")},
+            {QStringLiteral("uuid"), QStringLiteral("11111111-2222-3333-4444-555555555555")},
+            {QStringLiteral("refreshToken"), QStringLiteral("token")},
+            {QStringLiteral("ownsMinecraft"), true},
+        });
+        root.insert(QStringLiteral("accounts"), accounts);
+        file.close();
+        QFile write(path);
+        QVERIFY(write.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        write.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        write.close();
+    }
+
+    {
+        AccountManager manager;
+        QCOMPARE(manager.accountCount(), 2);
+        // The list tells the two accounts apart.
+        const QVariantList list = manager.accounts();
+        QCOMPARE(list.size(), 2);
+        QString firstId;
+        for (const QVariant &value : list) {
+            const QVariantMap map = value.toMap();
+            QVERIFY(!map.value(QStringLiteral("uuidShort")).toString().isEmpty());
+            if (map.value(QStringLiteral("name")).toString() == QStringLiteral("Steve")
+                && map.value(QStringLiteral("type")).toString() == QStringLiteral("Microsoft"))
+                firstId = map.value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!firstId.isEmpty());
+
+        // Switching updates the status text.
+        manager.selectAccount(firstId);
+        QCOMPARE(manager.playerName(), QStringLiteral("Steve"));
+        QCOMPARE(manager.accountType(), QStringLiteral("Microsoft"));
+        QVERIFY(!manager.offlineMode());
+        QVERIFY(manager.status().contains(QStringLiteral("Steve")));
+
+        // Back to the offline account: the status has to change as well.
+        QString offlineId;
+        for (const QVariant &value : manager.accounts()) {
+            const QVariantMap map = value.toMap();
+            if (map.value(QStringLiteral("offline")).toBool())
+                offlineId = map.value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!offlineId.isEmpty());
+        manager.selectAccount(offlineId);
+        QVERIFY(manager.offlineMode());
+        QCOMPARE(manager.accountType(), QStringLiteral("Offline"));
+        QVERIFY(manager.status().contains(QStringLiteral("Steve")));
+        // The status of an offline account mentions the offline mode.
+        QVERIFY(manager.status().contains(QStringLiteral("offline"), Qt::CaseInsensitive));
+    }
+
+    qunsetenv("VEYRA_CONFIG_DIR");
+}
+
+void TestCore::thirdPartyAccountCanPlay()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+
+    const QString path = QDir(dir.path()).filePath(QStringLiteral("accounts.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(QJsonDocument(QJsonObject{
+        {QStringLiteral("formatVersion"), 2},
+        {QStringLiteral("selectedId"),
+         QStringLiteral("yggdrasil:https://example.org/api/yggdrasil#uuid-1")},
+        {QStringLiteral("accounts"), QJsonArray{QJsonObject{
+            {QStringLiteral("id"),
+             QStringLiteral("yggdrasil:https://example.org/api/yggdrasil#uuid-1")},
+            {QStringLiteral("type"), QStringLiteral("yggdrasil")},
+            {QStringLiteral("name"), QStringLiteral("Player")},
+            {QStringLiteral("uuid"), QStringLiteral("uuid-1")},
+            {QStringLiteral("serverUrl"), QStringLiteral("https://example.org/api/yggdrasil")},
+            {QStringLiteral("minecraftAccessToken"), QStringLiteral("token")},
+            {QStringLiteral("textures"), QStringLiteral("dGV4dHVyZXM=")},
+            // A third party account never owns the Java Edition.
+            {QStringLiteral("ownsMinecraft"), false},
+        }}},
+    }).toJson(QJsonDocument::Indented));
+    file.close();
+
+    AccountManager manager;
+    QCOMPARE(manager.accountCount(), 1);
+    QCOMPARE(manager.playerName(), QStringLiteral("Player"));
+    QCOMPARE(manager.accountType(), QStringLiteral("Yggdrasil"));
+    // It has a valid session, so the game may be started with it.
+    QVERIFY(manager.canPlay());
+    QVERIFY(!manager.ownsMinecraft());
+
+    const AuthResult result = manager.storedResult();
+    QVERIFY(result.isValid());
+    QVERIFY(result.thirdParty);
+    QCOMPARE(result.playerName, QStringLiteral("Player"));
+    QCOMPARE(result.serverUrl, QStringLiteral("https://example.org/api/yggdrasil"));
+    QCOMPARE(result.userProperties, QStringLiteral("{\"textures\":\"dGV4dHVyZXM=\"}"));
+
+    qunsetenv("VEYRA_CONFIG_DIR");
+}
+
+void TestCore::thirdPartyLaunchFailureIsReported()
+{
+    // A failing session renewal must abort the launch instead of hanging.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+
+    AccountManager manager;
+    QSignalSpy failed(&manager, &AccountManager::launchPreparationFailed);
+    QSignalSpy ready(&manager, &AccountManager::credentialsReady);
+
+    // A third party account without a server cannot be renewed.
+    const QString path = QDir(dir.path()).filePath(QStringLiteral("accounts.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(QJsonDocument(QJsonObject{
+        {QStringLiteral("formatVersion"), 2},
+        {QStringLiteral("selectedId"), QStringLiteral("yggdrasil:bad#uuid-1")},
+        {QStringLiteral("accounts"), QJsonArray{QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("yggdrasil:bad#uuid-1")},
+            {QStringLiteral("type"), QStringLiteral("yggdrasil")},
+            {QStringLiteral("name"), QStringLiteral("Player")},
+            {QStringLiteral("uuid"), QStringLiteral("uuid-1")},
+            {QStringLiteral("serverUrl"), QStringLiteral("not a url")},
+            {QStringLiteral("minecraftAccessToken"), QStringLiteral("token")},
+        }}},
+    }).toJson(QJsonDocument::Indented));
+    file.close();
+
+    {
+        AccountManager other;
+        QSignalSpy otherFailed(&other, &AccountManager::launchPreparationFailed);
+        QSignalSpy otherReady(&other, &AccountManager::credentialsReady);
+        other.prepareLaunch(QString(), QString());
+        // The renewal fails, so the launch has to be aborted.
+        QTRY_VERIFY_WITH_TIMEOUT(otherFailed.count() > 0 || otherReady.count() > 0, 20000);
+        QVERIFY(otherFailed.count() > 0);
+        QVERIFY(otherReady.isEmpty());
+    }
+
+    qunsetenv("VEYRA_CONFIG_DIR");
+}
+
+void TestCore::yggdrasilTokenExpiry()
+{
+    // The expiry is read out of the JSON web token of the server.
+    const qint64 expiry = 1893456000; // 2030-01-01
+    QJsonObject claims{
+        {QStringLiteral("sub"), QStringLiteral("42")},
+        {QStringLiteral("exp"), static_cast<double>(expiry)},
+    };
+    const QString payload = QString::fromUtf8(
+        QJsonDocument(claims).toJson(QJsonDocument::Compact));
+    const QString token = QStringLiteral("header.")
+        + QString::fromLatin1(payload.toUtf8().toBase64(QByteArray::Base64UrlEncoding
+                                                      | QByteArray::OmitTrailingEquals))
+        + QStringLiteral(".signature");
+
+    QCOMPARE(YggdrasilSession::expiryOf(token),
+             QDateTime::fromSecsSinceEpoch(expiry));
+
+    // A token without an expiry cannot be checked.
+    QVERIFY(!YggdrasilSession::expiryOf(QStringLiteral("garbage")).isValid());
+    QVERIFY(!YggdrasilSession::expiryOf(QString()).isValid());
+}
+
+void TestCore::log4jParsing()
+{
+    const QByteArray xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<log4j:event logger="net.minecraft.client.main.Main" timestamp="1792557995308" level="INFO" thread="Render thread">
+  <log4j:message>Setting user: VeyraPlayer</log4j:message>
+</log4j:event>
+<log4j:event logger="net.minecraftforge.fml.loading.FMLLoader" timestamp="1792557995400" level="WARN" thread="main">
+  <log4j:message>Mod file missing</log4j:message>
+</log4j:event>
+<log4j:event logger="minecraft" timestamp="1792557995500" level="ERROR" thread="Render thread">
+  <log4j:message>Something went wrong</log4j:message>
+  <log4j:throwable><![CDATA[java.lang.RuntimeException: boom
+	at net.minecraft.client.Minecraft.run(Minecraft.java:1)]]></log4j:throwable>
+</log4j:event>
+)";
+
+    const QStringList lines = GameLog::lines(xml);
+    QCOMPARE(lines.size(), 4);
+    QVERIFY(lines.at(0).contains(QStringLiteral("[Render thread/INFO]")));
+    QVERIFY(lines.at(0).contains(QStringLiteral("Setting user: VeyraPlayer")));
+    QVERIFY(lines.at(0).contains(QStringLiteral("(net.minecraft.client.main.Main)")));
+    QVERIFY(lines.at(1).contains(QStringLiteral("/WARN]")));
+    QVERIFY(lines.at(1).contains(QStringLiteral("Mod file missing")));
+    QVERIFY(lines.at(2).contains(QStringLiteral("/ERROR]")));
+    QVERIFY(lines.at(3).contains(QStringLiteral("java.lang.RuntimeException: boom")));
+
+    // The time is the local time of the timestamp.
+    const QString expected = QDateTime::fromMSecsSinceEpoch(1792557995308)
+                                 .toString(QStringLiteral("HH:mm:ss"));
+    QVERIFY(lines.at(0).startsWith(QStringLiteral("[") + expected + QStringLiteral("]")));
+
+    // A file that is not a log4j log stays as it is.
+    const QByteArray plain = "plain text log\nsecond line\n";
+    QCOMPARE(GameLog::formatLog4j(plain), QString::fromUtf8(plain));
+    QVERIFY(GameLog::lines(plain).isEmpty());
+    QVERIFY(GameLog::lines(QByteArray()).isEmpty());
+}
+
+void TestCore::modIndexHandling()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+
+    const QString instanceId = QStringLiteral("mod-test-0001");
+    const QString gameDir = Paths::gameDirForName(QStringLiteral("Mod Test"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/mods")));
+
+    // A mod is installed.
+    const QString first = gameDir + QStringLiteral("/mods/example-1.0.jar");
+    {
+        QFile file(first);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("one");
+    }
+    ModManager::upsertIndexEntry(instanceId, gameDir, ModManager::modToMap(
+        QStringLiteral("example-1.0.jar"), QStringLiteral("Example"), QStringLiteral("P1"),
+        QStringLiteral("V1"), QStringLiteral("1.0"), QStringLiteral("aaa"), 3, 100));
+
+    QVariantList mods = ModManager::installedMods(instanceId, gameDir);
+    QCOMPARE(mods.size(), 1);
+    QCOMPARE(mods.first().toMap().value(QStringLiteral("versionNumber")).toString(),
+             QStringLiteral("1.0"));
+
+    // A newer version of the same project replaces the old one, including its
+    // file, so that the game does not load two versions.
+    const QString second = gameDir + QStringLiteral("/mods/example-2.0.jar");
+    {
+        QFile file(second);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("two");
+    }
+    ModManager::upsertIndexEntry(instanceId, gameDir, ModManager::modToMap(
+        QStringLiteral("example-2.0.jar"), QStringLiteral("Example"), QStringLiteral("P1"),
+        QStringLiteral("V2"), QStringLiteral("2.0"), QStringLiteral("bbb"), 3, 200));
+
+    mods = ModManager::installedMods(instanceId, gameDir);
+    QCOMPARE(mods.size(), 1);
+    QCOMPARE(mods.first().toMap().value(QStringLiteral("versionNumber")).toString(),
+             QStringLiteral("2.0"));
+    QVERIFY2(!QFileInfo::exists(first), "the file of the old version was not removed");
+    QVERIFY(QFileInfo::exists(second));
+
+    // A mod that was removed by hand is not listed any more.
+    QVERIFY(QFile::remove(second));
+    QCOMPARE(ModManager::installedMods(instanceId, gameDir).size(), 0);
+
+    qunsetenv("VEYRA_DATA_DIR");
+}
+
+void TestCore::byteFormatting()
+{
+    QCOMPARE(Format::bytes(0), QStringLiteral("0.0 KB"));
+    QCOMPARE(Format::bytes(512), QStringLiteral("0.5 KB"));
+    QCOMPARE(Format::bytes(2048), QStringLiteral("2.0 KB"));
+    QCOMPARE(Format::bytes(5 * 1024 * 1024), QStringLiteral("5.0 MB"));
+    QCOMPARE(Format::bytes(3LL * 1024 * 1024 * 1024), QStringLiteral("3.0 GB"));
+    // A negative size is not known.
+    QVERIFY(Format::bytes(-1).isEmpty());
+
+    // The files and the bytes of a download.
+    const QString text = Format::download(3, 12, 2048, 1024 * 1024);
+    QVERIFY(text.contains(QStringLiteral("3 / 12")));
+    QVERIFY(text.contains(QStringLiteral("2.0 KB")));
+    QVERIFY(text.contains(QStringLiteral("1.0 MB")));
+
+    // Without a total only the files are shown.
+    QCOMPARE(Format::download(2, 5, 0, 0), QStringLiteral("2 / 5"));
+}
+
+#include "tst_core.moc"

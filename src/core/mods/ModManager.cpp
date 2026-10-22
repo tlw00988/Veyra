@@ -1,0 +1,487 @@
+#include "core/mods/ModManager.h"
+
+#include "core/Paths.h"
+#include "core/Format.h"
+#include "core/minecraft/DownloadManager.h"
+#include "core/modrinth/ModrinthApi.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+namespace {
+
+QString sha512Of(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha512);
+    if (!hash.addData(&file))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+} // namespace
+
+ModManager::ModManager(QObject *parent)
+    : QObject(parent)
+{
+}
+
+void ModManager::setApi(ModrinthApi *api)
+{
+    m_api = api;
+    if (!m_api)
+        return;
+    QObject::connect(m_api, &ModrinthApi::versionFinished, this,
+                     &ModManager::onVersionFinished, Qt::UniqueConnection);
+}
+
+ModManager::~ModManager()
+{
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
+    }
+}
+
+QString ModManager::modsDirectory(const QString &gameDir)
+{
+    return QDir(gameDir).filePath(QStringLiteral("mods"));
+}
+
+QString ModManager::indexPath(const QString &instanceId)
+{
+    return QDir(Paths::instanceDir(instanceId)).filePath(QStringLiteral("mods.json"));
+}
+
+QJsonObject ModManager::loadIndex(const QString &instanceId)
+{
+    QFile file(indexPath(instanceId));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+        return {};
+    return document.object();
+}
+
+bool ModManager::saveIndex(const QString &instanceId, const QJsonObject &index)
+{
+    const QString path = indexPath(instanceId);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    file.write(QJsonDocument(index).toJson(QJsonDocument::Indented));
+    file.close();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    return true;
+}
+
+QVariantMap ModManager::modToMap(const QString &fileName, const QString &title,
+                                 const QString &projectId, const QString &versionId,
+                                 const QString &versionNumber, const QString &sha1,
+                                 qint64 size, qint64 installedAt)
+{
+    QVariantMap map;
+    map.insert(QStringLiteral("fileName"), fileName);
+    map.insert(QStringLiteral("title"), title);
+    map.insert(QStringLiteral("projectId"), projectId);
+    map.insert(QStringLiteral("versionId"), versionId);
+    map.insert(QStringLiteral("versionNumber"), versionNumber);
+    map.insert(QStringLiteral("sha1"), sha1);
+    map.insert(QStringLiteral("size"), size);
+    map.insert(QStringLiteral("installedAt"), installedAt);
+    return map;
+}
+
+void ModManager::upsertIndexEntry(const QString &instanceId, const QString &gameDir,
+                                  const QVariantMap &entry)
+{
+    QJsonObject index = loadIndex(instanceId);
+    QJsonArray mods = index.value(QStringLiteral("mods")).toArray();
+    const QString fileName = entry.value(QStringLiteral("fileName")).toString();
+    const QString projectId = entry.value(QStringLiteral("projectId")).toString();
+    const QString modsDir = modsDirectory(gameDir);
+
+    for (int i = mods.size() - 1; i >= 0; --i) {
+        const QJsonObject object = mods.at(i).toObject();
+        const QString oldFile = object.value(QStringLiteral("fileName")).toString();
+        const bool sameFile = oldFile == fileName;
+        const bool sameProject = !projectId.isEmpty()
+            && object.value(QStringLiteral("projectId")).toString() == projectId;
+        if (!sameFile && !sameProject)
+            continue;
+        // The file of the replaced version has to go, otherwise the game
+        // loads two versions of the same mod.
+        if (!sameFile && !oldFile.isEmpty())
+            QFile::remove(QDir(modsDir).filePath(oldFile));
+        mods.removeAt(i);
+    }
+    mods.append(QJsonObject::fromVariantMap(entry));
+    index.insert(QStringLiteral("mods"), mods);
+    saveIndex(instanceId, index);
+}
+
+QVariantList ModManager::installedMods(const QString &instanceId, const QString &gameDir)
+{
+    const QJsonObject index = loadIndex(instanceId);
+    QVariantList result;
+    const QJsonArray mods = index.value(QStringLiteral("mods")).toArray();
+    const QString modsDir = modsDirectory(gameDir);
+    for (const QJsonValue &value : mods) {
+        const QJsonObject object = value.toObject();
+        const QString fileName = object.value(QStringLiteral("fileName")).toString();
+        // A mod that was removed by hand is not listed any more.
+        if (!fileName.isEmpty() && !QFileInfo::exists(QDir(modsDir).filePath(fileName)))
+            continue;
+        QVariantMap map;
+        map.insert(QStringLiteral("fileName"), object.value(QStringLiteral("fileName")).toString());
+        map.insert(QStringLiteral("title"), object.value(QStringLiteral("title")).toString());
+        map.insert(QStringLiteral("projectId"), object.value(QStringLiteral("projectId")).toString());
+        map.insert(QStringLiteral("versionId"), object.value(QStringLiteral("versionId")).toString());
+        map.insert(QStringLiteral("versionNumber"),
+                   object.value(QStringLiteral("versionNumber")).toString());
+        map.insert(QStringLiteral("sha1"), object.value(QStringLiteral("sha1")).toString());
+        map.insert(QStringLiteral("size"),
+                   static_cast<qint64>(object.value(QStringLiteral("size")).toDouble()));
+        map.insert(QStringLiteral("installedAt"),
+                   static_cast<qint64>(object.value(QStringLiteral("installedAt")).toDouble()));
+        result.append(map);
+    }
+    return result;
+}
+
+void ModManager::install(const QString &instanceId, const QString &gameDir,
+                         const ModrinthVersion &version)
+{
+    if (m_busy) {
+        setError(tr("Another mod operation is already running."));
+        return;
+    }
+    if (!version.isValid()) {
+        setError(tr("The selected mod version has no downloadable file."));
+        return;
+    }
+
+    m_instanceId = instanceId;
+    m_gameDir = gameDir;
+    m_pending.clear();
+    m_resolutionQueue.clear();
+    m_visited.clear();
+    m_requestedVersions.clear();
+    m_incompatible.clear();
+    m_outstandingFetches = 0;
+    m_cancelRequested = false;
+    m_index = loadIndex(instanceId);
+
+    m_busy = true;
+    setError({});
+    setStatus(tr("Installing %1…").arg(version.name));
+    emit busyChanged();
+    // While the dependencies are looked up the progress is not known yet.
+    setProgress(-1.0, tr("Looking up the dependencies…"));
+
+    enqueueVersion(version);
+    // The dependencies of the root version have to be scanned as well.
+    m_resolutionQueue.append(version);
+    resolveDependencies();
+}
+
+bool ModManager::isSafeFileName(const QString &fileName) const
+{
+    if (fileName.isEmpty())
+        return false;
+    if (fileName.contains(QLatin1Char('/')) || fileName.contains(QLatin1Char('\\')))
+        return false;
+    if (fileName == QLatin1String(".") || fileName == QLatin1String(".."))
+        return false;
+    return !fileName.startsWith(QLatin1Char('.'));
+}
+
+void ModManager::enqueueVersion(const ModrinthVersion &version)
+{
+    if (version.id.isEmpty() || m_visited.contains(version.id))
+        return;
+    const ModrinthFile *file = version.primaryFile();
+    if (!file)
+        return;
+    if (!isSafeFileName(file->filename)) {
+        setError(tr("The mod %1 has a file name that is not allowed.").arg(version.name));
+        return;
+    }
+    m_visited.insert(version.id);
+    m_pending.append({*file, version});
+}
+
+void ModManager::resolveDependencies()
+{
+    if (m_cancelRequested) {
+        fail(tr("Installation canceled."));
+        return;
+    }
+
+    while (!m_resolutionQueue.isEmpty()) {
+        const ModrinthVersion version = m_resolutionQueue.takeFirst();
+        for (const ModrinthDependency &dependency : version.dependencies) {
+            // A mod that is incompatible with an installed one is a warning:
+            // the game crashes with both of them.
+            if (dependency.type == QLatin1String("incompatible")
+                && !dependency.projectId.isEmpty()) {
+                const QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
+                for (const QJsonValue &value : mods) {
+                    const QJsonObject object = value.toObject();
+                    if (object.value(QStringLiteral("projectId")).toString()
+                            == dependency.projectId
+                        && !m_incompatible.contains(dependency.projectId)) {
+                        m_incompatible.append(dependency.projectId);
+                        emit logMessage(tr("%1 is not compatible with the installed mod %2.")
+                                           .arg(version.name,
+                                                object.value(QStringLiteral("title")).toString()));
+                    }
+                }
+                continue;
+            }
+            if (!dependency.isRequired() || dependency.versionId.isEmpty())
+                continue;
+            if (m_requestedVersions.contains(dependency.versionId)
+                || m_visited.contains(dependency.versionId)) {
+                continue;
+            }
+            if (!m_api)
+                continue;
+            m_requestedVersions.insert(dependency.versionId);
+            ++m_outstandingFetches;
+            m_api->version(dependency.versionId);
+        }
+    }
+
+    if (m_outstandingFetches == 0)
+        startDownloads();
+}
+
+void ModManager::onVersionFinished(const ModrinthVersion &version)
+{
+    if (!m_requestedVersions.contains(version.id))
+        return;
+    m_requestedVersions.remove(version.id);
+    --m_outstandingFetches;
+
+    enqueueVersion(version);
+    m_resolutionQueue.append(version);
+    resolveDependencies();
+}
+
+void ModManager::startDownloads()
+{
+    if (m_cancelRequested) {
+        fail(tr("Installation canceled."));
+        return;
+    }
+    if (m_pending.isEmpty()) {
+        finish();
+        return;
+    }
+
+    const QString modsDir = modsDirectory(m_gameDir);
+    QDir().mkpath(modsDir);
+
+    QVector<DownloadRequest> requests;
+    requests.reserve(m_pending.size());
+    for (const PendingMod &pending : m_pending) {
+        DownloadRequest request;
+        request.url = pending.file.url;
+        request.destination = QDir(modsDir).filePath(pending.file.filename);
+        request.sha1 = pending.file.sha1;
+        request.size = pending.file.size > 0 ? pending.file.size : -1;
+        requests.append(request);
+    }
+
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
+    }
+    m_downloads = new DownloadManager(this);
+    m_downloads->setConcurrency(3);
+    m_downloads->setMaxAttempts(3);
+    connect(m_downloads, &DownloadManager::finished, this, &ModManager::onDownloadFinished);
+    connect(m_downloads, &DownloadManager::failed, this, [this](const QString &error) {
+        fail(tr("Mod download failed: %1").arg(error));
+    });
+    connect(m_downloads, &DownloadManager::canceled, this, [this] {
+        m_cancelRequested = true;
+        fail(tr("Installation canceled."));
+    });
+    connect(m_downloads, &DownloadManager::progress, this,
+            [this](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setStatus(tr("Downloading mods… %1/%2").arg(completed).arg(total));
+                setProgress(bytesTotal > 0 ? double(received) / double(bytesTotal) : -1.0,
+                            Format::download(completed, total, received, bytesTotal));
+            });
+
+    setStatus(tr("Downloading %1 mod file(s)…").arg(m_pending.size()));
+    m_downloads->enqueue(requests);
+    m_downloads->start();
+}
+
+void ModManager::onDownloadFinished()
+{
+    if (m_cancelRequested) {
+        fail(tr("Installation canceled."));
+        return;
+    }
+
+    // Second verification pass with the SHA-512 hash Modrinth publishes.
+    const QString modsDir = modsDirectory(m_gameDir);
+    QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+
+    for (const PendingMod &pending : m_pending) {
+        const QString path = QDir(modsDir).filePath(pending.file.filename);
+        if (!pending.file.sha512.isEmpty()) {
+            const QString actual = sha512Of(path);
+            if (actual.compare(pending.file.sha512, Qt::CaseInsensitive) != 0) {
+                QFile::remove(path);
+                fail(tr("SHA-512 mismatch for %1.").arg(pending.file.filename));
+                return;
+            }
+        }
+
+        const QVariantMap entry = modToMap(pending.file.filename, pending.version.name,
+                                           pending.version.projectId, pending.version.id,
+                                           pending.version.versionNumber, pending.file.sha1,
+                                           pending.file.size, now);
+        // Replace an entry for the same file or the same project. The file of
+        // the replaced version has to be removed as well, otherwise two
+        // versions of the same mod would be loaded by the game.
+        for (int i = mods.size() - 1; i >= 0; --i) {
+            const QJsonObject object = mods.at(i).toObject();
+            const QString oldFile = object.value(QStringLiteral("fileName")).toString();
+            const bool sameFile = oldFile == pending.file.filename;
+            const bool sameProject = !pending.version.projectId.isEmpty()
+                && object.value(QStringLiteral("projectId")).toString()
+                       == pending.version.projectId;
+            if (!sameFile && !sameProject)
+                continue;
+            if (!sameFile && !oldFile.isEmpty())
+                QFile::remove(QDir(modsDir).filePath(oldFile));
+            mods.removeAt(i);
+        }
+        mods.append(QJsonObject::fromVariantMap(entry));
+        emit logMessage(tr("Installed %1").arg(pending.version.name));
+    }
+
+    m_index.insert(QStringLiteral("mods"), mods);
+    if (!saveIndex(m_instanceId, m_index)) {
+        fail(tr("Could not update the mod index."));
+        return;
+    }
+    finish();
+}
+
+bool ModManager::verifySha512(const QString &path, const QString &expected)
+{
+    if (expected.isEmpty())
+        return true;
+    return sha512Of(path).compare(expected, Qt::CaseInsensitive) == 0;
+}
+
+void ModManager::finish()
+{
+    m_busy = false;
+    if (!m_incompatible.isEmpty()) {
+        setStatus(tr("Mods installed, but %1 of them are not compatible with an installed mod.")
+                      .arg(m_incompatible.size()));
+    } else {
+        setStatus(tr("Mods installed."));
+    }
+    setProgress(1.0, {});
+    emit busyChanged();
+    emit installedChanged();
+    emit finished(m_instanceId);
+}
+
+void ModManager::cleanupPendingFiles()
+{
+    // Files that were downloaded but are not in the index would be loaded by
+    // the game without the launcher knowing about them.
+    const QString modsDir = modsDirectory(m_gameDir);
+    for (const PendingMod &pending : m_pending)
+        QFile::remove(QDir(modsDir).filePath(pending.file.filename));
+}
+
+void ModManager::fail(const QString &error)
+{
+    cleanupPendingFiles();
+    m_busy = false;
+    setError(error);
+    setStatus({});
+    setProgress(0.0, {});
+    emit busyChanged();
+    emit failed(error);
+}
+
+void ModManager::setProgress(double value, const QString &text)
+{
+    const double clamped = qBound(-1.0, value, 1.0);
+    const bool changed = !qFuzzyCompare(m_progress + 1.0, clamped + 1.0) || m_progressText != text;
+    m_progress = clamped;
+    m_progressText = text;
+    if (changed)
+        emit progressChanged();
+}
+
+void ModManager::setStatus(const QString &status)
+{
+    if (m_status == status)
+        return;
+    m_status = status;
+    emit statusChanged();
+}
+
+void ModManager::setError(const QString &error)
+{
+    if (m_error == error)
+        return;
+    m_error = error;
+    emit errorChanged();
+}
+
+void ModManager::cancel()
+{
+    if (!m_busy)
+        return;
+    m_cancelRequested = true;
+    if (m_downloads) {
+        m_downloads->cancel();
+        return;
+    }
+    fail(tr("Installation canceled."));
+}
+
+void ModManager::remove(const QString &instanceId, const QString &gameDir,
+                        const QString &fileName)
+{
+    QFile::remove(QDir(modsDirectory(gameDir)).filePath(fileName));
+
+    QJsonObject index = loadIndex(instanceId);
+    QJsonArray mods = index.value(QStringLiteral("mods")).toArray();
+    for (int i = mods.size() - 1; i >= 0; --i) {
+        if (mods.at(i).toObject().value(QStringLiteral("fileName")).toString() == fileName)
+            mods.removeAt(i);
+    }
+    index.insert(QStringLiteral("mods"), mods);
+    saveIndex(instanceId, index);
+
+    emit installedChanged();
+    emit logMessage(tr("Removed %1").arg(fileName));
+}

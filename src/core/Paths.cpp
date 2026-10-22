@@ -1,0 +1,159 @@
+#include "core/Paths.h"
+
+#include "core/JsonUtil.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
+
+namespace {
+
+QString envOrStandard(const char *envName, QStandardPaths::StandardLocation location)
+{
+    const QString fromEnv = qEnvironmentVariable(envName);
+    if (!fromEnv.isEmpty())
+        return QDir::cleanPath(fromEnv);
+    return QStandardPaths::writableLocation(location);
+}
+
+// Removes the characters that may not appear in a directory name.
+QString cleanName(const QString &name)
+{
+    QString cleaned = name.trimmed();
+    cleaned.replace(QLatin1Char('/'), QLatin1Char('_'));
+    cleaned.replace(QLatin1Char('\\'), QLatin1Char('_'));
+    cleaned.replace(QLatin1Char(':'), QLatin1Char('_'));
+    while (cleaned.endsWith(QLatin1Char('.')) || cleaned.endsWith(QLatin1Char(' ')))
+        cleaned.chop(1);
+    if (cleaned.isEmpty() || cleaned == QLatin1String("."))
+        cleaned = QStringLiteral("instance");
+    return cleaned;
+}
+
+} // namespace
+
+namespace Paths {
+
+QString dataDir()
+{
+    return envOrStandard("VEYRA_DATA_DIR", QStandardPaths::AppDataLocation);
+}
+
+QString configDir()
+{
+    return envOrStandard("VEYRA_CONFIG_DIR", QStandardPaths::AppConfigLocation);
+}
+
+QString cacheDir()
+{
+    const QString fromEnv = qEnvironmentVariable("VEYRA_CACHE_DIR");
+    if (!fromEnv.isEmpty())
+        return QDir::cleanPath(fromEnv);
+    return QDir(dataDir()).filePath(QStringLiteral("cache"));
+}
+
+QString logDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("logs"));
+}
+
+QString instancesDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("instances"));
+}
+
+QString runtimeDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("runtimes"));
+}
+
+QString assetsDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("assets"));
+}
+
+QString librariesDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("libraries"));
+}
+
+QString versionsDir()
+{
+    return QDir(dataDir()).filePath(QStringLiteral("versions"));
+}
+
+QString instanceDir(const QString &id)
+{
+    return QDir(instancesDir()).filePath(id);
+}
+
+QString gameDirForName(const QString &name)
+{
+    return QDir(versionsDir()).filePath(cleanName(name));
+}
+
+QString gameDirOfInstance(const QString &id)
+{
+    const QString path = QDir(instanceDir(id)).filePath(QStringLiteral("instance.json"));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    const QString gameDir = object.value(QStringLiteral("gameDir")).toString();
+    if (!gameDir.isEmpty())
+        return gameDir;
+    const QString name = object.value(QStringLiteral("name")).toString();
+    return name.isEmpty() ? QString() : gameDirForName(name);
+}
+
+QString uniqueGameDirName(const QString &name, const QString &exceptPath)
+{
+    const QString cleaned = cleanName(name);
+    QString candidate = cleaned;
+    int counter = 2;
+    // A version directory must not be used for an instance.
+    while (QFileInfo::exists(QDir(versionsDir()).filePath(candidate))
+           && QDir::cleanPath(QDir(versionsDir()).filePath(candidate))
+                  != QDir::cleanPath(exceptPath)) {
+        candidate = QStringLiteral("%1 (%2)").arg(cleaned).arg(counter++);
+    }
+    return candidate;
+}
+
+void ensureDir(const QString &path)
+{
+    QDir().mkpath(path);
+}
+
+bool ensureGameDirs(QString *error)
+{
+    bool complete = true;
+    for (const QString &path : {assetsDir(), librariesDir(), versionsDir()}) {
+        if (!QDir().mkpath(path)) {
+            if (error)
+                *error = QStringLiteral("Cannot create the directory %1.").arg(path);
+            complete = false;
+        }
+    }
+    return complete;
+}
+
+QString ensureDataDirs()
+{
+    const QString root = dataDir();
+    if (root.isEmpty())
+        return {};
+    ensureDir(root);
+    ensureDir(configDir());
+    ensureDir(cacheDir());
+    ensureDir(logDir());
+    ensureDir(instancesDir());
+    ensureDir(runtimeDir());
+    ensureGameDirs();
+    return root;
+}
+
+} // namespace Paths

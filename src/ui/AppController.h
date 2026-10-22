@@ -1,0 +1,292 @@
+#pragma once
+
+#include "core/InstanceManager.h"
+#include "core/JavaDetector.h"
+#include "core/Settings.h"
+#include "core/auth/AccountManager.h"
+#include "core/launch/GameLauncher.h"
+#include "core/minecraft/VersionCatalog.h"
+#include "core/minecraft/VersionInstaller.h"
+#include "core/mods/LoaderManager.h"
+#include "core/mods/ModManager.h"
+#include "core/mods/InstanceTransfer.h"
+#include "core/mods/ModpackInstaller.h"
+#include "core/modrinth/ModrinthApi.h"
+
+#include <QObject>
+#include <QTranslator>
+#include <QUrl>
+#include <QVariantMap>
+
+class QQmlEngine;
+class QTimer;
+
+class AppController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(Settings *settings READ settings CONSTANT)
+    Q_PROPERTY(InstanceManager *instances READ instances CONSTANT)
+    Q_PROPERTY(VersionCatalog *versions READ versions CONSTANT)
+    Q_PROPERTY(JavaDetector *java READ java CONSTANT)
+    Q_PROPERTY(AccountManager *accounts READ accounts CONSTANT)
+    Q_PROPERTY(VersionInstaller *installer READ installer CONSTANT)
+    Q_PROPERTY(GameLauncher *game READ game CONSTANT)
+    Q_PROPERTY(ModrinthApi *modrinth READ modrinth CONSTANT)
+    Q_PROPERTY(ModManager *mods READ mods CONSTANT)
+    Q_PROPERTY(LoaderManager *loaders READ loaders CONSTANT)
+    Q_PROPERTY(ModpackInstaller *modpacks READ modpacks CONSTANT)
+    Q_PROPERTY(InstanceTransfer *transfers READ transfers CONSTANT)
+
+    Q_PROPERTY(QString activeInstanceId READ activeInstanceId NOTIFY activeInstanceChanged)
+    Q_PROPERTY(QVariantMap activeInstance READ activeInstance NOTIFY activeInstanceChanged)
+    Q_PROPERTY(QString javaSummary READ javaSummary NOTIFY javaStatusChanged)
+    Q_PROPERTY(QString javaDetail READ javaDetail NOTIFY javaStatusChanged)
+    Q_PROPERTY(bool javaReady READ javaReady NOTIFY javaStatusChanged)
+    Q_PROPERTY(QVariantMap activeInstanceJava READ activeInstanceJava
+                   NOTIFY activeInstanceJavaChanged)
+    Q_PROPERTY(QString installError READ installError NOTIFY installErrorChanged)
+    Q_PROPERTY(bool installCanceled READ installCanceled NOTIFY installCanceledChanged)
+    Q_PROPERTY(QString launchError READ launchError NOTIFY launchErrorChanged)
+    Q_PROPERTY(bool launching READ launching NOTIFY launchingChanged)
+    Q_PROPERTY(bool gameRunning READ gameRunning NOTIFY gameRunningChanged)
+    Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusMessageChanged)
+    Q_PROPERTY(QString gameLogText READ gameLogText NOTIFY gameLogTextChanged)
+    Q_PROPERTY(QString gameLogLevel READ gameLogLevel WRITE setGameLogLevel
+                   NOTIFY gameLogLevelChanged)
+    Q_PROPERTY(QVariantList modResults READ modResults NOTIFY modResultsChanged)
+    Q_PROPERTY(QVariantList installedMods READ installedMods NOTIFY installedModsChanged)
+    Q_PROPERTY(QVariantList loaderVersions READ loaderVersions NOTIFY loaderVersionsChanged)
+    Q_PROPERTY(QVariantList installLoaderVersions READ installLoaderVersions
+                   NOTIFY installLoaderVersionsChanged)
+    Q_PROPERTY(QVariantMap modDetails READ modDetails NOTIFY modDetailsChanged)
+    Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
+    Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
+    Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
+    Q_PROPERTY(QString uiLanguage READ uiLanguage NOTIFY uiLanguageChanged)
+    // The download that is currently running, no matter where it was started.
+    Q_PROPERTY(bool downloadActive READ downloadActive NOTIFY downloadChanged)
+    Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY downloadChanged)
+    Q_PROPERTY(QString downloadTitle READ downloadTitle NOTIFY downloadChanged)
+    Q_PROPERTY(QString downloadDetail READ downloadDetail NOTIFY downloadChanged)
+
+public:
+    explicit AppController(QObject *parent = nullptr);
+
+    QString appVersion() const;
+    Settings *settings() const { return m_settings; }
+    InstanceManager *instances() const { return m_instances; }
+    VersionCatalog *versions() const { return m_versions; }
+    JavaDetector *java() const { return m_java; }
+    AccountManager *accounts() const { return m_accounts; }
+    VersionInstaller *installer() const { return m_installer; }
+    GameLauncher *game() const { return m_game; }
+    ModrinthApi *modrinth() const { return m_modrinth; }
+    ModManager *mods() const { return m_mods; }
+    LoaderManager *loaders() const { return m_loaders; }
+    ModpackInstaller *modpacks() const { return m_modpacks; }
+    InstanceTransfer *transfers() const { return m_transfers; }
+
+    QString activeInstanceId() const { return m_activeInstanceId; }
+    QVariantMap activeInstance() const { return m_activeInstance; }
+    QString javaSummary() const;
+    QString javaDetail() const;
+    bool javaReady() const;
+    QVariantMap activeInstanceJava() const;
+    QString installError() const { return m_installError; }
+    bool installCanceled() const { return m_installCanceled; }
+    QString launchError() const { return m_launchError; }
+    bool launching() const { return m_launching; }
+    bool gameRunning() const;
+    QString statusMessage() const { return m_statusMessage; }
+    // The log of the game, parsed out of the log4j XML of the game.
+    QString gameLogText() const { return m_gameLogText; }
+    QString gameLogLevel() const { return m_gameLogLevel; }
+    void setGameLogLevel(const QString &level);
+    QVariantList modResults() const { return m_modResults; }
+    QVariantList installedMods() const { return m_installedMods; }
+    QVariantList loaderVersions() const { return m_loaderVersions; }
+    QVariantList installLoaderVersions() const { return m_installLoaderVersions; }
+    QVariantMap modDetails() const { return m_modDetails; }
+    bool modSearchRunning() const { return m_modSearchRunning; }
+    QString modStatus() const { return m_modStatus; }
+    QString modError() const { return m_modError; }
+    QString uiLanguage() const { return m_settings->uiLanguage(); }
+    bool downloadActive() const { return m_downloadActive; }
+    double downloadProgress() const { return m_downloadProgress; }
+    QString downloadTitle() const { return m_downloadTitle; }
+    QString downloadDetail() const { return m_downloadDetail; }
+
+    Q_INVOKABLE void startInstall(const QString &versionId, const QString &instanceName,
+                                  const QString &loaderType = QString(),
+                                  const QString &loaderVersion = QString());
+    Q_INVOKABLE void retryInstall();
+    Q_INVOKABLE void cancelInstall();
+    Q_INVOKABLE void selectInstance(const QString &id);
+    Q_INVOKABLE bool removeInstance(const QString &id);
+    Q_INVOKABLE void playInstance(const QString &id);
+    Q_INVOKABLE void stopGame();
+
+    Q_INVOKABLE void ensureVersions();
+    Q_INVOKABLE void refreshVersions();
+
+    Q_INVOKABLE void detectJava();
+    Q_INVOKABLE void setJavaPath(const QString &path);
+    Q_INVOKABLE void clearJavaPath();
+
+    Q_INVOKABLE void signInMicrosoft();
+    Q_INVOKABLE void signInYggdrasilOauthCode(const QString &clientId,
+                                              const QString &clientSecret,
+                                              const QString &redirectUri);
+    Q_INVOKABLE void cancelMicrosoftSignIn();
+    Q_INVOKABLE void signOutMicrosoft();
+    Q_INVOKABLE void refreshMicrosoftSession();
+
+    Q_INVOKABLE bool renameInstance(const QString &id, const QString &name);
+    Q_INVOKABLE void duplicateInstance(const QString &id, const QString &name);
+    Q_INVOKABLE void exportInstance(const QString &id, const QString &archivePath);
+    Q_INVOKABLE void importInstance(const QString &archivePath, const QString &name);
+
+    Q_INVOKABLE void importModpack(const QString &path, const QString &instanceName = QString());
+    Q_INVOKABLE void showModDetails(const QString &projectId);
+    Q_INVOKABLE void installModVersion(const QString &versionId);
+    Q_INVOKABLE void searchMods(const QString &query);
+    Q_INVOKABLE void installMod(const QString &projectId);
+    Q_INVOKABLE void removeMod(const QString &fileName);
+    // Stops a running download.
+    Q_INVOKABLE void cancelModInstall();
+    Q_INVOKABLE void cancelLoaderInstall();
+    Q_INVOKABLE void cancelModpackImport();
+    Q_INVOKABLE void loadLoaderVersions(const QString &type);
+    // The loader versions of a Minecraft version that is not installed yet.
+    Q_INVOKABLE void loadInstallLoaderVersions(const QString &type, const QString &minecraftVersion);
+    Q_INVOKABLE void installLoader(const QString &type, const QString &version);
+    Q_INVOKABLE void removeLoader();
+    Q_INVOKABLE void refreshInstalledMods();
+    Q_INVOKABLE void setUiLanguage(const QString &language);
+
+    Q_INVOKABLE void refreshGameLog();
+    Q_INVOKABLE void openGameLogFile();
+    Q_INVOKABLE void openDataFolder();
+    Q_INVOKABLE void openConfigFolder();
+    Q_INVOKABLE void openInstanceFolder(const QString &id);
+    Q_INVOKABLE void openResourcePackFolder(const QString &id);
+    Q_INVOKABLE void openShaderPackFolder(const QString &id);
+    Q_INVOKABLE void openGameLog();
+    Q_INVOKABLE void openInstanceLogFolder(const QString &id);
+    Q_INVOKABLE QString localFile(const QUrl &url) const;
+
+signals:
+    void activeInstanceChanged();
+    void javaStatusChanged();
+    void activeInstanceJavaChanged();
+    void installErrorChanged();
+    void installCanceledChanged();
+    void launchErrorChanged();
+    void launchingChanged();
+    void gameRunningChanged();
+    void statusMessageChanged();
+    void gameLogTextChanged();
+    void gameLogLevelChanged();
+    void modResultsChanged();
+    void installedModsChanged();
+    void loaderVersionsChanged();
+    void installLoaderVersionsChanged();
+    void modDetailsChanged();
+    void modSearchRunningChanged();
+    void modStatusChanged();
+    void uiLanguageChanged();
+    void downloadChanged();
+    void transferProgressChanged();
+    void installCompleted(const QString &instanceId);
+    void installStarted();
+
+private:
+    void updateActiveInstance();
+    void updateJavaStatus();
+    QString findJavaForMajor(int requiredMajor, QString *error) const;
+    bool loadMetaForInstance(const QVariantMap &instance, VersionMeta *meta,
+                             QString *error) const;
+    void continueLaunch(const AuthResult &result);
+    void continuePlayInstance();
+    void failLaunch(const QString &error);
+    void setInstallError(const QString &error);
+    void setLaunchError(const QString &error);
+    void setStatusMessage(const QString &message);
+    void cleanupStagingDirectories();
+    void refreshModsForActiveInstance();
+    void beginModpackImport(const ModpackInfo &info, const QString &instanceName);
+    void continueModpackImport();
+    QString activeInstanceLoader() const;
+    void setModStatus(const QString &status, const QString &error = QString());
+    void updateGameLog();
+    // Collects the progress of all downloads into one place.
+    void updateDownloadState();
+public:
+    // Loads the translation of the current language and installs it in the
+    // application and in the QML engine.
+    void applyUiLanguage(QQmlEngine *engine = nullptr);
+private:
+    QString javaForInstance(const QString &instanceId) const;
+    QString effectiveClientId() const;
+
+    Settings *m_settings = nullptr;
+    InstanceManager *m_instances = nullptr;
+    VersionCatalog *m_versions = nullptr;
+    JavaDetector *m_java = nullptr;
+    AccountManager *m_accounts = nullptr;
+    VersionInstaller *m_installer = nullptr;
+    GameLauncher *m_game = nullptr;
+    ModrinthApi *m_modrinth = nullptr;
+    ModManager *m_mods = nullptr;
+    LoaderManager *m_loaders = nullptr;
+    ModpackInstaller *m_modpacks = nullptr;
+    QTranslator *m_translator = nullptr;
+    QTimer *m_logTimer = nullptr;
+    QQmlEngine *m_engine = nullptr;
+    InstanceTransfer *m_transfers = nullptr;
+
+    QVariantList m_modResults;
+    QString m_pendingModVersionId;
+    QVariantList m_installedMods;
+    QVariantList m_loaderVersions;
+    QVariantList m_installLoaderVersions;
+    LoaderManager *m_installLoaders = nullptr;
+    // The loader manager of the installation of a new instance.
+    LoaderManager *m_installFlowLoaders = nullptr;
+    QVariantMap m_modDetails;
+    bool m_modSearchRunning = false;
+    QString m_modStatus;
+    QString m_modError;
+
+    bool m_downloadActive = false;
+    double m_downloadProgress = 0.0;
+    QString m_downloadTitle;
+    QString m_downloadDetail;
+
+    QString m_activeInstanceId;
+    QVariantMap m_activeInstance;
+    QString m_installError;
+    bool m_installCanceled = false;
+    QString m_launchError;
+    QString m_statusMessage;
+    QString m_gameLogText;
+    QString m_gameLogLevel = QStringLiteral("ALL");
+    bool m_launching = false;
+
+    QString m_pendingInstallId;
+    QString m_pendingInstallName;
+    QString m_pendingInstallVersion;
+    QString m_pendingInstallGameDir;
+    QString m_pendingInstallLoader;
+    QString m_pendingInstallLoaderVersion;
+    QString m_pendingInstallJava;
+    ModpackInfo m_pendingModpack;
+    QString m_pendingModpackInstanceId;
+    QString m_pendingModpackName;
+    VersionSummary m_pendingSummary;
+    bool m_hasPendingSummary = false;
+    bool m_installLoaderPending = false;
+
+    QString m_pendingLaunchId;
+};
