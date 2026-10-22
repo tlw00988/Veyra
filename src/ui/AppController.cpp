@@ -1410,8 +1410,19 @@ void AppController::installLoader(const QString &type, const QString &version)
         setModStatus({}, tr("The instance is incomplete."));
         return;
     }
-    m_loaders->install(type, gameVersion, version, m_activeInstanceId, gameDir,
-                        javaForInstance(m_activeInstanceId));
+    // The Forge and NeoForge installers need a Java runtime. When the
+    // detection is still running the installation waits for it.
+    QString javaPath = javaForInstance(m_activeInstanceId);
+    if (javaPath.isEmpty() && m_java->isDetecting()
+        && (type == QLatin1String("forge") || type == QLatin1String("neoforge"))) {
+        setModStatus({}, tr("Waiting for the Java detection…"));
+        connect(m_java, &JavaDetector::detectionFinished, this,
+                [this, type, version] { installLoader(type, version); },
+                Qt::SingleShotConnection);
+        return;
+    }
+
+    m_loaders->install(type, gameVersion, version, m_activeInstanceId, gameDir, javaPath);
 }
 
 // The Java runtime that the loader installer needs.

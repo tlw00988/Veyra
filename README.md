@@ -89,6 +89,8 @@ cmake --build build-release -j"$(nproc)"
 | `VEYRA_CACHE_DIR` | Overrides the cache directory (default `<data>/cache`) |
 | `VEYRA_MS_CLIENT_ID` | Microsoft public-client application ID (overrides the setting) |
 | `VEYRA_MS_TENANT` | Microsoft identity tenant (`consumers`, `common` or a tenant GUID) |
+| `http_proxy` / `https_proxy` / `all_proxy` | Proxy for every download of the launcher. The same proxy is passed to the Java installer of Forge and NeoForge, because Java does not read these variables itself |
+| `no_proxy` | Hosts that are reached without the proxy |
 | `QT_ASSUME_STDERR_HAS_CONSOLE=1` | Show Qt warnings on stderr instead of the journal |
 
 ### Development aids

@@ -1,4 +1,5 @@
 #include "core/Paths.h"
+#include "core/Proxy.h"
 #include "core/auth/AccountManager.h"
 #include "ui/AppController.h"
 #include "ui/IconImageProvider.h"
@@ -10,6 +11,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QMetaObject>
+#include <QNetworkProxy>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -67,6 +69,12 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(VEYRA_VERSION));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Veyra Launcher"));
     QGuiApplication::setDesktopFileName(QStringLiteral("veyra"));
+
+    // The proxy of the environment (http_proxy / https_proxy / all_proxy) is
+    // used for every download of the launcher.
+    QNetworkProxy proxy;
+    if (Proxy::fromEnvironment(&proxy))
+        QNetworkProxy::setApplicationProxy(proxy);
     // Qt's offscreen/minimal platforms often leave the icon theme unset. Use
     // the system icon directories and Breeze as a fallback without overriding
     // KDE's selected theme or accent color.

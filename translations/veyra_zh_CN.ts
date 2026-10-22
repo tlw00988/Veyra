@@ -766,6 +766,10 @@
         <source>No %1 loader version is available for Minecraft %2. Snapshot versions usually have no loader release.</source>
         <translation>Minecraft %2 没有可用的 %1 加载器版本。快照版本通常没有对应的加载器发布。</translation>
     </message>
+    <message>
+        <source>Waiting for the Java detection…</source>
+        <translation>正在等待 Java 检测完成…</translation>
+    </message>
 </context>
 <context>
     <name>AuthlibInjector</name>

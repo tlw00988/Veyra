@@ -2,6 +2,7 @@
 
 #include "core/Paths.h"
 #include "core/Format.h"
+#include "core/Proxy.h"
 #include "core/minecraft/DownloadManager.h"
 
 #include <QDir>
@@ -629,8 +630,13 @@ void LoaderManager::runInstaller(const QString &installerPath)
         onInstallerFinished(code);
     });
 
-    QStringList arguments{QStringLiteral("-jar"), installerPath, QStringLiteral("--installClient"),
-                          m_gameDir};
+    // Some networks resolve the maven host to an address that does not answer
+    // over IPv6, so the installer is told to use IPv4. Java does not read the
+    // proxy of the environment, it is passed on explicitly.
+    QStringList arguments{QStringLiteral("-Djava.net.preferIPv4Stack=true")};
+    arguments += Proxy::javaArguments();
+    arguments << QStringLiteral("-jar") << installerPath << QStringLiteral("--installClient")
+              << m_gameDir;
     process->start(m_javaPath, arguments);
     if (!process->waitForStarted(30000)) {
         fail(tr("The %1 installer could not be started: %2")
