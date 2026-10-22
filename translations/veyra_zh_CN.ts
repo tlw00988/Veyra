@@ -2474,10 +2474,6 @@
         <translation>实例目录</translation>
     </message>
     <message>
-        <source>Every instance keeps its own .minecraft directory, libraries and assets.</source>
-        <translation>每个实例都拥有自己的 .minecraft 目录、库和资源。</translation>
-    </message>
-    <message>
         <source>Open data folder</source>
         <translation>打开数据目录</translation>
     </message>
@@ -2588,6 +2584,22 @@
     <message>
         <source>System language</source>
         <translation>系统语言</translation>
+    </message>
+    <message>
+        <source>Proxy</source>
+        <translation>代理</translation>
+    </message>
+    <message>
+        <source>Used for every download, including the Java installer of the mod loaders. Leave empty to use the proxy of the environment.</source>
+        <translation>所有下载都走这个代理，模组加载器的 Java 安装器也会用。留空则使用环境变量里的代理。</translation>
+    </message>
+    <message>
+        <source>http://127.0.0.1:7890</source>
+        <translation>http://127.0.0.1:7890</translation>
+    </message>
+    <message>
+        <source>Every instance keeps its own game directory in the versions folder.</source>
+        <translation>每个实例在 versions 目录下有自己的游戏目录。</translation>
     </message>
 </context>
 <context>

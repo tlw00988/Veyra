@@ -10,7 +10,13 @@ namespace Proxy {
 // passes them on explicitly.
 bool fromEnvironment(QNetworkProxy *proxy);
 
+// The proxy of a URL such as "http://127.0.0.1:7890".
+bool fromUrl(const QString &url, QNetworkProxy *proxy);
+
 // The arguments that tell a Java program about the proxy of the environment.
 QStringList javaArguments();
+
+// The arguments that tell a Java program about a proxy.
+QStringList javaArguments(const QString &url, const QString &noProxy = QString());
 
 } // namespace Proxy

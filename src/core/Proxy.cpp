@@ -23,15 +23,15 @@ QString proxyUrl()
 
 namespace Proxy {
 
-bool fromEnvironment(QNetworkProxy *proxy)
+bool fromUrl(const QString &url, QNetworkProxy *proxy)
 {
     if (!proxy)
         return false;
-    const QString url = proxyUrl();
-    if (url.isEmpty())
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty())
         return false;
 
-    const QUrl parsed(url);
+    const QUrl parsed(trimmed);
     if (parsed.host().isEmpty())
         return false;
 
@@ -44,14 +44,15 @@ bool fromEnvironment(QNetworkProxy *proxy)
     return true;
 }
 
-QStringList javaArguments()
+bool fromEnvironment(QNetworkProxy *proxy)
+{
+    return fromUrl(proxyUrl(), proxy);
+}
+
+QStringList javaArguments(const QString &url, const QString &noProxy)
 {
     QStringList arguments;
-    const QString url = proxyUrl();
-    if (url.isEmpty())
-        return arguments;
-
-    const QUrl parsed(url);
+    const QUrl parsed(url.trimmed());
     if (parsed.host().isEmpty())
         return arguments;
 
@@ -62,9 +63,7 @@ QStringList javaArguments()
               << QStringLiteral("-Dhttps.proxyPort=%2").arg(port);
 
     // The hosts that are not reached through the proxy.
-    const QByteArray noProxyKey = "no_proxy";
-    const QString noProxy = qEnvironmentVariable(noProxyKey.constData());
-    if (!noProxy.isEmpty()) {
+    if (!noProxy.trimmed().isEmpty()) {
         QStringList hosts;
         for (const QString &host : noProxy.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString trimmed = host.trimmed();
@@ -75,6 +74,12 @@ QStringList javaArguments()
             arguments << QStringLiteral("-Dhttp.nonProxyHosts=%1").arg(hosts.join(QLatin1Char('|')));
     }
     return arguments;
+}
+
+QStringList javaArguments()
+{
+    const QByteArray noProxyKey = "no_proxy";
+    return javaArguments(proxyUrl(), qEnvironmentVariable(noProxyKey.constData()));
 }
 
 } // namespace Proxy

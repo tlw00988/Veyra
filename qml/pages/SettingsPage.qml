@@ -250,11 +250,26 @@ ScrollView {
 
                 SettingRow {
                     Layout.fillWidth: true
+                    title: qsTr("Proxy")
+                    description: qsTr("Used for every download, including the Java installer of the mod loaders. Leave empty to use the proxy of the environment.")
+
+                    TextField {
+                        id: proxyField
+                        Layout.preferredWidth: 260
+                        placeholderText: qsTr("http://127.0.0.1:7890")
+                        font.pointSize: theme.fontSize
+                        text: app.settings.proxyUrl
+                        onEditingFinished: app.settings.proxyUrl = text
+                    }
+                }
+
+                SettingRow {
+                    Layout.fillWidth: true
                     title: qsTr("Instances directory")
-                    description: qsTr("Every instance keeps its own .minecraft directory, libraries and assets.")
+                    description: qsTr("Every instance keeps its own game directory in the versions folder.")
 
                     Label {
-                        text: app.settings.dataDir + "/instances"
+                        text: app.settings.dataDir + "/versions"
                         font.pointSize: theme.fontSizeSmall
                         font.family: "monospace"
                         color: theme.textMuted

@@ -146,6 +146,21 @@ void Settings::setUiLanguage(const QString &language)
     emit uiLanguageChanged();
 }
 
+QString Settings::proxyUrl() const
+{
+    return m_store.value(QStringLiteral("network/proxy")).toString();
+}
+
+void Settings::setProxyUrl(const QString &url)
+{
+    const QString cleaned = url.trimmed();
+    if (cleaned == proxyUrl())
+        return;
+    m_store.setValue(QStringLiteral("network/proxy"), cleaned);
+    m_store.sync();
+    emit proxyUrlChanged();
+}
+
 QString Settings::thirdPartyClientId() const
 {
     return m_store.value(QStringLiteral("auth/thirdPartyClientId")).toString();

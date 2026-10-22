@@ -22,6 +22,7 @@ class Settings : public QObject
                    WRITE setThirdPartyClientSecret NOTIFY thirdPartyClientSecretChanged)
     Q_PROPERTY(QString thirdPartyRedirectUri READ thirdPartyRedirectUri
                    WRITE setThirdPartyRedirectUri NOTIFY thirdPartyRedirectUriChanged)
+    Q_PROPERTY(QString proxyUrl READ proxyUrl WRITE setProxyUrl NOTIFY proxyUrlChanged)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
 
@@ -65,6 +66,10 @@ public:
     QString thirdPartyRedirectUri() const;
     void setThirdPartyRedirectUri(const QString &value);
 
+    // The proxy for every download, empty when there is none.
+    QString proxyUrl() const;
+    void setProxyUrl(const QString &url);
+
     QString dataDir() const;
     QString configDir() const;
 
@@ -77,6 +82,7 @@ signals:
     void lastInstanceIdChanged();
     void lastPageChanged();
     void uiLanguageChanged();
+    void proxyUrlChanged();
     void thirdPartyClientIdChanged();
     void thirdPartyClientSecretChanged();
     void thirdPartyRedirectUriChanged();

@@ -642,7 +642,13 @@ void LoaderManager::runInstaller(const QString &installerPath)
     // over IPv6, so the installer is told to use IPv4. Java does not read the
     // proxy of the environment, it is passed on explicitly.
     QStringList arguments{QStringLiteral("-Djava.net.preferIPv4Stack=true")};
-    arguments += Proxy::javaArguments();
+    if (m_proxyUrl.trimmed().isEmpty()) {
+        arguments += Proxy::javaArguments();
+    } else {
+        const QByteArray noProxyKey = "no_proxy";
+        arguments += Proxy::javaArguments(m_proxyUrl,
+                                          qEnvironmentVariable(noProxyKey.constData()));
+    }
     arguments << QStringLiteral("-jar") << installerPath << QStringLiteral("--installClient")
               << m_gameDir;
     process->start(m_javaPath, arguments);

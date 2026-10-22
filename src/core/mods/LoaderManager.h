@@ -52,6 +52,8 @@ public:
     void removeLoader(const QString &instanceId);
     // The game directory of the instance, used to find the installer log.
     void setGameDir(const QString &gameDir) { m_gameDir = gameDir; }
+    // The proxy that the installer uses (empty: the proxy of the environment).
+    void setProxyUrl(const QString &url) { m_proxyUrl = url; }
 
     QString type() const { return m_type; }
     QString loaderVersion() const { return m_loaderVersion; }
@@ -134,6 +136,7 @@ private:
     double m_progress = 0.0;
     QString m_progressText;
     QString m_installerLogPath;
+    QString m_proxyUrl;
     bool m_busy = false;
     bool m_cancelRequested = false;
     int m_outstandingHashes = 0;

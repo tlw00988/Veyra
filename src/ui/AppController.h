@@ -232,6 +232,8 @@ private:
     void updateDownloadState();
     // Reads the log of the official loader installer.
     void updateLoaderInstallerLog();
+    // Uses the proxy of the settings for every download.
+    void applyProxy();
 public:
     // Loads the translation of the current language and installs it in the
     // application and in the QML engine.

@@ -3,6 +3,7 @@
 #include "core/JsonUtil.h"
 #include "core/Paths.h"
 #include "core/Format.h"
+#include "core/Proxy.h"
 #include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/VersionMeta.h"
@@ -15,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QNetworkProxy>
 #include <QSet>
 #include <QTimer>
 #include <QUuid>
@@ -85,6 +87,8 @@ AppController::AppController(QObject *parent)
     connect(m_settings, &Settings::uiLanguageChanged, this, [this] {
         applyUiLanguage();
     });
+    connect(m_settings, &Settings::proxyUrlChanged, this, &AppController::applyProxy);
+    applyProxy();
 
     connect(m_modrinth, &ModrinthApi::searchFinished, this,
             [this](const QVector<ModrinthProject> &projects) {
@@ -1455,6 +1459,22 @@ void AppController::removeLoader()
     updateActiveInstance();
     refreshModsForActiveInstance();
     setModStatus(tr("The loader was removed."));
+}
+
+void AppController::applyProxy()
+{
+    // The proxy of the settings has priority over the environment.
+    m_loaders->setProxyUrl(m_settings->proxyUrl());
+    if (!m_settings->proxyUrl().trimmed().isEmpty()) {
+        QNetworkProxy proxy;
+        if (Proxy::fromUrl(m_settings->proxyUrl(), &proxy))
+            QNetworkProxy::setApplicationProxy(proxy);
+        return;
+    }
+    // Without a proxy in the settings the environment is used.
+    QNetworkProxy proxy;
+    if (Proxy::fromEnvironment(&proxy))
+        QNetworkProxy::setApplicationProxy(proxy);
 }
 
 void AppController::updateLoaderInstallerLog()
