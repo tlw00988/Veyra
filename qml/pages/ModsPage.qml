@@ -18,6 +18,11 @@ ScrollView {
     // when the user wants to change it.
     property bool loaderPickerOpen: false
 
+    // Opens the log of the loader installer (development aid).
+    function openLoaderLog() {
+        loaderLogDialog.open();
+    }
+
     function selectLoader(type) {
         page.loaderType = type;
         page.loaderPickerOpen = false;
@@ -64,6 +69,15 @@ ScrollView {
                 tone: "critical"
                 visible: app.modError.length > 0
                 text: app.modError
+            }
+
+            MessageBanner {
+                Layout.fillWidth: true
+                visible: app.loaderInstallerLogAvailable
+                tone: "warning"
+                text: qsTr("The log of the mod loader installer explains what went wrong.")
+                actionText: qsTr("Show log")
+                onActionClicked: loaderLogDialog.open()
             }
 
             MessageBanner {
@@ -417,6 +431,78 @@ ScrollView {
 
             Item { Layout.fillHeight: true; implicitHeight: 1 }
         }
+    }
+
+    Dialog {
+        id: loaderLogDialog
+
+        modal: true
+        width: 760
+        height: Math.min(620, loaderLogDialog.parent.height - 60)
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        header: Label {
+            text: qsTr("Log of the mod loader installer")
+            font.pointSize: theme.fontSizeHeading
+            font.weight: Font.DemiBold
+            color: theme.text
+            padding: theme.spaceL
+        }
+
+        contentItem: ScrollView {
+            clip: true
+            contentWidth: availableWidth
+
+            TextArea {
+                width: loaderLogDialog.parent ? loaderLogDialog.parent.width : 700
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextArea.NoWrap
+                color: theme.text
+                font.family: "monospace"
+                font.pointSize: theme.fontSizeSmall
+                text: app.loaderInstallerLog
+            }
+        }
+
+        footer: RowLayout {
+            spacing: theme.spaceS
+
+            Item { Layout.fillWidth: true }
+
+            AppButton {
+                label: qsTr("Copy")
+                iconName: "edit-copy"
+                onClicked: {
+                    logClipboard.text = app.loaderInstallerLog;
+                    logClipboard.selectAll();
+                    logClipboard.copy();
+                }
+            }
+
+            AppButton {
+                label: qsTr("Close")
+                variant: "primary"
+                onClicked: loaderLogDialog.close()
+            }
+        }
+    }
+
+    // A hidden text field is used to copy the log to the clipboard.
+    TextEdit {
+        id: logClipboard
+        visible: false
+        width: 0
+        height: 0
     }
 
     Dialog {

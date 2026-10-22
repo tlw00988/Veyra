@@ -189,6 +189,13 @@ AppController::AppController(QObject *parent)
     connect(m_loaders, &LoaderManager::errorChanged, this, [this] {
         setModStatus(m_loaders->status(), m_loaders->error());
     });
+    connect(m_loaders, &LoaderManager::installerLogChanged, this,
+            &AppController::updateLoaderInstallerLog);
+    // The log of an earlier installation is shown as well.
+    QTimer::singleShot(0, this, &AppController::updateLoaderInstallerLog);
+    connect(m_loaders, &LoaderManager::failed, this, [this] {
+        updateLoaderInstallerLog();
+    });
     connect(m_loaders, &LoaderManager::versionsReady, this,
             [this](const QString &type, const QVariantList &versions) {
                 m_loaderVersions = versions;
@@ -624,6 +631,8 @@ void AppController::updateActiveInstance()
         return;
     m_activeInstanceId = id;
     m_activeInstance = instance;
+    // The loader manager needs the game directory to find the installer log.
+    m_loaders->setGameDir(instance.value(QStringLiteral("gameDir")).toString());
     emit activeInstanceChanged();
     emit activeInstanceJavaChanged();
     refreshModsForActiveInstance();
@@ -1446,6 +1455,17 @@ void AppController::removeLoader()
     updateActiveInstance();
     refreshModsForActiveInstance();
     setModStatus(tr("The loader was removed."));
+}
+
+void AppController::updateLoaderInstallerLog()
+{
+    const QString log = m_loaders->installerLog();
+    const bool available = !log.isEmpty();
+    if (available == m_loaderInstallerLogAvailable && log == m_loaderInstallerLog)
+        return;
+    m_loaderInstallerLog = log;
+    m_loaderInstallerLogAvailable = available;
+    emit loaderInstallerLogChanged();
 }
 
 void AppController::updateDownloadState()

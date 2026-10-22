@@ -69,6 +69,11 @@ class AppController : public QObject
     Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY downloadChanged)
     Q_PROPERTY(QString downloadTitle READ downloadTitle NOTIFY downloadChanged)
     Q_PROPERTY(QString downloadDetail READ downloadDetail NOTIFY downloadChanged)
+    // The log of the official loader installer, it explains a failed install.
+    Q_PROPERTY(QString loaderInstallerLog READ loaderInstallerLog
+                   NOTIFY loaderInstallerLogChanged)
+    Q_PROPERTY(bool loaderInstallerLogAvailable READ loaderInstallerLogAvailable
+                   NOTIFY loaderInstallerLogChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -116,6 +121,8 @@ public:
     double downloadProgress() const { return m_downloadProgress; }
     QString downloadTitle() const { return m_downloadTitle; }
     QString downloadDetail() const { return m_downloadDetail; }
+    QString loaderInstallerLog() const { return m_loaderInstallerLog; }
+    bool loaderInstallerLogAvailable() const { return m_loaderInstallerLogAvailable; }
 
     Q_INVOKABLE void startInstall(const QString &versionId, const QString &instanceName,
                                   const QString &loaderType = QString(),
@@ -197,6 +204,7 @@ signals:
     void modStatusChanged();
     void uiLanguageChanged();
     void downloadChanged();
+    void loaderInstallerLogChanged();
     void transferProgressChanged();
     void installCompleted(const QString &instanceId);
     void installStarted();
@@ -222,6 +230,8 @@ private:
     void updateGameLog();
     // Collects the progress of all downloads into one place.
     void updateDownloadState();
+    // Reads the log of the official loader installer.
+    void updateLoaderInstallerLog();
 public:
     // Loads the translation of the current language and installs it in the
     // application and in the QML engine.
@@ -259,6 +269,8 @@ private:
     QString m_modStatus;
     QString m_modError;
 
+    bool m_loaderInstallerLogAvailable = false;
+    QString m_loaderInstallerLog;
     bool m_downloadActive = false;
     double m_downloadProgress = 0.0;
     QString m_downloadTitle;

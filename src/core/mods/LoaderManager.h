@@ -29,6 +29,11 @@ class LoaderManager : public QObject
     Q_PROPERTY(QString progressText READ progressText NOTIFY progressChanged)
     // The loader that is installed or installed right now.
     Q_PROPERTY(QString type READ type NOTIFY typeChanged)
+    // The log of the official installer, it explains a failed installation.
+    Q_PROPERTY(QString installerLog READ installerLog NOTIFY installerLogChanged)
+    Q_PROPERTY(bool installerLogAvailable READ installerLogAvailable
+                   NOTIFY installerLogChanged)
+    Q_PROPERTY(QString installerLogPath READ installerLogPath NOTIFY installerLogChanged)
 
 public:
     explicit LoaderManager(QObject *parent = nullptr);
@@ -45,6 +50,8 @@ public:
 
     void cancel();
     void removeLoader(const QString &instanceId);
+    // The game directory of the instance, used to find the installer log.
+    void setGameDir(const QString &gameDir) { m_gameDir = gameDir; }
 
     QString type() const { return m_type; }
     QString loaderVersion() const { return m_loaderVersion; }
@@ -58,6 +65,9 @@ public:
     QString error() const { return m_error; }
     double progress() const { return m_progress; }
     QString progressText() const { return m_progressText; }
+    QString installerLog() const;
+    bool installerLogAvailable() const { return !m_installerLogPath.isEmpty(); }
+    QString installerLogPath() const { return m_installerLogPath; }
 
     static QString profilePath(const QString &instanceId);
     static LoaderProfile loadProfile(const QString &instanceId);
@@ -77,6 +87,7 @@ signals:
     void errorChanged();
     void progressChanged();
     void typeChanged();
+    void installerLogChanged();
     void versionsReady(const QString &type, const QVariantList &versions);
     void logMessage(const QString &message);
     void finished(const QString &instanceId);
@@ -122,6 +133,7 @@ private:
     QString m_error;
     double m_progress = 0.0;
     QString m_progressText;
+    QString m_installerLogPath;
     bool m_busy = false;
     bool m_cancelRequested = false;
     int m_outstandingHashes = 0;

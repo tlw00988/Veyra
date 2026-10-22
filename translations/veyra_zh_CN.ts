@@ -1543,10 +1543,6 @@
         <translation>无法启动 %1 安装器：%2</translation>
     </message>
     <message>
-        <source>The %1 installer failed with the exit code %2.</source>
-        <translation>%1 安装器以退出代码 %2 失败。</translation>
-    </message>
-    <message>
         <source>The %1 installer did not create a version for Minecraft %2.</source>
         <translation>%1 安装器没有为 Minecraft %2 创建版本。</translation>
     </message>
@@ -1577,6 +1573,10 @@
     <message>
         <source>Note: the version %1 could not be moved into the shared store.</source>
         <translation>注意：无法把版本 %1 移动到共享目录。</translation>
+    </message>
+    <message>
+        <source>The %1 installer failed with the exit code %2. The log of the installer shows the reason.</source>
+        <translation>%1 安装器失败，退出代码 %2。安装器日志里有失败原因。</translation>
     </message>
 </context>
 <context>
@@ -2135,6 +2135,22 @@
     <message>
         <source>Change loader</source>
         <translation>更换加载器</translation>
+    </message>
+    <message>
+        <source>The log of the mod loader installer explains what went wrong.</source>
+        <translation>模组加载器安装器的日志里有失败原因。</translation>
+    </message>
+    <message>
+        <source>Show log</source>
+        <translation>查看日志</translation>
+    </message>
+    <message>
+        <source>Log of the mod loader installer</source>
+        <translation>模组加载器安装器日志</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
     </message>
 </context>
 <context>

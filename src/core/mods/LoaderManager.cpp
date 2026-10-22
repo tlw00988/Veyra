@@ -590,6 +590,14 @@ void LoaderManager::writeLauncherProfile(const QString &gameDir)
 
 void LoaderManager::onInstallerDownloaded(const QString &installerPath)
 {
+    // The installer writes its log next to the game directory.
+    const QString logPath = QDir(m_gameDir)
+                                .filePath(QFileInfo(installerPath).fileName()
+                                          + QStringLiteral(".log"));
+    if (m_installerLogPath != logPath) {
+        m_installerLogPath = logPath;
+        emit installerLogChanged();
+    }
     if (m_cancelRequested) {
         fail(tr("Loader installation canceled."));
         return;
@@ -701,7 +709,9 @@ void LoaderManager::onInstallerFinished(int exitCode)
         return;
     }
     if (exitCode != 0) {
-        fail(tr("The %1 installer failed with the exit code %2.").arg(m_type).arg(exitCode));
+        fail(tr("The %1 installer failed with the exit code %2. The log of the installer "
+                "shows the reason.")
+                 .arg(m_type).arg(exitCode));
         return;
     }
 
@@ -773,6 +783,30 @@ void LoaderManager::cancel()
         return;
     }
     fail(tr("Loader installation canceled."));
+}
+
+QString LoaderManager::installerLog() const
+{
+    QString path = m_installerLogPath;
+    if (path.isEmpty() && !m_gameDir.isEmpty()) {
+        // The log of an earlier installation is still in the game directory.
+        QDir dir(m_gameDir);
+        const QFileInfoList entries =
+            dir.entryInfoList({QStringLiteral("*-installer.jar.log")}, QDir::Files, QDir::Time);
+        if (!entries.isEmpty())
+            path = entries.first().absoluteFilePath();
+    }
+    if (path.isEmpty())
+        return {};
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QByteArray content = file.readAll();
+    // Only the end of the log is interesting.
+    const int maximum = 200 * 1024;
+    if (content.size() > maximum)
+        content = content.right(maximum);
+    return QString::fromUtf8(content);
 }
 
 void LoaderManager::setStatus(const QString &status)
