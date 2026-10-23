@@ -462,11 +462,14 @@ ScrollView {
             clip: true
             contentWidth: availableWidth
 
-            TextArea {
+            // A plain TextEdit keeps this read-only log out of the styling
+            // of Quick Controls; the breeze TextArea of the desktop style
+            // prints an upstream warning while binding its tool bar.
+            TextEdit {
                 width: loaderLogDialog.parent ? loaderLogDialog.parent.width : 700
                 readOnly: true
                 selectByMouse: true
-                wrapMode: TextArea.NoWrap
+                wrapMode: TextEdit.NoWrap
                 color: theme.text
                 font.family: "monospace"
                 font.pointSize: theme.fontSizeSmall
