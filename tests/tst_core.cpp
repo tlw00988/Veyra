@@ -405,6 +405,7 @@ private slots:
     void splitNativeLibraries();
     void launchBuilderModern();
     void launchBuilderLegacy();
+    void launchBuilderLoaderInheritsVersionName();
     void launchBuilderRejectsUnresolvedPlaceholder();
     void redaction();
     void javaVersionParsing();
@@ -642,6 +643,53 @@ void TestCore::launchBuilderLegacy()
     QVERIFY(plan.arguments.contains(
         QStringLiteral("token:secret-minecraft-token:00000000000000000000000000000001")));
     QVERIFY(plan.arguments.contains(QStringLiteral("{}")));
+}
+
+void TestCore::launchBuilderLoaderInheritsVersionName()
+{
+    // A loader version inherits the client jar of its Minecraft version.
+    // BootstrapLauncher turns every classpath jar that its ignore list does
+    // not name into a module, so ${version_name} (which the loader version
+    // metadata expands into that ignore list) has to match the client jar of
+    // the inherited version, not the loader version id.
+    const VersionMeta parent =
+        VersionMeta::parseObject(makeVersion(QStringLiteral("1.21.1")), nullptr);
+    QJsonObject child;
+    child.insert(QStringLiteral("id"), QStringLiteral("neoforge-21.1.264"));
+    child.insert(QStringLiteral("mainClass"),
+                 QStringLiteral("cpw.mods.bootstraplauncher.BootstrapLauncher"));
+    child.insert(QStringLiteral("arguments"),
+                 QJsonObject{{QStringLiteral("jvm"),
+                              QJsonArray{QStringLiteral("-DignoreList=client-extra,${version_name}.jar")}},
+                             {QStringLiteral("game"),
+                              QJsonArray{QStringLiteral("--version"),
+                                         QStringLiteral("${version_name}")}}});
+    const VersionMeta merged =
+        VersionMeta::merge(parent, VersionMeta::parseObject(child, nullptr));
+    QVERIFY(merged.isValid());
+    QCOMPARE(merged.clientVersionId, QStringLiteral("1.21.1"));
+
+    LaunchOptions options;
+    options.javaPath = QStringLiteral("/usr/bin/java");
+    options.gameDir = QStringLiteral("/tmp/game");
+    options.assetsDir = QStringLiteral("/tmp/game/assets");
+    options.nativesDir = QStringLiteral("/tmp/game/natives");
+    options.libraryDir = QStringLiteral("/g/libraries");
+    options.versionsDir = QStringLiteral("/g/versions");
+    options.clientJar =
+        QStringLiteral("/g/versions/1.21.1/1.21.1.jar");
+
+    const LaunchPlan plan = LaunchBuilder::build(merged, testAuth(), options, linuxPlatform());
+    QVERIFY2(plan.valid, qPrintable(plan.error));
+    // The classpath ends with the inherited client jar under its own name.
+    QCOMPARE(plan.classpathEntries.last(), QStringLiteral("/g/versions/1.21.1/1.21.1.jar"));
+    // Both the loader ignore list and the game arguments name the inherited
+    // version, so the vanilla jar keeps its own module name out of the way.
+    QVERIFY(plan.arguments.contains(
+        QStringLiteral("-DignoreList=client-extra,1.21.1.jar")));
+    const int versionIndex = plan.arguments.indexOf(QStringLiteral("--version"));
+    QVERIFY(versionIndex >= 0);
+    QCOMPARE(plan.arguments.at(versionIndex + 1), QStringLiteral("1.21.1"));
 }
 
 void TestCore::launchBuilderRejectsUnresolvedPlaceholder()

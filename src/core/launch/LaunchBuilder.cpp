@@ -163,7 +163,12 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
 
     QHash<QString, QString> values;
     values.insert(QStringLiteral("auth_player_name"), auth.playerName);
-    values.insert(QStringLiteral("version_name"), meta.id);
+    // The version name is the version that owns the client jar so that the
+    // ignore lists of the mod loaders (BootstrapLauncher for example) name
+    // exactly the jar file that ends the classpath; a loader version
+    // inherits the jar of its Minecraft version.
+    values.insert(QStringLiteral("version_name"),
+                  meta.clientVersionId.isEmpty() ? meta.id : meta.clientVersionId);
     values.insert(QStringLiteral("game_directory"), options.gameDir);
     values.insert(QStringLiteral("assets_root"), options.assetsDir);
     values.insert(QStringLiteral("game_assets"), options.assetsDir);

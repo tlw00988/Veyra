@@ -38,7 +38,9 @@ GameLauncher::GameLauncher(QObject *parent)
                 m_launching = false;
                 m_killTimer->stop();
                 m_exitCode = exitCode;
-                const bool normal = status == QProcess::NormalExit;
+                // A nonzero exit code is an orderly termination of a broken
+                // run, but it is not a normal exit.
+                const bool normal = status == QProcess::NormalExit && exitCode == 0;
                 setRunning(false);
                 setState(normal ? tr("Exited with code %1").arg(exitCode)
                                 : tr("Crashed (exit code %1)").arg(exitCode));
