@@ -1643,49 +1643,49 @@ void AppController::updateGameLog()
     QStringList parsed;
     QSet<QString> launcherLines;
     QFile launcherFile(QDir(gameDir).filePath(QStringLiteral("logs/veyra-launch.log")));
-    if (launcherFile.exists() && launcherFile.size() > clearLauncher) {
+    if (launcherFile.open(QIODevice::ReadOnly)) {
         const qint64 size = launcherFile.size();
-        // At most the recent tail is kept; a manual clear may move the start.
-        qint64 start = size > 256 * 1024 ? size - 256 * 1024 : 0;
-        if (clearLauncher > start)
-            start = clearLauncher;
-        // The clear position was the end of a complete line; the tail cut is
-        // not, so an incomplete line at a tail cut position is dropped.
-        const bool cutMidLine = start != clearLauncher && start > 0;
-        launcherFile.seek(start);
-        const QString text = QString::fromUtf8(launcherFile.readAll());
-        const int firstNewline = cutMidLine ? text.indexOf(QLatin1Char('\n')) : -1;
-        // Old launch logs hold raw game output with log4j XML; the same
-        // parser that feeds the live log turns it into readable lines.
-        parsed = GameLog::LogStreamParser().feed(
-            (firstNewline >= 0 ? text.mid(firstNewline + 1) : text).toUtf8());
-        launcherLines = QSet<QString>(parsed.constBegin(), parsed.constEnd());
+        if (size > clearLauncher) {
+            // At most the recent tail is kept; a manual clear may move the start.
+            qint64 start = size > 256 * 1024 ? size - 256 * 1024 : 0;
+            if (clearLauncher > start)
+                start = clearLauncher;
+            // The clear position was the end of a complete line; the tail cut
+            // is not, so an incomplete line at a tail cut position is dropped.
+            const bool cutMidLine = start != clearLauncher && start > 0;
+            launcherFile.seek(start);
+            const QString text = QString::fromUtf8(launcherFile.readAll());
+            const int firstNewline = cutMidLine ? text.indexOf(QLatin1Char('\n')) : -1;
+            // Old launch logs hold raw game output with log4j XML; the same
+            // parser that feeds the live log turns it into readable lines.
+            parsed = GameLog::LogStreamParser().feed(
+                (firstNewline >= 0 ? text.mid(firstNewline + 1) : text).toUtf8());
+            launcherLines = QSet<QString>(parsed.constBegin(), parsed.constEnd());
+        }
     }
 
     QFile file(QDir(gameDir).filePath(QStringLiteral("logs/latest.log")));
-    if (file.exists()) {
+    if (file.open(QIODevice::ReadOnly)) {
         // The game rewrites this file on every launch; a clear position
         // before the rewrite is void.
         qint64 clear = clearLatest;
         if (clear > file.size())
             clear = 0;
-        if (file.size() > clear) {
-            if (clear > 0)
-                file.seek(clear);
-            const QByteArray content = file.readAll();
-            if (!content.isEmpty()) {
-                // The game logs its own output into latest.log as well; the
-                // identical lines of the two sources are shown only once.
-                const QStringList events = GameLog::lines(content);
-                if (!events.isEmpty()) {
-                    for (const QString &line : events) {
-                        if (!launcherLines.contains(line))
-                            parsed.append(line);
-                    }
-                } else {
-                    // Not a log4j log: the raw output of the process is shown.
-                    parsed.append(GameLog::LogStreamParser().feed(content));
+        if (clear > 0)
+            file.seek(clear);
+        const QByteArray content = file.readAll();
+        if (!content.isEmpty()) {
+            // The game logs its own output into latest.log as well; the
+            // identical lines of the two sources are shown only once.
+            const QStringList events = GameLog::lines(content);
+            if (!events.isEmpty()) {
+                for (const QString &line : events) {
+                    if (!launcherLines.contains(line))
+                        parsed.append(line);
                 }
+            } else {
+                // Not a log4j log: the raw output of the process is shown.
+                parsed.append(GameLog::LogStreamParser().feed(content));
             }
         }
     }
