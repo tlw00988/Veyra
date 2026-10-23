@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE TS>
-
 <TS version="2.1" language="zh_CN">
 <context>
     <name>AccountManager</name>
@@ -45,7 +44,7 @@
         <translation>启动游戏前请先登录。</translation>
     </message>
     <message>
-        <source>This account's Minecraft: Java Edition ownership could not be verified.</source>
+        <source>This account&apos;s Minecraft: Java Edition ownership could not be verified.</source>
         <translation>无法验证该账号是否拥有 Minecraft: Java Edition。</translation>
     </message>
     <message>
@@ -200,7 +199,7 @@
         <translation>未登录</translation>
     </message>
     <message>
-        <source>Use Microsoft's device-code flow. Veyra opens no embedded browser and never asks for your Microsoft password.</source>
+        <source>Use Microsoft&apos;s device-code flow. Veyra opens no embedded browser and never asks for your Microsoft password.</source>
         <translation>使用微软的设备码流程。Veyra 不会打开内嵌浏览器，也绝不会索要你的微软密码。</translation>
     </message>
     <message>
@@ -653,6 +652,10 @@
     <message>
         <source>Importing the modpack %1…</source>
         <translation>正在导入整合包 %1…</translation>
+    </message>
+    <message>
+        <source>Copied to the clipboard.</source>
+        <translation>已复制到剪贴板。</translation>
     </message>
     <message>
         <source>Loading the project details…</source>
@@ -1209,8 +1212,12 @@
         <translation>打开日志文件</translation>
     </message>
     <message>
-        <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang's metadata.</source>
+        <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang&apos;s metadata.</source>
         <translation>Veyra 会下载官方客户端、库、资源和原生库，然后按 Mojang 的元数据逐一校验。</translation>
+    </message>
+    <message>
+        <source>Filter versions, e.g. &apos;inf&apos; or &apos;a1.2&apos;</source>
+        <translation>筛选版本，如 &apos;inf&apos;、&apos;a1.2&apos;</translation>
     </message>
     <message>
         <source>Version</source>
@@ -1227,10 +1234,6 @@
     <message>
         <source>No versions available</source>
         <translation>没有可用版本</translation>
-    </message>
-    <message>
-        <source>Show snapshots</source>
-        <translation>显示快照</translation>
     </message>
     <message>
         <source>Refresh list</source>
@@ -1395,6 +1398,10 @@
     <message>
         <source>Copy</source>
         <translation>复制</translation>
+    </message>
+    <message>
+        <source>Show snapshots and old versions</source>
+        <translation>显示快照和旧版本</translation>
     </message>
     <message>
         <source>Loader version</source>
@@ -1825,7 +1832,7 @@
         <translation>档案请求</translation>
     </message>
     <message>
-        <source>Minecraft services rejected the application registration (HTTP %1). The client ID of this launcher is not on Mojang's allow list, so the Minecraft services refuse to work with it. The client ID has to be approved by Minecraft: apply at https://aka.ms/AppRegInfo .</source>
+        <source>Minecraft services rejected the application registration (HTTP %1). The client ID of this launcher is not on Mojang&apos;s allow list, so the Minecraft services refuse to work with it. The client ID has to be approved by Minecraft: apply at https://aka.ms/AppRegInfo .</source>
         <translation>Minecraft 服务拒绝了该应用注册（HTTP %1）。本启动器的客户端 ID 不在 Mojang 的白名单里，因此 Minecraft 服务拒绝使用它。客户端 ID 需要经过 Minecraft 审批：请在 https://aka.ms/AppRegInfo 提交申请。</translation>
     </message>
     <message>
@@ -2482,7 +2489,7 @@
         <translation>微软认证</translation>
     </message>
     <message>
-        <source>Veyra uses Microsoft's device-code flow, so no client secret or redirect URI is needed. Register a public client application in Azure, enable “Allow public client flows”, and paste its application (client) ID here. Minecraft ownership is checked separately against Minecraft Services.</source>
+        <source>Veyra uses Microsoft&apos;s device-code flow, so no client secret or redirect URI is needed. Register a public client application in Azure, enable “Allow public client flows”, and paste its application (client) ID here. Minecraft ownership is checked separately against Minecraft Services.</source>
         <translation>Veyra 使用微软的设备码流程，因此不需要客户端密钥或重定向 URI。请在 Azure 注册公共客户端应用，启用“允许公共客户端流”，并在此粘贴其应用（客户端）ID。Minecraft 权益会另外通过 Minecraft Services 校验。</translation>
     </message>
     <message>

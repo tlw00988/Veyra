@@ -93,6 +93,26 @@ target_include_directories(veyra_core PUBLIC src)
 target_link_libraries(veyra_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent ZLIB::ZLIB)
 target_compile_definitions(veyra_core PUBLIC VEYRA_VERSION="${PROJECT_VERSION}")
 
+set(VEYRA_QML_FILES
+    qml/Main.qml
+    qml/components/ActivityBar.qml
+    qml/components/AppButton.qml
+    qml/components/AppCard.qml
+    qml/components/DownloadProgress.qml
+    qml/components/EmptyState.qml
+    qml/components/Icon.qml
+    qml/components/MessageBanner.qml
+    qml/components/NavButton.qml
+    qml/components/PageHeader.qml
+    qml/components/SettingRow.qml
+    qml/components/StatusPill.qml
+    qml/pages/OverviewPage.qml
+    qml/pages/InstancesPage.qml
+    qml/pages/ModsPage.qml
+    qml/pages/AccountsPage.qml
+    qml/pages/SettingsPage.qml
+)
+
 add_executable(veyra
     src/main.cpp
     src/ui/AppController.h
@@ -111,11 +131,21 @@ target_link_libraries(veyra PRIVATE
 )
 
 if(Qt6LinguistTools_FOUND)
-    qt_add_translations(veyra
-        TS_FILES
-            translations/veyra_zh_CN.ts
-        RESOURCE_PREFIX "/i18n"
-    )
+    # One translation for Chinese is maintained by lupdate: the QML sources
+    # have to be passed explicitly, target sources alone are not enough.
+    add_custom_target(translations
+        COMMAND Qt6::lupdate src ${VEYRA_QML_FILES}
+                -ts translations/veyra_zh_CN.ts -locations none -no-obsolete
+        COMMAND Qt6::lrelease translations/veyra_zh_CN.ts
+                -qm ${CMAKE_SOURCE_DIR}/translations/veyra_zh_CN.qm
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM
+        BYPRODUCTS ${CMAKE_CURRENT_SOURCE_DIR}/translations/veyra_zh_CN.qm)
+    add_dependencies(veyra translations)
+    qt_add_resources(veyra "i18n"
+        PREFIX "/i18n"
+        BASE "translations"
+        FILES translations/veyra_zh_CN.qm)
 else()
     message(WARNING "Qt Linguist tools were not found: the interface will stay in English.")
 endif()
@@ -127,27 +157,11 @@ qt_add_resources(veyra "data"
         data/veyra.desktop
 )
 
+# The QML files double as the sources for the translation scanning.
 qt_add_resources(veyra "qml"
     PREFIX "/"
     BASE "qml"
-    FILES
-        qml/Main.qml
-        qml/components/ActivityBar.qml
-        qml/components/AppButton.qml
-        qml/components/AppCard.qml
-        qml/components/DownloadProgress.qml
-        qml/components/EmptyState.qml
-        qml/components/Icon.qml
-        qml/components/MessageBanner.qml
-        qml/components/NavButton.qml
-        qml/components/PageHeader.qml
-        qml/components/SettingRow.qml
-        qml/components/StatusPill.qml
-        qml/pages/OverviewPage.qml
-        qml/pages/InstancesPage.qml
-        qml/pages/ModsPage.qml
-        qml/pages/AccountsPage.qml
-        qml/pages/SettingsPage.qml
+    FILES ${VEYRA_QML_FILES}
 )
 
 install(TARGETS veyra RUNTIME DESTINATION bin)

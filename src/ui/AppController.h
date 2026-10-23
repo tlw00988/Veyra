@@ -158,6 +158,8 @@ public:
     Q_INVOKABLE void showModDetails(const QString &projectId);
     Q_INVOKABLE void installModVersion(const QString &versionId);
     Q_INVOKABLE void searchMods(const QString &query);
+    // Puts any text on the clipboard, for example the log of a failed installer.
+    Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE void installMod(const QString &projectId);
     Q_INVOKABLE void removeMod(const QString &fileName);
     // Stops a running download.

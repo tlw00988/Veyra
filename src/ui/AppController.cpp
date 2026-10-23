@@ -8,7 +8,9 @@
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/VersionMeta.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDesktopServices>
 #include <QLocale>
 #include <QQmlEngine>
@@ -1292,6 +1294,14 @@ void AppController::applyUiLanguage(QQmlEngine *engine)
 void AppController::refreshInstalledMods()
 {
     refreshModsForActiveInstance();
+}
+
+void AppController::copyText(const QString &text)
+{
+    if (text.isEmpty())
+        return;
+    QGuiApplication::clipboard()->setText(text);
+    setModStatus(tr("Copied to the clipboard."));
 }
 
 void AppController::showModDetails(const QString &projectId)

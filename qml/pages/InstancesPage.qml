@@ -781,10 +781,18 @@ Item {
 
         function rebuild() {
             var source = app.versions.versions;
+            var needle = typeof versionFilter !== "undefined"
+                         && versionFilter.text ? String(versionFilter.text)
+                                                         .toLowerCase().trim() : "";
             var result = [];
             for (var i = 0; i < source.length; ++i) {
                 var version = source[i];
                 if (!version.isRelease && !app.settings.showSnapshots)
+                    continue;
+                // The needle matches the version id, its type or nothing at all.
+                if (needle.length > 0
+                    && version.id.toLowerCase().indexOf(needle) < 0
+                    && version.type.toLowerCase().indexOf(needle) < 0)
                     continue;
                 result.push(version);
             }
@@ -828,6 +836,22 @@ Item {
                 color: theme.textMuted
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
+            }
+
+            TextField {
+                id: versionFilter
+                Layout.fillWidth: true
+                placeholderText: qsTr("Filter versions, e.g. 'inf' or 'a1.2'")
+                font.pointSize: theme.fontSize
+                onTextChanged: installDialog.rebuild()
+
+                background: Rectangle {
+                    implicitHeight: theme.controlHeight
+                    color: theme.surfaceAlt
+                    border.width: 1
+                    border.color: versionFilter.activeFocus ? theme.accent : theme.border
+                    radius: theme.radius
+                }
             }
 
             SettingRow {
@@ -918,7 +942,7 @@ Item {
 
                 CheckBox {
                     id: snapshotCheck
-                    text: qsTr("Show snapshots")
+                    text: qsTr("Show snapshots and old versions")
                     spacing: theme.spaceS
                     checked: app.settings.showSnapshots
                     onToggled: {

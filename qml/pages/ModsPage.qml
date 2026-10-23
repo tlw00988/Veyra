@@ -482,11 +482,7 @@ ScrollView {
             AppButton {
                 label: qsTr("Copy")
                 iconName: "edit-copy"
-                onClicked: {
-                    logClipboard.text = app.loaderInstallerLog;
-                    logClipboard.selectAll();
-                    logClipboard.copy();
-                }
+                onClicked: app.copyText(app.loaderInstallerLog)
             }
 
             AppButton {
@@ -495,14 +491,6 @@ ScrollView {
                 onClicked: loaderLogDialog.close()
             }
         }
-    }
-
-    // A hidden text field is used to copy the log to the clipboard.
-    TextEdit {
-        id: logClipboard
-        visible: false
-        width: 0
-        height: 0
     }
 
     Dialog {

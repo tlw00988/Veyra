@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QQuickWindow>
 #include <QTimer>
+
 #include <QUrl>
 
 namespace {
@@ -231,6 +232,27 @@ int main(int argc, char *argv[])
                 controller.installLoader(parts.value(0),
                                          parts.size() > 1 ? parts.value(1) : QString());
             });
+        }
+
+        // Optionally install a vanilla version under a fixed instance name,
+        // for smoke tests of the whole download pipeline. The install waits
+        // for the version list because it is downloaded asynchronously.
+        const QString installVersion = qEnvironmentVariable("VEYRA_INSTALL_VERSION");
+        if (!installVersion.isEmpty()) {
+            auto *poll = new QTimer(&app);
+            poll->setInterval(500);
+            int tries = 0;
+            QObject::connect(poll, &QTimer::timeout, &app,
+                             [&controller, installVersion, poll, tries]() mutable {
+                const bool known = controller.versions()->find(installVersion) != nullptr;
+                if (!known && ++tries <= 120)
+                    return; // keep waiting for the version list
+                poll->stop();
+                poll->deleteLater();
+                if (known)
+                    controller.startInstall(installVersion, installVersion);
+            });
+            poll->start();
         }
         // The delay lets the screenshot catch a running download.
         const QString delayText = qEnvironmentVariable("VEYRA_SCREENSHOT_DELAY_MS");
