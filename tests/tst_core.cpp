@@ -1,4 +1,6 @@
 #include "core/Format.h"
+
+#include <QRegularExpression>
 #include "core/JavaDetector.h"
 #include "core/launch/GameLauncher.h"
 #include "core/launch/GameLog.h"
@@ -443,6 +445,7 @@ private slots:
     void gameLogStreamParsingUppercase();
     void modIndexHandling();
     void byteFormatting();
+    void markdownConversions();
 };
 
 void TestCore::manifestParsing()
@@ -2292,6 +2295,61 @@ void TestCore::byteFormatting()
 
     // Without a total only the files are shown.
     QCOMPARE(Format::download(2, 5, 0, 0), QStringLiteral("2 / 5"));
+}
+
+// The markdown of a Modrinth project page: headings, links and tables. The
+// rich text of the QML views cannot draw tables, so both conversions turn
+// them into readable rows instead.
+void TestCore::markdownConversions()
+{
+    const QString markdown = QStringLiteral(
+        "# Top\n"
+        "See [the wiki](https://example.com/w).\n"
+        "| Mod | Version | Loader |\n"
+        "|-----|---------|--------|\n"
+        "| Create | 1.2.3 | forge |\n"
+        "| Create | 1.2.4 | fabric |");
+
+    const QString html = Format::markdownToHtml(markdown);
+    // Headings and links stay intact.
+    QVERIFY(html.contains(QStringLiteral("Top")));
+    QVERIFY(html.contains(QStringLiteral("href=\"https://example.com/w\"")));
+    QVERIFY(html.contains(QStringLiteral("the wiki")));
+    // The table is gone, its cells are readable rows with a bold header.
+    QVERIFY(!html.contains(QStringLiteral("<table")));
+    QVERIFY(html.contains(QStringLiteral("Version")));
+    QVERIFY(html.contains(QStringLiteral("Create")) && html.contains("1.2.3")
+            && html.contains("forge") && html.contains("fabric"));
+    // The content stays within the body without a document wrapper.
+    QVERIFY(!html.contains(QStringLiteral("<body")));
+    QVERIFY(QRegularExpression("^[^<>]*").match(html.left(1)).hasMatch());
+
+    const QString plain = Format::markdownToPlainText(markdown);
+    QVERIFY(plain.contains(QStringLiteral("the wiki")));
+    QVERIFY(!plain.contains(QStringLiteral("(")));
+    QVERIFY(!plain.contains(QStringLiteral(">")));
+    QVERIFY(!plain.contains(QStringLiteral("[[")));
+    QVERIFY(plain.contains(QStringLiteral("1.2.3")) && plain.contains("forge"));
+
+    // Empty input stays empty.
+    QVERIFY(Format::markdownToHtml(QString()).isEmpty());
+    QVERIFY(Format::markdownToPlainText(QString()).isEmpty());
+
+    // Raw HTML of the project pages: whitelisted tags pass, unknown parts
+    // become text and embedded frames disappear without swallowing content.
+    const QString raw = QStringLiteral(
+        "<p>&nbsp;</p>\n"
+        "<iframe src=\"https://www.youtube.com/embed/x\" width=\"638\"></iframe>\n"
+        "<p>Runs on <a href=\"https://example.com\">Forge</a>.<br>Or <b>not</b>.\n"
+        "<blockquote>A quote with a <a href=\"https://e.invalid\">link</a></blockquote>");
+    const QString rawHtml = Format::markdownToHtml(raw);
+    QVERIFY(!rawHtml.contains(QStringLiteral("iframe"), Qt::CaseInsensitive));
+    QVERIFY(!rawHtml.contains(QStringLiteral("youtube")));
+    QVERIFY(rawHtml.contains(QStringLiteral("href=\"https://example.com\"")));
+    QVERIFY(rawHtml.contains(QStringLiteral("<b>not</b>")));
+    QVERIFY(rawHtml.contains(QStringLiteral("<br>")));
+    // The escaped text of stray markdown is visible as text, not raw markup.
+    QVERIFY(!rawHtml.contains(QStringLiteral("&amp;nbsp;")));
 }
 
 #include "tst_core.moc"

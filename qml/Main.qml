@@ -27,6 +27,8 @@ ApplicationWindow {
             instancesPage.openModpackDialog();
         else if (dialogName === "loaderlog")
             modsPage.openLoaderLog();
+        else if (dialogName === "moddetails")
+            modsPage.openDetailsDialog();
     }
 
     // Opens the install dialog with a loader type (development aid).

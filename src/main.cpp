@@ -195,6 +195,14 @@ int main(int argc, char *argv[])
             });
         }
 
+        // Optionally switch to a page before the screenshot is taken.
+        const QString page = qEnvironmentVariable("VEYRA_SCREENSHOT_PAGE");
+        if (!page.isEmpty() && window) {
+            QTimer::singleShot(300, &app, [window, page] {
+                QMetaObject::invokeMethod(window, "navigate", Q_ARG(QVariant, page));
+            });
+        }
+
         // Optionally switch the interface language before the screenshot.
         const QString language = qEnvironmentVariable("VEYRA_SCREENSHOT_LANGUAGE");
         if (!language.isEmpty()) {

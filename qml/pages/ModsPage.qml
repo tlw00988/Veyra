@@ -23,6 +23,11 @@ ScrollView {
         loaderLogDialog.open();
     }
 
+    // Development aid: opens the project details dialog for a screenshot.
+    function openDetailsDialog() {
+        detailsDialog.open();
+    }
+
     function selectLoader(type) {
         page.loaderType = type;
         page.loaderPickerOpen = false;
