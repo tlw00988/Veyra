@@ -440,6 +440,7 @@ private slots:
     void yggdrasilTokenExpiry();
     void log4jParsing();
     void gameLogStreamParsing();
+    void gameLogStreamParsingUppercase();
     void modIndexHandling();
     void byteFormatting();
 };
@@ -2185,6 +2186,35 @@ void TestCore::gameLogStreamParsing()
     QVERIFY(received.at(0).contains(QStringLiteral("Resolution failed")));
     // The buffered remainder is empty; closing nothing changes anything.
     QVERIFY(parser.feed(QByteArray()).isEmpty());
+}
+
+// The stdout XML of NeoForge capitalizes the tag names; it parses like the
+// lowercase variant of the file appender.
+void TestCore::gameLogStreamParsingUppercase()
+{
+    const QByteArray event =
+        "<log4j:Event logger=\"cpw.mods.modlauncher.Launcher\" timestamp=\"1792762192555\" "
+        "level=\"INFO\" thread=\"main\">\n"
+        "    <log4j:Message><![CDATA[ModLauncher running: args forgeclient]]>"
+        "</log4j:Message>\n"
+        "  </log4j:Event>\n";
+    const QByteArray warning =
+        "WARN StatusConsoleListener Advanced terminal features are not available\n";
+
+    GameLog::LogStreamParser parser;
+    QStringList received = parser.feed(event + warning);
+    QCOMPARE(received.size(), 2);
+    QVERIFY(received.at(0).contains(QStringLiteral("INFO")));
+    QVERIFY(received.at(0).contains(QStringLiteral("ModLauncher running: args forgeclient")));
+    QVERIFY(!received.at(0).contains(QStringLiteral("<log4j:")));
+    QCOMPARE(received.at(1), QStringLiteral(
+        "WARN StatusConsoleListener Advanced terminal features are not available"));
+
+    // A raw file with the uppercase events turns into the same readable lines.
+    const QStringList parsed = GameLog::lines(QByteArray(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + event));
+    QCOMPARE(parsed.size(), 1);
+    QVERIFY(parsed.at(0).contains(QStringLiteral("ModLauncher running")));
 }
 
 void TestCore::modIndexHandling()

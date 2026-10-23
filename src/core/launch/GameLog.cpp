@@ -88,9 +88,13 @@ QStringList lines(const QByteArray &content)
     if (content.isEmpty())
         return result;
 
-    // A log4j log starts with an XML declaration and the log4j:event elements.
+    // The stdout XML of the game capitalizes the tag names (log4j:Event)
+    // while the file appender of the game and older logs write lowercase
+    // ones; matching happens case-insensitively.
     const QByteArray trimmed = content.trimmed();
-    if (!trimmed.startsWith("<?xml") && !trimmed.contains("<log4j:event"))
+    const QString trimmedText = QString::fromUtf8(trimmed);
+    if (!trimmedText.startsWith(u"<?xml")
+        && !trimmedText.contains(QStringLiteral("<log4j:event"), Qt::CaseInsensitive))
         return result;
 
     // The log4j XML has several top level elements, which is not valid XML.
@@ -144,8 +148,10 @@ QStringList lines(const QByteArray &content)
 
     while (!reader.atEnd()) {
         reader.readNext();
+        // The tag names differ between the stdout and the file variants;
+        // the case is irrelevant for the parse result.
+        const QString name = localName(reader.name().toString()).toLower();
         if (reader.isStartElement()) {
-            const QString name = localName(reader.name().toString());
             if (name == QLatin1String("event")) {
                 flush();
                 inEvent = true;
@@ -161,7 +167,6 @@ QStringList lines(const QByteArray &content)
                 inThrowable = true;
             }
         } else if (reader.isEndElement()) {
-            const QString name = localName(reader.name().toString());
             if (name == QLatin1String("message")) {
                 inMessage = false;
             } else if (name == QLatin1String("throwable")) {
