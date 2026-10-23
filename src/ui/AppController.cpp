@@ -120,7 +120,26 @@ AppController::AppController(QObject *parent)
     connect(m_modrinth, &ModrinthApi::versionsFinished, this,
             [this](const QString &, const QVector<ModrinthVersion> &versions) {
                 if (versions.isEmpty()) {
+                    m_versionsForDetails = false;
                     setModStatus({}, tr("No compatible version of this project was found."));
+                    return;
+                }
+                if (m_versionsForDetails) {
+                    // The user picks a version in the detail view; nothing is
+                    // installed until one is chosen there.
+                    m_versionsForDetails = false;
+                    QVariantList list;
+                    for (const ModrinthVersion &version : versions) {
+                        list.append(QVariantMap {
+                            { QStringLiteral("id"), version.id },
+                            { QStringLiteral("versionNumber"), version.versionNumber },
+                            { QStringLiteral("loaders"), version.loaders },
+                            { QStringLiteral("gameVersions"), version.gameVersions },
+                            { QStringLiteral("date"), version.datePublished },
+                        });
+                    }
+                    m_modInstallVersions = list;
+                    emit modInstallVersionsChanged();
                     return;
                 }
                 const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
@@ -1368,6 +1387,28 @@ void AppController::showModDetails(const QString &projectId)
         return;
     setModStatus(tr("Loading the project details…"));
     m_modrinth->project(projectId);
+    // The detail view offers the versions for the active instance.
+    showModVersions(projectId);
+}
+
+// Fetches the versions of a project only for the selection of the detail
+// view; the automatic install of the newest version never fires.
+void AppController::showModVersions(const QString &projectId)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing mods."));
+        return;
+    }
+    const QString loader = activeInstanceLoader();
+    if (loader.isEmpty()) {
+        setModStatus({}, tr("Install a Fabric or Quilt loader for this instance first."));
+        return;
+    }
+    m_modInstallVersions.clear();
+    emit modInstallVersionsChanged();
+    m_versionsForDetails = true;
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    m_modrinth->versions(projectId, gameVersion, {loader});
 }
 
 void AppController::installModVersion(const QString &versionId)
@@ -1437,6 +1478,9 @@ void AppController::installMod(const QString &projectId)
     }
 
     setModStatus(tr("Looking up the available versions…"));
+    // The quick install of the newest version ignores whatever the detail
+    // view may have requested before.
+    m_versionsForDetails = false;
     m_modrinth->versions(projectId, gameVersion, {loader});
 }
 

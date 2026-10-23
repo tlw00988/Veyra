@@ -2152,6 +2152,10 @@
         <translation>%1 次下载 · %2 个关注者</translation>
     </message>
     <message>
+        <source>Version</source>
+        <translation>版本</translation>
+    </message>
+    <message>
         <source>Issues</source>
         <translation>问题反馈</translation>
     </message>

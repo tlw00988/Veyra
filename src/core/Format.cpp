@@ -60,6 +60,56 @@ QString tablesToLines(const QString &markdown)
     return result.join(QLatin1Char('\n'));
 }
 
+// The table cells of a raw HTML table; <th> cells mark their row as the
+// header row.
+QStringList htmlTableRowCells(const QString &rowInner)
+{
+    QStringList cells;
+    static const QRegularExpression cell(QStringLiteral("<t[hd][^>]*>([\\s\\S]*?)</t[hd]>"));
+    static const QRegularExpression anyTag(QStringLiteral("<[^>]*>"));
+    const auto cellMatches = cell.globalMatch(rowInner);
+    for (const QRegularExpressionMatch &match : cellMatches) {
+        QString content = match.captured(1);
+        content.remove(anyTag);
+        content.replace(QRegularExpression("\\s+"), QStringLiteral(" "));
+        cells.append(content.trimmed());
+    }
+    return cells;
+}
+
+// Raw HTML tables of the project pages become readable rows the same way the
+// markdown tables do; a grid never survives the rich text of the QML views.
+QString htmlTablesToLines(const QString &text)
+{
+    static const QRegularExpression table(QStringLiteral("<table[^>]*>([\\s\\S]*?)</table>"),
+        QRegularExpression::DotMatchesEverythingOption
+            | QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression row(QStringLiteral("<tr[^>]*>([\\s\\S]*?)</tr>"),
+        QRegularExpression::DotMatchesEverythingOption
+            | QRegularExpression::CaseInsensitiveOption);
+
+    QString result;
+    qsizetype cursor = 0;
+    const auto tableMatches = table.globalMatch(text);
+    for (const QRegularExpressionMatch &tableMatch : tableMatches) {
+        result.append(text.mid(cursor, tableMatch.capturedStart() - cursor));
+        QStringList rows;
+        for (const QRegularExpressionMatch &rowMatch : row.globalMatch(tableMatch.captured(1))) {
+            const QStringList cells = htmlTableRowCells(rowMatch.captured(1));
+            if (cells.isEmpty())
+                continue;
+            if (rowMatch.captured(1).contains(QLatin1String("<th")))
+                rows.append(QStringLiteral("**%1**").arg(cells.join("** · **")));
+            else
+                rows.append(cells.join(QStringLiteral(" · ")));
+        }
+        result.append(rows.join(QLatin1Char('\n')));
+        cursor = tableMatch.capturedEnd();
+    }
+    result.append(text.mid(cursor));
+    return result;
+}
+
 // The tags of the rich text subset that the QML items draw themselves; the
 // markdown of the project pages keeps them, everything else is escaped to
 // show up as text instead of disappearing or breaking the layout.
@@ -84,6 +134,13 @@ QString dropUnrenderableHtml(const QString &markdown)
         QRegularExpression::DotMatchesEverythingOption);
     text.remove(comment);
     return text;
+}
+
+// Everything the conversion needs before the line-level processing: nothing
+// that the rich text cannot draw stays in the text that survives.
+QString prepareBody(const QString &markdown)
+{
+    return tablesToLines(htmlTablesToLines(dropUnrenderableHtml(markdown)));
 }
 
 // Every text outside the whitelisted tags is escaped; known tags pass as
@@ -149,7 +206,7 @@ namespace Format {
 
 QString markdownToPlainText(const QString &markdown)
 {
-    QString text = tablesToLines(dropUnrenderableHtml(markdown));
+    QString text = prepareBody(markdown);
     // Remove the HTML tags of the readme.
     text.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
     // [label](url) -> label
@@ -183,7 +240,8 @@ QString markdownToHtmlBody(const QString &markdown)
     static const QRegularExpression listRow(QStringLiteral("^(?:[-*+]|\\d+[.)])\\s+(.*)$"));
     static const QRegularExpression taskMarker(QStringLiteral("^\\[[ xX]\\]\\s*"));
 
-    const QString safe = tablesToLines(dropUnrenderableHtml(markdown));
+    // The body helper receives escaped text whose tables already flattened.
+    const QString safe = markdown;
     QStringList html;
     QString paragraph;
     bool listOpen = false;
@@ -232,6 +290,9 @@ QString markdownToHtmlBody(const QString &markdown)
             html.append(QStringLiteral("<h%1>%2</h%1>")
                             .arg(level)
                             .arg(inlineWithTags(headingMatch.captured(2))));
+            // A blank line after a section heading keeps the sections apart:
+            // the QML rich text has no margins of its own.
+            html.append(QStringLiteral("<br>"));
             continue;
         }
         const QRegularExpressionMatch listMatch = listRow.match(line);
@@ -268,7 +329,7 @@ QString markdownToHtml(const QString &markdown)
     // body of the document structure is built in the helper above.
     if (markdown.trimmed().isEmpty())
         return {};
-    return markdownToHtmlBody(escapeOutsideTags(dropUnrenderableHtml(markdown)));
+    return markdownToHtmlBody(escapeOutsideTags(prepareBody(markdown)));
 }
 
 QString bytes(qint64 value)

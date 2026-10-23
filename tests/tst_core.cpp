@@ -2335,6 +2335,17 @@ void TestCore::markdownConversions()
     QVERIFY(Format::markdownToHtml(QString()).isEmpty());
     QVERIFY(Format::markdownToPlainText(QString()).isEmpty());
 
+    // A raw HTML table of the project pages becomes readable rows like the
+    // markdown tables; the literal tags never show up as text.
+    const QString htmlTable = QStringLiteral(
+        "<table><tr><th>Mod</th><th>Version</th></tr>"
+        "<tr><td>Create</td><td>1.2.3</td></tr></table>");
+    const QString tableHtml = Format::markdownToHtml(htmlTable);
+    QVERIFY(!tableHtml.contains(QStringLiteral("<table")));
+    QVERIFY(!tableHtml.contains(QStringLiteral("<td")));
+    QVERIFY(tableHtml.contains(QStringLiteral("<b>Mod</b>")));
+    QVERIFY(tableHtml.contains(QStringLiteral("Create · 1.2.3")));
+
     // Raw HTML of the project pages: whitelisted tags pass, unknown parts
     // become text and embedded frames disappear without swallowing content.
     const QString raw = QStringLiteral(

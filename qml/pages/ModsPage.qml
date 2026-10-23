@@ -318,9 +318,29 @@ ScrollView {
                                     Layout.fillWidth: true
                                 }
 
-                                StatusPill {
-                                    text: modelData.categories.join(", ")
-                                    tone: "neutral"
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: theme.spaceXs
+
+                                    Repeater {
+                                        model: modelData.categories.slice(0, 8)
+
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: categoryText.implicitWidth + theme.spaceXs * 2
+                                            height: categoryText.implicitHeight + theme.spaceXs
+                                            radius: theme.radius
+                                            color: theme.surfaceAlt
+
+                                            Text {
+                                                id: categoryText
+                                                anchors.centerIn: parent
+                                                text: modelData
+                                                font.pointSize: theme.fontSizeSmall
+                                                color: theme.textMuted
+                                            }
+                                        }
+                                    }
                                 }
 
                                 AppButton {
@@ -576,6 +596,37 @@ ScrollView {
                     font.pointSize: theme.fontSize
                     color: theme.text
                     wrapMode: Text.Wrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: (app.modInstallVersions || []).length > 0
+                    spacing: theme.spaceS
+
+                    Label {
+                        text: qsTr("Version")
+                        color: theme.textMuted
+                    }
+
+                    ComboBox {
+                        id: modVersionBox
+                        implicitWidth: 240
+                        model: app.modInstallVersions
+                        textRole: "versionNumber"
+                        currentIndex: 0
+                    }
+
+                    AppButton {
+                        label: qsTr("Install")
+                        variant: "primary"
+                        onClicked: {
+                            const entry = app.modInstallVersions[modVersionBox.currentIndex] || null;
+                            if (entry) {
+                                app.installModVersion(entry.id);
+                                detailsDialog.close();
+                            }
+                        }
+                    }
                 }
 
                 Flow {

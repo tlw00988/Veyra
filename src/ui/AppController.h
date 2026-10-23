@@ -61,6 +61,8 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList installLoaderVersions READ installLoaderVersions
                    NOTIFY installLoaderVersionsChanged)
     Q_PROPERTY(QVariantMap modDetails READ modDetails NOTIFY modDetailsChanged)
+    Q_PROPERTY(QVariantList modInstallVersions READ modInstallVersions
+                   NOTIFY modInstallVersionsChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
     Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
@@ -113,7 +115,9 @@ public:
     QVariantList installedMods() const { return m_installedMods; }
     QVariantList loaderVersions() const { return m_loaderVersions; }
     QVariantList installLoaderVersions() const { return m_installLoaderVersions; }
-    QVariantMap modDetails() const { return m_modDetails; }    bool modSearchRunning() const { return m_modSearchRunning; }
+    QVariantMap modDetails() const { return m_modDetails; }
+    QVariantList modInstallVersions() const { return m_modInstallVersions; }
+    bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
     QString uiLanguage() const { return m_settings->uiLanguage(); }
@@ -156,6 +160,7 @@ public:
 
     Q_INVOKABLE void importModpack(const QString &path, const QString &instanceName = QString());
     Q_INVOKABLE void showModDetails(const QString &projectId);
+    Q_INVOKABLE void showModVersions(const QString &projectId);
     Q_INVOKABLE void installModVersion(const QString &versionId);
     Q_INVOKABLE void searchMods(const QString &query);
     // Puts any text on the clipboard, for example the log of a failed installer.
@@ -203,6 +208,7 @@ signals:
     void loaderVersionsChanged();
     void installLoaderVersionsChanged();
     void modDetailsChanged();
+    void modInstallVersionsChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -271,6 +277,11 @@ private:
     // The loader manager of the installation of a new instance.
     LoaderManager *m_installFlowLoaders = nullptr;
     QVariantMap m_modDetails;
+    // The versions of a project for the detail view; the user picks one of
+    // them instead of getting the newest automatically.
+    QVariantList m_modInstallVersions;
+    // For the list of the detail view instead of an automatic installation.
+    bool m_versionsForDetails = false;
     bool m_modSearchRunning = false;
     QString m_modStatus;
     QString m_modError;
