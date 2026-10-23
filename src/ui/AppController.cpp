@@ -1726,7 +1726,14 @@ void AppController::openInstanceFolder(const QString &id)
 {
     if (m_instances->findById(id).isEmpty())
         return;
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::instanceDir(id))))
+    // The game lives under versions/ together with the other instances;
+    // the metadata directory of an instance holds no game data.
+    const QString path = Paths::gameDirOfInstance(id);
+    if (path.isEmpty() || !QFileInfo(path).isDir()) {
+        setStatusMessage(tr("Could not open the instance directory."));
+        return;
+    }
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
         setStatusMessage(tr("Could not open the instance directory."));
 }
 
