@@ -14,6 +14,7 @@
 #include <QDesktopServices>
 #include <QLocale>
 #include <QQmlEngine>
+#include <QTextDocument>
 #include <QRegularExpression>
 #include <QDir>
 #include <QFile>
@@ -40,6 +41,27 @@ QString plainText(const QString &markdown)
     text.remove(QLatin1Char('`'));
     text.remove(QRegularExpression(QStringLiteral("\\*\\*")));
     return text.trimmed();
+}
+
+// Turns the markdown of a project page into HTML for the rich text of QML:
+// headings, lists and clickable links stay intact this way.
+QString bodyHtml(const QString &markdown)
+{
+    if (markdown.trimmed().isEmpty())
+        return {};
+    QTextDocument document;
+    document.setMarkdown(markdown, QTextDocument::MarkdownDialectGitHub);
+    const QString html = document.toHtml();
+    // Only the content of <body> goes to the item: the wrapper of the
+    // document would drag its own font metrics into the styled label.
+    const int bodyStart = html.indexOf(QLatin1String("<body"));
+    if (bodyStart < 0)
+        return {};
+    const int contentStart = html.indexOf(QLatin1Char('>'), bodyStart) + 1;
+    const int bodyEnd = html.lastIndexOf(QLatin1String("</body>"));
+    if (contentStart < 1 || bodyEnd < contentStart)
+        return {};
+    return html.mid(contentStart, bodyEnd - contentStart).trimmed();
 }
 
 
@@ -151,6 +173,7 @@ AppController::AppController(QObject *parent)
                 details.insert(QStringLiteral("title"), project.title);
                 details.insert(QStringLiteral("description"), project.description);
                 details.insert(QStringLiteral("body"), plainText(project.body));
+                details.insert(QStringLiteral("bodyHtml"), bodyHtml(project.body));
                 details.insert(QStringLiteral("author"), project.author);
                 details.insert(QStringLiteral("iconUrl"), project.iconUrl);
                 details.insert(QStringLiteral("license"), project.license);

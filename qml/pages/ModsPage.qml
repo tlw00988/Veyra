@@ -622,10 +622,17 @@ ScrollView {
 
                 Label {
                     Layout.fillWidth: true
-                    visible: (app.modDetails.body || "").length > 0
-                    text: app.modDetails.body || ""
+                    visible: (app.modDetails.bodyHtml || app.modDetails.body || "").length > 0
+                    // The project page arrives as GitHub markdown; the
+                    // controller serves the rendered HTML of it, with the
+                    // plain text as the fallback.
+                    text: app.modDetails.bodyHtml
+                              ? app.modDetails.bodyHtml
+                              : (app.modDetails.body || "")
+                    textFormat: app.modDetails.bodyHtml ? Text.RichText : Text.PlainText
+                    onLinkActivated: function(link) { Qt.openUrlExternally(link) }
                     font.pointSize: theme.fontSizeSmall
-                    color: theme.textMuted
+                    color: theme.text
                     wrapMode: Text.Wrap
                 }
 
