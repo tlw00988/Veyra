@@ -790,6 +790,10 @@ void TestCore::gameLauncherProcess()
     QVERIFY(launcher.launch(plan, dir.filePath(QStringLiteral("launch.log"))));
     QVERIFY2(finished.wait(5000), "The test process did not finish in time.");
     QCOMPARE(launcher.exitCode(), 3);
+    // Exit code 3 without any signal is a crash of the game logic, not of
+    // the process itself; the launcher keeps it as a crash.
+    QCOMPARE(finished.at(0).at(1).toBool(), false);
+    QVERIFY(!launcher.isNormalExit());
     QVERIFY(!launcher.isRunning());
     QVERIFY(failed.isEmpty());
     QVERIFY(launcher.logText().contains(QStringLiteral("veyra-process-test")));
@@ -820,6 +824,7 @@ void TestCore::gameLauncherOrderlySigtermExit()
     QCOMPARE(finished.at(0).at(0).toInt(), 143);
     // The second argument is the normal-exit flag of the signal.
     QCOMPARE(finished.at(0).at(1).toBool(), true);
+    QVERIFY(launcher.isNormalExit());
     QVERIFY(!launcher.stateText().contains(QStringLiteral("Crashed")));
 }
 

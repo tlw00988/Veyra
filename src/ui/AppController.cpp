@@ -481,10 +481,14 @@ AppController::AppController(QObject *parent)
     });
     connect(m_game, &GameLauncher::finished, this,
             [this](int exitCode, bool normalExit) {
+                // The timer only follows a running game; the last part of
+                // the log is read directly from the closed files.
+                m_logTimer->stop();
+                updateGameLog();
                 m_pendingLaunchId.clear();
                 m_launching = false;
                 emit launchingChanged();
-                if (!normalExit || exitCode != 0) {
+                if (!normalExit) {
                     setLaunchError(tr("Minecraft exited with code %1. See the launch log for details.")
                                        .arg(exitCode));
                     setStatusMessage(tr("Minecraft exited with an error."));
@@ -1623,14 +1627,17 @@ void AppController::updateDownloadState()
 void AppController::updateGameLog()
 {
     const QString instanceId = m_pendingLaunchId.isEmpty() ? m_activeInstanceId : m_pendingLaunchId;
-    if (instanceId.isEmpty())
+    const QString gameDir = instanceId.isEmpty()
+        ? QString() : m_instances->findById(instanceId).value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty()) {
+        // Nothing can come from disk; a stale view of another instance would
+        // be misleading.
+        if (!m_gameLogText.isEmpty()) {
+            m_gameLogText.clear();
+            emit gameLogTextChanged();
+        }
         return;
-    const QVariantMap instance = m_instances->findById(instanceId);
-    if (instance.isEmpty())
-        return;
-    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
-    if (gameDir.isEmpty())
-        return;
+    }
 
     // A manual clear hides every line that was written before it: the read
     // starts at the recorded file positions instead of the file starts.
@@ -1689,8 +1696,6 @@ void AppController::updateGameLog()
             }
         }
     }
-    if (parsed.isEmpty())
-        return;
 
     // The level filter hides everything below the selected level. Lines
     // without a level marker (launcher stages, raw output) always stay.
@@ -1718,6 +1723,8 @@ void AppController::updateGameLog()
         parsed = kept;
     }
 
+    // An empty result clears the view as well: without this, the lines of
+    // the previously selected instance would linger on switching over.
     const QString text = parsed.join(QLatin1Char('\n'));
     if (text == m_gameLogText)
         return;

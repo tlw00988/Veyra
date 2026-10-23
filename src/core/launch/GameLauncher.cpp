@@ -65,6 +65,7 @@ GameLauncher::GameLauncher(QObject *parent)
                 // run, but it is not a normal exit; a SIGTERM shutdown of
                 // the JVM (exit code 143) is an orderly stop, though.
                 const bool normal = isOrderlyExit(exitCode, status);
+                m_normalExit = normal;
                 setRunning(false);
                 // The last buffered output (an unfinished XML event for
                 // example) belongs in front of the exit line.
@@ -115,6 +116,11 @@ bool GameLauncher::isRunning() const
 int GameLauncher::exitCode() const
 {
     return m_exitCode;
+}
+
+bool GameLauncher::isNormalExit() const
+{
+    return m_normalExit;
 }
 
 QString GameLauncher::stateText() const
@@ -232,6 +238,7 @@ bool GameLauncher::launch(const LaunchPlan &plan, const QString &logFilePath)
 
     m_lastError.clear();
     m_exitCode = 0;
+    m_normalExit = false;
     m_startFailed = false;
     m_launching = true;
     m_logText.clear();
@@ -329,6 +336,8 @@ void GameLauncher::failStart(const QString &error)
     m_startFailed = true;
     m_launching = false;
     m_lastError = error;
+    m_exitCode = 0;
+    m_normalExit = false;
     setRunning(false);
     setState(tr("Launch failed"));
     appendLog(error);

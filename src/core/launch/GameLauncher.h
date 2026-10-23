@@ -15,6 +15,7 @@ class GameLauncher : public QObject
     Q_OBJECT
     Q_PROPERTY(bool running READ isRunning NOTIFY runningChanged)
     Q_PROPERTY(int exitCode READ exitCode NOTIFY finished)
+    Q_PROPERTY(bool normalExit READ isNormalExit NOTIFY finished)
     Q_PROPERTY(QString stateText READ stateText NOTIFY stateTextChanged)
     Q_PROPERTY(QString logText READ logText NOTIFY logTextChanged)
     Q_PROPERTY(QString commandPreview READ commandPreview NOTIFY commandPreviewChanged)
@@ -26,6 +27,7 @@ public:
 
     bool isRunning() const;
     int exitCode() const;
+    bool isNormalExit() const;
     QString stateText() const;
     QString logText() const;
     QString commandPreview() const;
@@ -69,6 +71,7 @@ private:
     QString m_lastError;
     QTimer *m_killTimer = nullptr;
     int m_exitCode = 0;
+    bool m_normalExit = false;
     bool m_running = false;
     bool m_launching = false;
     bool m_startFailed = false;

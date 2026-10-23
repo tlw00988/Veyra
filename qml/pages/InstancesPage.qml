@@ -673,7 +673,7 @@ Item {
                                 StatusPill {
                                     text: app.game.stateText
                                     tone: app.game.running ? "positive"
-                                          : app.game.exitCode !== 0 ? "critical" : "neutral"
+                                          : !app.game.normalExit ? "critical" : "neutral"
                                 }
 
                                 ComboBox {
