@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Veyra Launcher
+GenericName=Minecraft Launcher
+Comment=Launcher for Minecraft: Java Edition
+Exec=veyra
+Icon=applications-games
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;game;
+StartupNotify=true
+StartupWMClass=veyra

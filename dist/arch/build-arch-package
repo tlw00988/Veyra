@@ -1,0 +1,26 @@
+#!/bin/bash
+# Builds a pacman package (.pkg.tar.zst) of the current repository commit.
+# The PKGBUILD of the git snapshot is put next to the archive so makepkg
+# never needs network access.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+pkgver=$(sed -n 's/^project(Veyra VERSION \([0-9.]\+\).*/\1/p' CMakeLists.txt)
+[ -n "$pkgver" ] || { echo 'Could not read the project version.' >&2; exit 1; }
+
+workdir=$(mktemp -d /tmp/opencode/veyra-arch-XXXXXX)
+trap 'rm -rf "$workdir"' EXIT
+
+git archive --format=tar.gz --prefix="Veyra-$pkgver/" HEAD \
+    -o "$workdir/veyra-$pkgver.tar.gz"
+sha=$(sha256sum "$workdir/veyra-$pkgver.tar.gz" | cut -d' ' -f1)
+
+cp dist/arch/PKGBUILD "$workdir"
+sed -i "s/__SHA256__/$sha/" "$workdir/PKGBUILD"
+cd "$workdir"
+makepkg -f
+
+package=$(ls veyra-"$pkgver"-*.pkg.tar.zst | head -1)
+target="$OLDPWD/veyra-$pkgver-arch-x86_64.pkg.tar.zst"
+cp "$package" "$target"
+echo "Built $target"

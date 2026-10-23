@@ -1,0 +1,35 @@
+# Maintainer: alhsk <alhsk@alhsk.top>
+pkgname=veyra
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native Linux Minecraft: Java Edition launcher with version, mod and modpack management'
+arch=('x86_64' 'aarch64')
+url='https://server.alhsk.top/veyra'
+license=('Custom')
+# The source archive is generated from the repository by
+# dist/arch/build-arch-package, which also fills the checksums in.
+source=("veyra-$pkgver.tar.gz")
+sha256sums=('__SHA256__')
+
+depends=('qt6-base' 'qt6-declarative' 'zlib')
+makedepends=('cmake' 'ninja' 'qt6-tools')
+optdepends=('java-runtime: to launch Minecraft (a suitable runtime is detected automatically)')
+provides=('veyra')
+conflicts=('veyra')
+
+build() {
+  cmake -S "Veyra-$pkgver" -B build \
+    -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  # The core tests run offscreen and never touch the network or the game.
+  ./build/tests/tst_core
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
