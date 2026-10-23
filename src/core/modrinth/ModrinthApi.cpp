@@ -168,6 +168,60 @@ void ModrinthApi::projectVersions(const QString &projectId, const QString &gameV
     });
 }
 
+// A list of versions by their ids; the pinned dependencies of the
+// installation plan resolve into exact version numbers this way.
+void ModrinthApi::versionsBulk(const QStringList &versionIds)
+{
+    if (versionIds.isEmpty())
+        return;
+    QStringList quoted;
+    for (const QString &versionId : versionIds)
+        quoted.append(QStringLiteral("\"%1\"").arg(versionId));
+    const QUrl url(kApiBase + QStringLiteral("/versions?ids=[%1]")
+                       .arg(quoted.join(QLatin1Char(','))));
+    get(url, [this](int status, const QJsonObject &, const QJsonArray &array,
+                    const QString &error) {
+        if (status < 200 || status >= 300) {
+            emit failed(error.isEmpty()
+                            ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
+                            : error);
+            return;
+        }
+        emit versionsBulkFinished(parseVersions(array));
+    });
+}
+
+// A list of project summaries (title etc.) by their ids; the installation
+// plan names the dependencies of a version this way.
+void ModrinthApi::projectsBulk(const QStringList &projectIds)
+{
+    if (projectIds.isEmpty())
+        return;
+    QStringList quoted;
+    for (const QString &projectId : projectIds)
+        quoted.append(QStringLiteral("\"%1\"").arg(projectId));
+    const QUrl url(kApiBase + QStringLiteral("/projects?ids=[%1]")
+                       .arg(quoted.join(QLatin1Char(','))));
+    get(url, [this](int status, const QJsonObject &, const QJsonArray &array,
+                    const QString &error) {
+        if (status < 200 || status >= 300) {
+            emit failed(error.isEmpty()
+                            ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
+                            : error);
+            return;
+        }
+        QVector<ModrinthProject> projects;
+        projects.reserve(array.size());
+        for (const QJsonValue &value : array) {
+            const QVector<ModrinthProject> parsed = parseSearch(
+                QJsonObject{{QStringLiteral("hits"), QJsonArray{value.toObject()}}});
+            if (!parsed.isEmpty())
+                projects.append(parsed.first());
+        }
+        emit projectsBulkFinished(projects);
+    });
+}
+
 void ModrinthApi::version(const QString &versionId)
 {
     const QUrl url = versionUrl(versionId);

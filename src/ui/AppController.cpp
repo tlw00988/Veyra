@@ -105,8 +105,14 @@ AppController::AppController(QObject *parent)
             });
     // Only the version that the user picked in the project page is installed
     // here; the versions of the dependencies are handled by the mod manager.
-    connect(m_modrinth, &ModrinthApi::versionFinished, this,
-            [this](const ModrinthVersion &version) {
+    connect(m_modrinth, &ModrinthApi::versionFinished, this,            [this](const ModrinthVersion &version) {
+                if (m_planAwaitingVersion && version.id == m_planVersionId) {
+                    // The plan of the detail view builds from the version the
+                    // user picked; nothing installs until it was confirmed.
+                    m_planAwaitingVersion = false;
+                    buildInstallPlan(version);
+                    return;
+                }
                 if (m_pendingModVersionId.isEmpty() || version.id != m_pendingModVersionId)
                     return;
                 m_pendingModVersionId.clear();
@@ -153,8 +159,27 @@ AppController::AppController(QObject *parent)
                                 m_activeInstance.value(QStringLiteral("versionId")).toString(),
                                 {activeInstanceLoader()});
             });
-    connect(m_modrinth, &ModrinthApi::projectFinished, this,
-            [this](const ModrinthProject &project) {
+    connect(m_modrinth, &ModrinthApi::versionsBulkFinished, this,
+            [this](const QVector<ModrinthVersion> &versions) {
+                if (m_planVersionsPending.isEmpty())
+                    return;
+                for (const ModrinthVersion &version : versions)
+                    m_planVersionNumbers.insert(version.id, version.versionNumber);
+                m_planVersionsPending.clear();
+                if (m_planProjectsPending.isEmpty())
+                    finalizeInstallPlan();
+            });
+    connect(m_modrinth, &ModrinthApi::projectsBulkFinished, this,
+            [this](const QVector<ModrinthProject> &projects) {
+                if (m_planProjectsPending.isEmpty())
+                    return;
+                for (const ModrinthProject &project : projects)
+                    m_planTitles.insert(project.id, project.title);
+                m_planProjectsPending.clear();
+                if (m_planVersionsPending.isEmpty())
+                    finalizeInstallPlan();
+            });
+    connect(m_modrinth, &ModrinthApi::projectFinished, this,            [this](const ModrinthProject &project) {
                 QVariantMap details;
                 details.insert(QStringLiteral("id"), project.id);
                 details.insert(QStringLiteral("slug"), project.slug);
@@ -183,6 +208,12 @@ AppController::AppController(QObject *parent)
         m_modSearchRunning = false;
         emit modSearchRunningChanged();
         setModStatus({}, error);
+        // A failed lookup of the installation plan: the dialog never opens
+        // and the user can click the install button again.
+        if (m_planAwaitingVersion || !m_planVersionsPending.isEmpty()
+            || !m_planProjectsPending.isEmpty()) {
+            cancelInstallPlan();
+        }
     });
 
     connect(m_mods, &ModManager::logMessage, this, &AppController::setStatusMessage);
@@ -1413,6 +1444,116 @@ void AppController::showModVersions(const QString &projectId)
     m_versionsForDetails = true;
     const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
     m_modrinth->versions(projectId, gameVersion, {loader});
+}
+
+// Starts the dependency plan of an install: the chosen version is fetched
+// and the titles of its dependencies resolve into the confirmation dialog.
+void AppController::planInstallVersion(const QString &versionId)
+{
+    if (versionId.isEmpty() || m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing mods."));
+        return;
+    }
+    m_planVersion = {};
+    m_planVersionId = versionId;
+    m_installPlan.clear();
+    m_planTitles.clear();
+    m_planVersionNumbers.clear();
+    m_planVersionsPending.clear();
+    m_planProjectsPending.clear();
+    m_planAwaitingVersion = true;
+    emit installPlanChanged();
+    m_modrinth->version(versionId);
+}
+
+void AppController::confirmInstallPlan()
+{
+    if (m_planVersion.id.isEmpty())
+        return;
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance has no game directory."));
+        return;
+    }
+    setModStatus(tr("Installing %1…").arg(m_planVersion.name));
+    m_mods->install(m_activeInstanceId, gameDir, m_planVersion,
+                    m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                    {activeInstanceLoader()});
+    m_planVersion = {};
+    m_installPlan.clear();
+    emit installPlanChanged();
+}
+
+void AppController::cancelInstallPlan()
+{
+    m_planVersion = {};
+    m_planVersionId.clear();
+    m_planTitles.clear();
+    m_planVersionNumbers.clear();
+    m_planVersionsPending.clear();
+    m_planProjectsPending.clear();
+    m_installPlan.clear();
+    emit installPlanChanged();
+}
+
+// The version of the plan has arrived; its dependencies trigger the bulk
+// lookups of their titles and pinned version numbers.
+void AppController::buildInstallPlan(const ModrinthVersion &version)
+{
+    m_planVersion = version;
+    m_planTitles.clear();
+    m_planVersionNumbers.clear();
+    QStringList versionIds;
+    QStringList projectIds;
+    for (const ModrinthDependency &dependency : version.dependencies) {
+        if (dependency.type != QLatin1String("required")
+            && dependency.type != QLatin1String("optional"))
+            continue;
+        if (!dependency.versionId.isEmpty()
+            && !versionIds.contains(dependency.versionId))
+            versionIds.append(dependency.versionId);
+        if (!dependency.projectId.isEmpty()
+            && !projectIds.contains(dependency.projectId))
+            projectIds.append(dependency.projectId);
+    }
+    m_planVersionsPending = versionIds;
+    m_planProjectsPending = projectIds;
+    if (versionIds.isEmpty() && projectIds.isEmpty()) {
+        finalizeInstallPlan();
+        return;
+    }
+    if (!versionIds.isEmpty())
+        m_modrinth->versionsBulk(versionIds);
+    if (!projectIds.isEmpty())
+        m_modrinth->projectsBulk(projectIds);
+}
+
+// Assembles the dialog rows once every lookup of the plan has come back.
+void AppController::finalizeInstallPlan()
+{
+    QVariantList plan;
+    plan.append(QVariantMap {
+        { QStringLiteral("kind"), QStringLiteral("self") },
+        { QStringLiteral("versionNumber"), m_planVersion.versionNumber },
+        { QStringLiteral("type"), QStringLiteral("self") },
+    });
+    for (const ModrinthDependency &dependency : m_planVersion.dependencies) {
+        if (dependency.type != QLatin1String("required")
+            && dependency.type != QLatin1String("optional"))
+            continue;
+        plan.append(QVariantMap {
+            { QStringLiteral("kind"), QStringLiteral("dependency") },
+            { QStringLiteral("title"), m_planTitles.value(dependency.projectId) },
+            // Without a pinned version the compatible one is picked later.
+            { QStringLiteral("versionNumber"),
+              dependency.versionId.isEmpty()
+                  ? QString()
+                  : m_planVersionNumbers.value(dependency.versionId) },
+            { QStringLiteral("type"), dependency.type },
+        });
+    }
+    m_installPlan = plan;
+    emit installPlanChanged();
 }
 
 void AppController::installModVersion(const QString &versionId)

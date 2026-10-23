@@ -228,6 +228,27 @@ int main(int argc, char *argv[])
             });
         }
 
+        // Optionally build an installation plan: the versions of the project
+        // are fetched first, the plan uses the newest one of them.
+        const QString plan = qEnvironmentVariable("VEYRA_SCREENSHOT_PLAN");
+        if (!plan.isEmpty() && window) {
+            QTimer::singleShot(300, &app, [&controller, plan] {
+                controller.showModVersions(plan);
+            });
+            // A disconnect by hand: the property also changes while the list
+            // is still empty, a single shot connection would die too early.
+            QMetaObject::Connection planConnection = QObject::connect(
+                &controller, &AppController::modInstallVersionsChanged, &app,
+                [&controller, planConnection]() mutable {
+                    const QVariantList versions = controller.modInstallVersions();
+                    if (versions.isEmpty())
+                        return;
+                    QObject::disconnect(planConnection);
+                    controller.planInstallVersion(
+                        versions.first().toMap().value(QStringLiteral("id")).toString());
+                });
+        }
+
         // Optionally run a Modrinth search before the screenshot is taken.
         const QString search = qEnvironmentVariable("VEYRA_SCREENSHOT_SEARCH");
         if (!search.isEmpty()) {

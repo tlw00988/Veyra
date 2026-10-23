@@ -690,6 +690,10 @@
         <translation>安装模组前请先选择实例。</translation>
     </message>
     <message>
+        <source>Installing %1…</source>
+        <translation>正在安装 %1…</translation>
+    </message>
+    <message>
         <source>Select an instance before searching for mods.</source>
         <translation>搜索模组前请先选择实例。</translation>
     </message>
@@ -2146,6 +2150,22 @@
     <message>
         <source>Search Modrinth and install a mod to get started.</source>
         <translation>在 Modrinth 上搜索并安装一个模组即可开始。</translation>
+    </message>
+    <message>
+        <source>Install this mod</source>
+        <translation>安装该模组</translation>
+    </message>
+    <message>
+        <source>The download contains the following mods:</source>
+        <translation>下载将包含以下模组:</translation>
+    </message>
+    <message>
+        <source>optional</source>
+        <translation>可选</translation>
+    </message>
+    <message>
+        <source>newest compatible version</source>
+        <translation>自动选择兼容版本</translation>
     </message>
     <message>
         <source>by %1</source>

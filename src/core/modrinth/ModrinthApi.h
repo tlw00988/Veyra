@@ -35,6 +35,13 @@ public:
     void projectVersions(const QString &projectId, const QString &gameVersion,
                          const QStringList &loaders);
 
+    // Fetches several versions at once for the installation plan of the
+    // detail view (the pinned dependencies of a version).
+    void versionsBulk(const QStringList &versionIds);
+
+    // Fetches several project summaries at once for the installation plan.
+    void projectsBulk(const QStringList &projectIds);
+
     // Fetches a single version (used to resolve dependencies).
     void version(const QString &versionId);
 
@@ -56,6 +63,8 @@ signals:
     void versionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void projectVersionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void versionFinished(const ModrinthVersion &version);
+    void versionsBulkFinished(const QVector<ModrinthVersion> &versions);
+    void projectsBulkFinished(const QVector<ModrinthProject> &projects);
     void projectFinished(const ModrinthProject &project);
     void failed(const QString &error);
 

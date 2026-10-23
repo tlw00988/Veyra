@@ -522,6 +522,117 @@ ScrollView {
     }
 
     Dialog {
+
+    // The dependency confirmation dialog: lists what an install downloads
+    // before the download of the picked version starts.
+    Popup {
+        id: dependencyDialog
+
+        modal: true
+        width: Math.min(480, parent ? parent.width - 40 : 440)
+        height: Math.min(400, parent ? parent.height - 60 : 340)
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        Connections {
+            target: app
+            function onInstallPlanChanged() {
+                if (app.installPlan.length > 0)
+                    dependencyDialog.open();
+                else if (dependencyDialog.visible)
+                    dependencyDialog.close();
+            }
+        }
+
+        onClosed: app.cancelInstallPlan()
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Install this mod")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                text: qsTr("The download contains the following mods:")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Repeater {
+                model: app.installPlan
+
+                delegate: RowLayout {
+                    Layout.fillWidth: true
+                    required property var modelData
+                    spacing: theme.spaceXs
+
+                    Label {
+                        text: {
+                            if (modelData.kind === "self")
+                                return app.modDetails.title || "";
+                            return modelData.title
+                                   || app.modDetails.title;  // fall back minus self
+                        }
+                        Layout.preferredWidth: 260
+                        font.pointSize: theme.fontSize
+                        font.weight: modelData.kind === "self" ? Font.DemiBold : Font.Normal
+                        color: theme.text
+                        elide: Text.ElideRight
+                    }
+
+                    Label {
+                        text: {
+                            if (modelData.kind === "self")
+                                return modelData.versionNumber;
+                            if (modelData.type === "optional")
+                                return qsTr("optional");
+                            if (!modelData.versionNumber)
+                                return qsTr("newest compatible version");
+                            return modelData.versionNumber;
+                        }
+                        font.pointSize: theme.fontSizeSmall
+                        color: theme.textMuted
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: theme.spaceS
+
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: dependencyDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Install")
+                    variant: "primary"
+                    onClicked: {
+                        app.confirmInstallPlan();
+                        detailsDialog.close();
+                    }
+                }
+            }
+        }
+    }
+
         id: detailsDialog
 
         modal: true
@@ -621,10 +732,8 @@ ScrollView {
                         variant: "primary"
                         onClicked: {
                             const entry = app.modInstallVersions[modVersionBox.currentIndex] || null;
-                            if (entry) {
-                                app.installModVersion(entry.id);
-                                detailsDialog.close();
-                            }
+                            if (entry)
+                                app.planInstallVersion(entry.id);
                         }
                     }
                 }

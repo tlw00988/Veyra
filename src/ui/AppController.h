@@ -63,6 +63,9 @@ class AppController : public QObject
     Q_PROPERTY(QVariantMap modDetails READ modDetails NOTIFY modDetailsChanged)
     Q_PROPERTY(QVariantList modInstallVersions READ modInstallVersions
                    NOTIFY modInstallVersionsChanged)
+    // The rows of the dependency confirmation dialog: the version itself plus
+    // every dependency of the selected version.
+    Q_PROPERTY(QVariantList installPlan READ installPlan NOTIFY installPlanChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
     Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
@@ -117,6 +120,7 @@ public:
     QVariantList installLoaderVersions() const { return m_installLoaderVersions; }
     QVariantMap modDetails() const { return m_modDetails; }
     QVariantList modInstallVersions() const { return m_modInstallVersions; }
+    QVariantList installPlan() const { return m_installPlan; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
@@ -161,7 +165,13 @@ public:
     Q_INVOKABLE void importModpack(const QString &path, const QString &instanceName = QString());
     Q_INVOKABLE void showModDetails(const QString &projectId);
     Q_INVOKABLE void showModVersions(const QString &projectId);
+    // Builds the dependency plan of a version for the confirmation dialog;
+    // confirmInstallPlan performs the installation then.
+    Q_INVOKABLE void planInstallVersion(const QString &versionId);
+    Q_INVOKABLE void confirmInstallPlan();
+    Q_INVOKABLE void cancelInstallPlan();
     Q_INVOKABLE void installModVersion(const QString &versionId);
+
     Q_INVOKABLE void searchMods(const QString &query);
     // Puts any text on the clipboard, for example the log of a failed installer.
     Q_INVOKABLE void copyText(const QString &text);
@@ -209,6 +219,7 @@ signals:
     void installLoaderVersionsChanged();
     void modDetailsChanged();
     void modInstallVersionsChanged();
+    void installPlanChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -268,6 +279,9 @@ private:
     QQmlEngine *m_engine = nullptr;
     InstanceTransfer *m_transfers = nullptr;
 
+    void buildInstallPlan(const ModrinthVersion &version);
+    void finalizeInstallPlan();
+
     QVariantList m_modResults;
     QString m_pendingModVersionId;
     QVariantList m_installedMods;
@@ -282,6 +296,17 @@ private:
     QVariantList m_modInstallVersions;
     // For the list of the detail view instead of an automatic installation.
     bool m_versionsForDetails = false;
+    // The dependency plan of an installation: the version that the user
+    // picked plus the names of its dependencies. The unfinished lookups stay
+    // in the pending lists until their answers arrive.
+    QVariantList m_installPlan;
+    ModrinthVersion m_planVersion;
+    QString m_planVersionId;
+    bool m_planAwaitingVersion = false;
+    QStringList m_planVersionsPending;
+    QStringList m_planProjectsPending;
+    QHash<QString, QString> m_planTitles;
+    QHash<QString, QString> m_planVersionNumbers;
     bool m_modSearchRunning = false;
     QString m_modStatus;
     QString m_modError;
