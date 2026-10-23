@@ -959,6 +959,9 @@ void AppController::playInstance(const QString &id)
     }
     selectInstance(id);
     setLaunchError({});
+    // A new run shows its own log again, even after a manual clear.
+    m_gameLogClearLauncher.remove(id);
+    m_gameLogClearLatest.remove(id);
 
     // The launch log records the whole pre-launch stage (checks, repairs,
     // session) and not only the game process itself.
@@ -1629,44 +1632,60 @@ void AppController::updateGameLog()
     if (gameDir.isEmpty())
         return;
 
+    // A manual clear hides every line that was written before it: the read
+    // starts at the recorded file positions instead of the file starts.
+    const qint64 clearLauncher = m_gameLogClearLauncher.value(instanceId, 0);
+    const qint64 clearLatest = m_gameLogClearLatest.value(instanceId, 0);
+
     // The launch log of the launcher holds the pre-launch stages (checks,
     // repairs, session, exit codes); the game log holds the game itself.
     // Both are shown together, the events of the launch log first.
     QStringList parsed;
     QSet<QString> launcherLines;
     QFile launcherFile(QDir(gameDir).filePath(QStringLiteral("logs/veyra-launch.log")));
-    if (launcherFile.open(QIODevice::ReadOnly)) {
-        // The file accumulates many runs; the view keeps the recent part.
+    if (launcherFile.exists() && launcherFile.size() > clearLauncher) {
         const qint64 size = launcherFile.size();
-        const bool seeked = size > 256 * 1024;
-        if (seeked)
-            launcherFile.seek(size - 256 * 1024);
-        // An incomplete line at the seek position is dropped.
+        // At most the recent tail is kept; a manual clear may move the start.
+        qint64 start = size > 256 * 1024 ? size - 256 * 1024 : 0;
+        if (clearLauncher > start)
+            start = clearLauncher;
+        // The clear position was the end of a complete line; the tail cut is
+        // not, so an incomplete line at a tail cut position is dropped.
+        const bool cutMidLine = start != clearLauncher && start > 0;
+        launcherFile.seek(start);
         const QString text = QString::fromUtf8(launcherFile.readAll());
-        const int firstNewline = seeked ? text.indexOf(QLatin1Char('\n')) : -1;
+        const int firstNewline = cutMidLine ? text.indexOf(QLatin1Char('\n')) : -1;
         // Old launch logs hold raw game output with log4j XML; the same
         // parser that feeds the live log turns it into readable lines.
-        parsed = GameLog::LogStreamParser().feed((firstNewline >= 0 ? text.mid(firstNewline + 1)
-                                                                    : text).toUtf8());
+        parsed = GameLog::LogStreamParser().feed(
+            (firstNewline >= 0 ? text.mid(firstNewline + 1) : text).toUtf8());
         launcherLines = QSet<QString>(parsed.constBegin(), parsed.constEnd());
     }
 
     QFile file(QDir(gameDir).filePath(QStringLiteral("logs/latest.log")));
-    if (file.open(QIODevice::ReadOnly)) {
-        const QByteArray content = file.readAll();
-        file.close();
-        if (!content.isEmpty()) {
-            // The game logs its own output into latest.log as well; the
-            // identical lines of the two sources are shown only once.
-            const QStringList events = GameLog::lines(content);
-            if (!events.isEmpty()) {
-                for (const QString &line : events) {
-                    if (!launcherLines.contains(line))
-                        parsed.append(line);
+    if (file.exists()) {
+        // The game rewrites this file on every launch; a clear position
+        // before the rewrite is void.
+        qint64 clear = clearLatest;
+        if (clear > file.size())
+            clear = 0;
+        if (file.size() > clear) {
+            if (clear > 0)
+                file.seek(clear);
+            const QByteArray content = file.readAll();
+            if (!content.isEmpty()) {
+                // The game logs its own output into latest.log as well; the
+                // identical lines of the two sources are shown only once.
+                const QStringList events = GameLog::lines(content);
+                if (!events.isEmpty()) {
+                    for (const QString &line : events) {
+                        if (!launcherLines.contains(line))
+                            parsed.append(line);
+                    }
+                } else {
+                    // Not a log4j log: the raw output of the process is shown.
+                    parsed.append(GameLog::LogStreamParser().feed(content));
                 }
-            } else {
-                // Not a log4j log: the raw output of the process is shown.
-                parsed.append(GameLog::LogStreamParser().feed(content));
             }
         }
     }
@@ -1721,6 +1740,27 @@ void AppController::setGameLogLevel(const QString &level)
 void AppController::refreshGameLog()
 {
     updateGameLog();
+}
+
+// The clear button hides everything that is on disk by now; lines arriving
+// afterwards are shown again. The files themselves are not touched.
+void AppController::clearGameLog()
+{
+    const QString instanceId = m_pendingLaunchId.isEmpty() ? m_activeInstanceId : m_pendingLaunchId;
+    const QVariantMap instance = m_instances->findById(instanceId);
+    if (instance.isEmpty()) {
+        m_game->clearLog();
+        return;
+    }
+    QFile launcherFile(QDir(instance.value(QStringLiteral("gameDir")).toString())
+                           .filePath(QStringLiteral("logs/veyra-launch.log")));
+    QFile latestFile(QDir(instance.value(QStringLiteral("gameDir")).toString())
+                         .filePath(QStringLiteral("logs/latest.log")));
+    m_gameLogClearLauncher.insert(instanceId, launcherFile.size());
+    m_gameLogClearLatest.insert(instanceId, latestFile.size());
+    m_gameLogText.clear();
+    emit gameLogTextChanged();
+    m_game->clearLog();
 }
 
 void AppController::openGameLogFile()

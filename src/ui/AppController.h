@@ -13,6 +13,7 @@
 #include "core/mods/ModpackInstaller.h"
 #include "core/modrinth/ModrinthApi.h"
 
+#include <QHash>
 #include <QObject>
 #include <QTranslator>
 #include <QUrl>
@@ -112,8 +113,7 @@ public:
     QVariantList installedMods() const { return m_installedMods; }
     QVariantList loaderVersions() const { return m_loaderVersions; }
     QVariantList installLoaderVersions() const { return m_installLoaderVersions; }
-    QVariantMap modDetails() const { return m_modDetails; }
-    bool modSearchRunning() const { return m_modSearchRunning; }
+    QVariantMap modDetails() const { return m_modDetails; }    bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
     QString uiLanguage() const { return m_settings->uiLanguage(); }
@@ -175,6 +175,7 @@ public:
     Q_INVOKABLE void setUiLanguage(const QString &language);
 
     Q_INVOKABLE void refreshGameLog();
+    Q_INVOKABLE void clearGameLog();
     Q_INVOKABLE void openGameLogFile();
     Q_INVOKABLE void openDataFolder();
     Q_INVOKABLE void openConfigFolder();
@@ -289,6 +290,10 @@ private:
     QString m_statusMessage;
     QString m_gameLogText;
     QString m_gameLogLevel = QStringLiteral("ALL");
+    // After a manual clear, the view shows only the log lines that are
+    // written afterwards: the positions of each source at clear time.
+    QHash<QString, qint64> m_gameLogClearLauncher;  // per instance id
+    QHash<QString, qint64> m_gameLogClearLatest;
     bool m_launching = false;
 
     QString m_pendingInstallId;

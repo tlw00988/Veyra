@@ -697,7 +697,7 @@ Item {
                                 AppButton {
                                     label: qsTr("Clear")
                                     variant: "quiet"
-                                    onClicked: app.game.clearLog()
+                                    onClicked: app.clearGameLog()
                                 }
                                 AppButton {
                                     label: qsTr("Open log file")

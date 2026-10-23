@@ -411,6 +411,7 @@ private slots:
     void javaVersionParsing();
     void javaOutputParsing();
     void gameLauncherProcess();
+    void gameLauncherOrderlySigtermExit();
     void downloadManagerRetriesOnServerError();
     void downloadManagerCancelRemovesPartial();
     void downloadManagerRejectsBadSha1();
@@ -792,6 +793,33 @@ void TestCore::gameLauncherProcess()
     QVERIFY(failed.isEmpty());
     QVERIFY(launcher.logText().contains(QStringLiteral("veyra-process-test")));
     QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("launch.log"))));
+}
+
+// A game asked to stop through SIGTERM reports 128+15=143 as its exit code
+// (the JVM runs its shutdown hooks first). The launcher must treat the stop
+// as an orderly exit and not as a crash.
+void TestCore::gameLauncherOrderlySigtermExit()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    LaunchPlan plan;
+    plan.valid = true;
+    plan.program = QStringLiteral("/bin/sh");
+    plan.arguments = {QStringLiteral("-c"), QStringLiteral("exit 143")};
+    plan.workingDirectory = dir.path();
+    plan.nativesExtractionDirectory = dir.path();
+    plan.environment = QProcessEnvironment::systemEnvironment();
+
+    GameLauncher launcher;
+    QSignalSpy finished(&launcher, &GameLauncher::finished);
+    QSignalSpy failed(&launcher, &GameLauncher::startFailed);
+    QVERIFY(launcher.launch(plan, dir.filePath(QStringLiteral("launch.log"))));
+    QVERIFY2(finished.wait(5000), "The test process did not finish in time.");
+    QCOMPARE(finished.at(0).at(0).toInt(), 143);
+    // The second argument is the normal-exit flag of the signal.
+    QCOMPARE(finished.at(0).at(1).toBool(), true);
+    QVERIFY(!launcher.stateText().contains(QStringLiteral("Crashed")));
 }
 
 void TestCore::downloadManagerRetriesOnServerError()

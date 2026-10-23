@@ -7,6 +7,25 @@
 #include <QFileInfo>
 #include <QTimer>
 
+#include <csignal>
+
+namespace {
+
+// A healthy game reports 0. A game asked to stop through SIGTERM reports
+// 128+15=143 (the JVM runs its shutdown hooks first) or dies of the signal,
+// which Qt surfaces as a crashed exit with the signal number as the code.
+// Both cases are orderly shutdowns, not crashes.
+bool isOrderlyExit(int exitCode, QProcess::ExitStatus status)
+{
+    if (exitCode == 128 + SIGTERM)
+        return true;
+    if (status == QProcess::CrashExit && exitCode == SIGTERM)
+        return true;
+    return status == QProcess::NormalExit && exitCode == 0;
+}
+
+} // namespace
+
 namespace {
 constexpr int kMaxLogCharacters = 400000;
 }
@@ -43,8 +62,9 @@ GameLauncher::GameLauncher(QObject *parent)
                 m_killTimer->stop();
                 m_exitCode = exitCode;
                 // A nonzero exit code is an orderly termination of a broken
-                // run, but it is not a normal exit.
-                const bool normal = status == QProcess::NormalExit && exitCode == 0;
+                // run, but it is not a normal exit; a SIGTERM shutdown of
+                // the JVM (exit code 143) is an orderly stop, though.
+                const bool normal = isOrderlyExit(exitCode, status);
                 setRunning(false);
                 // The last buffered output (an unfinished XML event for
                 // example) belongs in front of the exit line.
