@@ -12,14 +12,13 @@ source=("veyra-$pkgver.tar.gz")
 sha256sums=('__SHA256__')
 
 depends=('qt6-base' 'qt6-declarative' 'zlib')
-makedepends=('cmake' 'ninja' 'qt6-tools')
+makedepends=('cmake' 'qt6-tools')
 optdepends=('java-runtime: to launch Minecraft (a suitable runtime is detected automatically)')
 provides=('veyra')
 conflicts=('veyra')
 
 build() {
   cmake -S "Veyra-$pkgver" -B build \
-    -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr
   cmake --build build
