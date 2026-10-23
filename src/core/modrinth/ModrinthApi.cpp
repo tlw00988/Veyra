@@ -149,6 +149,25 @@ void ModrinthApi::versions(const QString &projectId, const QString &gameVersion,
     });
 }
 
+// A dedicated fetch for the dependency resolution of the mod manager: its
+// result carries its own signal so that the controller never confuses the
+// versions of a dependency with a requested installation.
+void ModrinthApi::projectVersions(const QString &projectId, const QString &gameVersion,
+                                  const QStringList &loaders)
+{
+    const QUrl url = versionsUrl(projectId, gameVersion, loaders);
+    get(url, [this, projectId](int status, const QJsonObject &, const QJsonArray &array,
+                               const QString &error) {
+        if (status < 200 || status >= 300) {
+            emit failed(error.isEmpty()
+                            ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
+                            : error);
+            return;
+        }
+        emit projectVersionsFinished(projectId, parseVersions(array));
+    });
+}
+
 void ModrinthApi::version(const QString &versionId)
 {
     const QUrl url = versionUrl(versionId);

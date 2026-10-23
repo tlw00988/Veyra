@@ -115,7 +115,9 @@ AppController::AppController(QObject *parent)
                     setModStatus({}, tr("The instance has no game directory."));
                     return;
                 }
-                m_mods->install(m_activeInstanceId, gameDir, version);
+                m_mods->install(m_activeInstanceId, gameDir, version,
+                                m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                                {activeInstanceLoader()});
             });
     connect(m_modrinth, &ModrinthApi::versionsFinished, this,
             [this](const QString &, const QVector<ModrinthVersion> &versions) {
@@ -147,7 +149,9 @@ AppController::AppController(QObject *parent)
                     setModStatus({}, tr("The instance has no game directory."));
                     return;
                 }
-                m_mods->install(m_activeInstanceId, gameDir, versions.first());
+                m_mods->install(m_activeInstanceId, gameDir, versions.first(),
+                                m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                                {activeInstanceLoader()});
             });
     connect(m_modrinth, &ModrinthApi::projectFinished, this,
             [this](const ModrinthProject &project) {

@@ -1931,6 +1931,10 @@
         <translation>安装已取消。</translation>
     </message>
     <message>
+        <source>No compatible version of the dependency %1 was found.</source>
+        <translation>没有找到依赖 %1 的兼容版本。</translation>
+    </message>
+    <message>
         <source>Mod download failed: %1</source>
         <translation>模组下载失败：%1</translation>
     </message>

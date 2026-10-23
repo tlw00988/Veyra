@@ -30,6 +30,11 @@ public:
     void versions(const QString &projectId, const QString &gameVersion,
                   const QStringList &loaders);
 
+    // The version list of a dependency project; the mod manager resolves a
+    // project-level dependency into the newest compatible version.
+    void projectVersions(const QString &projectId, const QString &gameVersion,
+                         const QStringList &loaders);
+
     // Fetches a single version (used to resolve dependencies).
     void version(const QString &versionId);
 
@@ -41,7 +46,6 @@ public:
     static QUrl versionsUrl(const QString &projectId, const QString &gameVersion,
                             const QStringList &loaders);
     static QUrl versionUrl(const QString &versionId);
-
     static QJsonArray buildFacets(const QString &gameVersion, const QStringList &loaders);
     static QVector<ModrinthProject> parseSearch(const QJsonObject &object);
     static QVector<ModrinthVersion> parseVersions(const QJsonArray &array);
@@ -50,6 +54,7 @@ public:
 signals:
     void searchFinished(const QVector<ModrinthProject> &projects);
     void versionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
+    void projectVersionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void versionFinished(const ModrinthVersion &version);
     void projectFinished(const ModrinthProject &project);
     void failed(const QString &error);

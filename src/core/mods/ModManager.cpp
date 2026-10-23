@@ -40,6 +40,8 @@ void ModManager::setApi(ModrinthApi *api)
         return;
     QObject::connect(m_api, &ModrinthApi::versionFinished, this,
                      &ModManager::onVersionFinished, Qt::UniqueConnection);
+    QObject::connect(m_api, &ModrinthApi::projectVersionsFinished, this,
+                     &ModManager::onProjectVersionsFinished, Qt::UniqueConnection);
 }
 
 ModManager::~ModManager()
@@ -161,7 +163,8 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
 }
 
 void ModManager::install(const QString &instanceId, const QString &gameDir,
-                         const ModrinthVersion &version)
+                         const ModrinthVersion &version, const QString &gameVersion,
+                         const QStringList &loaders)
 {
     if (m_busy) {
         setError(tr("Another mod operation is already running."));
@@ -174,10 +177,14 @@ void ModManager::install(const QString &instanceId, const QString &gameDir,
 
     m_instanceId = instanceId;
     m_gameDir = gameDir;
+    m_gameVersion = gameVersion;
+    m_loaders = loaders;
     m_pending.clear();
     m_resolutionQueue.clear();
     m_visited.clear();
     m_requestedVersions.clear();
+    m_pendingProjects.clear();
+    m_resolvedProjects.clear();
     m_incompatible.clear();
     m_outstandingFetches = 0;
     m_cancelRequested = false;
@@ -207,8 +214,19 @@ bool ModManager::isSafeFileName(const QString &fileName) const
     return !fileName.startsWith(QLatin1Char('.'));
 }
 
-void ModManager::enqueueVersion(const ModrinthVersion &version)
+// Whether a project shows up in the installed index of the instance; such a
+// dependency is already satisfied and needs no download.
+bool ModManager::installedProject(const QString &projectId) const
 {
+    const QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
+    for (const QJsonValue &value : mods) {
+        if (value.toObject().value(QStringLiteral("projectId")).toString() == projectId)
+            return true;
+    }
+    return false;
+}
+
+void ModManager::enqueueVersion(const ModrinthVersion &version){
     if (version.id.isEmpty() || m_visited.contains(version.id))
         return;
     const ModrinthFile *file = version.primaryFile();
@@ -250,22 +268,62 @@ void ModManager::resolveDependencies()
                 }
                 continue;
             }
-            if (!dependency.isRequired() || dependency.versionId.isEmpty())
+            if (!dependency.isRequired())
                 continue;
-            if (m_requestedVersions.contains(dependency.versionId)
-                || m_visited.contains(dependency.versionId)) {
+            if (!dependency.versionId.isEmpty()) {
+                // The dependency pins a version; that version is fetched.
+                if (m_requestedVersions.contains(dependency.versionId)
+                    || m_visited.contains(dependency.versionId)) {
+                    continue;
+                }
+                if (!m_api)
+                    continue;
+                m_requestedVersions.insert(dependency.versionId);
+                ++m_outstandingFetches;
+                m_api->version(dependency.versionId);
                 continue;
             }
-            if (!m_api)
+            // A dependency that only names a project resolves into the newest
+            // version that matches the instance; an installed project is left
+            // alone. Most Modrinth dependencies look like this.
+            if (dependency.projectId.isEmpty() || !m_api)
                 continue;
-            m_requestedVersions.insert(dependency.versionId);
+            if (m_pendingProjects.contains(dependency.projectId)
+                || m_resolvedProjects.contains(dependency.projectId))
+                continue;
+            if (installedProject(dependency.projectId)) {
+                m_resolvedProjects.insert(dependency.projectId);
+                continue;
+            }
+            m_resolvedProjects.insert(dependency.projectId);
+            m_pendingProjects.insert(dependency.projectId);
             ++m_outstandingFetches;
-            m_api->version(dependency.versionId);
+            m_api->projectVersions(dependency.projectId, m_gameVersion, m_loaders);
         }
     }
 
     if (m_outstandingFetches == 0)
         startDownloads();
+}
+
+void ModManager::onProjectVersionsFinished(const QString &projectId,
+                                           const QVector<ModrinthVersion> &versions)
+{
+    if (!m_pendingProjects.contains(projectId))
+        return;
+    m_pendingProjects.remove(projectId);
+    --m_outstandingFetches;
+    if (versions.isEmpty()) {
+        emit logMessage(tr("No compatible version of the dependency %1 was found.")
+                            .arg(projectId));
+    } else {
+        // The list is ordered from the newest; the first entry resolves the
+        // dependency. Its own dependencies keep resolving recursively.
+        const ModrinthVersion &version = versions.first();
+        enqueueVersion(version);
+        m_resolutionQueue.append(version);
+    }
+    resolveDependencies();
 }
 
 void ModManager::onVersionFinished(const ModrinthVersion &version)

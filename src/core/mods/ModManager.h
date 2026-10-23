@@ -31,13 +31,16 @@ public:
     void setApi(ModrinthApi *api);
 
     // Installs the given version and its required dependencies into the
-    // instance game directory.
+    // instance game directory. gameVersion and loaders resolve dependencies
+    // that only name a project into the newest compatible version.
     void install(const QString &instanceId, const QString &gameDir,
-                 const ModrinthVersion &version);
+                 const ModrinthVersion &version, const QString &gameVersion,
+                 const QStringList &loaders);
 
     void cancel();
     void remove(const QString &instanceId, const QString &gameDir,
                 const QString &fileName);
+
 
     static QVariantList installedMods(const QString &instanceId, const QString &gameDir);
 
@@ -82,6 +85,9 @@ private:
     bool isSafeFileName(const QString &fileName) const;
     void resolveDependencies();
     void onVersionFinished(const ModrinthVersion &version);
+    void onProjectVersionsFinished(const QString &projectId,
+                                   const QVector<ModrinthVersion> &versions);
+    bool installedProject(const QString &projectId) const;
     void startDownloads();
     void onDownloadFinished();
     void verifyDownloadedFiles();
@@ -98,10 +104,17 @@ private:
     DownloadManager *m_downloads = nullptr;
     QString m_instanceId;
     QString m_gameDir;
+    // Used to resolve project-level dependencies into a compatible version.
+    QString m_gameVersion;
+    QStringList m_loaders;
     QVector<PendingMod> m_pending;
     QVector<ModrinthVersion> m_resolutionQueue;
     QSet<QString> m_visited;
     QSet<QString> m_requestedVersions;
+    // Project-level dependency lookups in progress and the projects already
+    // resolved or installed.
+    QSet<QString> m_pendingProjects;
+    QSet<QString> m_resolvedProjects;
     QStringList m_incompatible;
     int m_outstandingFetches = 0;
     bool m_busy = false;
