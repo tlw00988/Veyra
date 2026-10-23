@@ -883,6 +883,10 @@
         <translation>Minecraft 已启动。</translation>
     </message>
     <message>
+        <source>Minecraft process started (PID %1).</source>
+        <translation>Minecraft 进程已启动（PID %1）。</translation>
+    </message>
+    <message>
         <source>Exited with code %1</source>
         <translation>以代码 %1 退出</translation>
     </message>
@@ -901,6 +905,10 @@
     <message>
         <source>crash</source>
         <translation>崩溃</translation>
+    </message>
+    <message>
+        <source>Minecraft process exited (exit code %1, %2).</source>
+        <translation>Minecraft 进程已退出（退出码 %1，%2）。</translation>
     </message>
     <message>
         <source>The Java process could not be started: %1</source>
@@ -2763,6 +2771,10 @@
     <message>
         <source>Minecraft %1 is ready.</source>
         <translation>Minecraft %1 已就绪。</translation>
+    </message>
+    <message>
+        <source>Installation of %1 finished.</source>
+        <translation>%1 安装完成。</translation>
     </message>
     <message>
         <source>Installation failed</source>

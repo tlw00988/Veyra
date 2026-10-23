@@ -5,6 +5,7 @@
 #include "core/Format.h"
 #include "core/minecraft/ZipExtractor.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -497,6 +498,9 @@ void VersionInstaller::finishSuccessfully()
     emit detailChanged();
     emit progressChanged();
     emit runningChanged();
+
+    qInfo().noquote() << tr("Installation of %1 finished.").arg(m_meta.id);
+
     emit finished(m_instanceId);
 }
 

@@ -63,6 +63,9 @@ void ensureDesktopEntry()
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    // Terminal output gets a stamp: most of the launcher's INFO messages end
+    // up without a category, so a plain "[hh:mm:ss] message" reads best.
+    qSetMessagePattern(QStringLiteral("[%{time hh:mm:ss}] %{message}"));
     QCoreApplication::setOrganizationName(QStringLiteral("Veyra"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("veyra.local"));
     QCoreApplication::setApplicationName(QStringLiteral("veyra"));
@@ -73,8 +76,11 @@ int main(int argc, char *argv[])
     // The proxy of the environment (http_proxy / https_proxy / all_proxy) is
     // used for every download of the launcher.
     QNetworkProxy proxy;
-    if (Proxy::fromEnvironment(&proxy))
+    if (Proxy::fromEnvironment(&proxy)) {
         QNetworkProxy::setApplicationProxy(proxy);
+        qInfo().noquote() << QStringLiteral("Network proxy from the environment: %1:%2")
+                                 .arg(proxy.hostName()).arg(proxy.port());
+    }
     // Qt's offscreen/minimal platforms often leave the icon theme unset. Use
     // the system icon directories and Breeze as a fallback without overriding
     // KDE's selected theme or accent color.
@@ -100,6 +106,13 @@ int main(int argc, char *argv[])
     const QString dataDir = Paths::ensureDataDirs();
     if (dataDir.isEmpty())
         qWarning("Veyra could not determine a writable data directory.");
+
+    qInfo().noquote() << QStringLiteral("Veyra %1 (Qt %2) starting")
+                             .arg(QString::fromUtf8(VEYRA_VERSION),
+                                  QString::fromUtf8(qVersion()));
+    if (!dataDir.isEmpty())
+        qInfo().noquote() << QStringLiteral("Data directory: %1").arg(dataDir);
+    qInfo().noquote() << QStringLiteral("Config directory: %1").arg(Paths::configDir());
 
     AppController controller;
     Theme theme;

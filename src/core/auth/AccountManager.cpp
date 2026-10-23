@@ -4,6 +4,8 @@
 #include "core/Paths.h"
 #include "core/auth/OfflineSession.h"
 
+#include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -436,6 +438,10 @@ void AccountManager::onYggdrasilSucceeded(const YggdrasilSession &session)
     account.lastVerified = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
 
     upsertAccount(account, true);
+
+    qInfo().noquote() << QStringLiteral("Yggdrasil session ready for %1 (%2).")
+                             .arg(session.name, session.serverUrl);
+
     m_thirdPartySignIn = false;
     m_awaitingDeviceCode = false;
     m_yggdrasilProfiles.clear();
@@ -620,6 +626,10 @@ void AccountManager::onAuthSucceeded(const AuthResult &result)
     m_purpose = Purpose::None;
     applyResult(result);
 
+    // The terminal INFO line: the session content itself never lands here.
+    qInfo().noquote() << QStringLiteral("Microsoft session ready for %1.")
+                             .arg(result.playerName);
+
     if (purpose == Purpose::Launch) {
         emit credentialsReady(result);
     } else if (purpose == Purpose::Interactive) {
@@ -641,6 +651,8 @@ void AccountManager::onAuthFailed(const QString &error)
     m_purpose = Purpose::None;
     setError(error);
     setStatus(error);
+
+    qWarning().noquote() << QStringLiteral("Sign-in failed: %1").arg(error);
 
     if (purpose == Purpose::Launch)
         emit launchPreparationFailed(error);

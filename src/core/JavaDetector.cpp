@@ -1,5 +1,6 @@
 #include "core/JavaDetector.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -161,6 +162,7 @@ void JavaDetector::detect(const QString &preferredPath)
         m_variantResults.clear();
         emit installationsChanged();
         emit progressChanged();
+        qInfo().noquote() << QStringLiteral("Java detection found no runtime.");
         emit detectionFinished();
         return;
     }
@@ -276,6 +278,12 @@ void JavaDetector::finishDetection()
         setError(tr("Java was found, but none of the detected installations could be used."));
     else
         setError({});
+
+    const int totalValid = std::count_if(m_results.cbegin(), m_results.cend(),
+                                         [](const JavaInfo &info) { return info.valid; });
+    qInfo().noquote() << QStringLiteral("Java detection finished: %1 usable of %2 candidate(s).")
+                             .arg(totalValid)
+                             .arg(m_results.size());
 
     emit detectingChanged();
     emit progressChanged();

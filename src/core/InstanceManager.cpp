@@ -4,6 +4,7 @@
 #include "core/Paths.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -102,6 +103,9 @@ void InstanceManager::reload()
         setLastError(error);
     endResetModel();
     emit countChanged();
+
+    qInfo().noquote() << QStringLiteral("Instance list: %1 instance(s) loaded.")
+                             .arg(m_instances.size());
 }
 
 bool InstanceManager::loadAll(QString *error)

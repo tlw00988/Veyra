@@ -2,6 +2,7 @@
 #include "core/launch/GameLog.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QTimer>
@@ -28,6 +29,8 @@ GameLauncher::GameLauncher(QObject *parent)
         setRunning(true);
         setState(tr("Running (PID %1)").arg(m_process.processId()));
         appendLog(tr("Minecraft started."));
+        qInfo().noquote() << tr("Minecraft process started (PID %1).")
+                                 .arg(m_process.processId());
     });
     connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
         const QStringList parsed = m_outputParser.feed(m_process.readAllStandardOutput());
@@ -53,6 +56,10 @@ GameLauncher::GameLauncher(QObject *parent)
                 appendLog(tr("Minecraft process exited with code %1 (%2).")
                               .arg(exitCode)
                               .arg(normal ? tr("normal exit") : tr("crash")));
+                qInfo().noquote()
+                    << tr("Minecraft process exited (exit code %1, %2).")
+                           .arg(exitCode)
+                           .arg(normal ? tr("normal exit") : tr("crash"));
                 if (m_logFile.isOpen()) {
                     m_logFile.flush();
                     m_logFile.close();

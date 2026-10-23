@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -185,6 +186,11 @@ void VersionCatalog::applyManifest(const VersionManifest &manifest, bool fromCac
     }
     m_versions = versions;
     emit latestChanged();
+
+    qInfo().noquote() << QStringLiteral("Minecraft version catalog: %1 version(s) %2")
+                             .arg(manifest.versions.size())
+                             .arg(fromCache ? QStringLiteral("(cache)")
+                                            : QStringLiteral("(refreshed)"));
 }
 
 QVariantMap VersionCatalog::versionInfo(const QString &id) const
