@@ -14,7 +14,6 @@
 #include <QNetworkProxy>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
 #include <QStandardPaths>
 #include <QQuickWindow>
 #include <QTimer>
@@ -95,7 +94,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("applications-games")));
     ensureDesktopEntry();
 
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
+    // The style stays whatever the Qt environment picks (the default style
+    // respects the desktop integration of the platform).
 
     const QString dataDir = Paths::ensureDataDirs();
     if (dataDir.isEmpty())
