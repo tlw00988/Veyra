@@ -582,6 +582,10 @@
         <translation>所选实例不存在。</translation>
     </message>
     <message>
+        <source>Launching instance %1 (Minecraft %2).</source>
+        <translation>正在启动实例 %1（Minecraft %2）。</translation>
+    </message>
+    <message>
         <source>Looking for a Java runtime…</source>
         <translation>正在查找 Java 运行时…</translation>
     </message>
@@ -598,6 +602,10 @@
         <translation>有另一个安装正在进行，等它结束后再试。</translation>
     </message>
     <message>
+        <source>Missing files detected. They are verified and fetched again…</source>
+        <translation>检测到缺失的文件，正在核对并重新补齐…</translation>
+    </message>
+    <message>
         <source>Missing files of Minecraft %1 are being fetched again…</source>
         <translation>正在补齐 Minecraft %1 缺失的文件…</translation>
     </message>
@@ -610,8 +618,20 @@
         <translation>启动前实例已消失。</translation>
     </message>
     <message>
+        <source>Using Java: %1</source>
+        <translation>使用 Java：%1</translation>
+    </message>
+    <message>
+        <source>Preparing the session of %1.</source>
+        <translation>正在获取 %1 的会话。</translation>
+    </message>
+    <message>
         <source>Starting Minecraft %1…</source>
         <translation>正在启动 Minecraft %1…</translation>
+    </message>
+    <message>
+        <source>Launch failed: %1</source>
+        <translation>启动失败：%1</translation>
     </message>
     <message>
         <source>Stopping Minecraft…</source>

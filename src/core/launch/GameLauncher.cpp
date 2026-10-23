@@ -1,4 +1,5 @@
 #include "core/launch/GameLauncher.h"
+#include "core/launch/GameLog.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -29,9 +30,9 @@ GameLauncher::GameLauncher(QObject *parent)
         appendLog(tr("Minecraft started."));
     });
     connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
-        const QString output = QString::fromLocal8Bit(m_process.readAllStandardOutput());
-        if (!output.isEmpty())
-            appendLog(output);
+        const QStringList parsed = m_outputParser.feed(m_process.readAllStandardOutput());
+        if (!parsed.isEmpty())
+            appendLog(parsed.join(QLatin1Char('\n')));
     });
     connect(&m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int exitCode, QProcess::ExitStatus status) {
@@ -42,6 +43,11 @@ GameLauncher::GameLauncher(QObject *parent)
                 // run, but it is not a normal exit.
                 const bool normal = status == QProcess::NormalExit && exitCode == 0;
                 setRunning(false);
+                // The last buffered output (an unfinished XML event for
+                // example) belongs in front of the exit line.
+                const QStringList pending = m_outputParser.feed(QByteArray());
+                if (!pending.isEmpty())
+                    appendLog(pending.join(QLatin1Char('\n')));
                 setState(normal ? tr("Exited with code %1").arg(exitCode)
                                 : tr("Crashed (exit code %1)").arg(exitCode));
                 appendLog(tr("Minecraft process exited with code %1 (%2).")
@@ -114,6 +120,35 @@ QString GameLauncher::logFilePath() const
     return m_logFilePath;
 }
 
+void GameLauncher::openLogFile(const QString &path)
+{
+    if (path.isEmpty())
+        return;
+    // The launch() below reuses an already open log file of this run.
+    if (m_logFile.isOpen() && m_logFile.fileName() == path)
+        return;
+    if (m_logFile.isOpen())
+        m_logFile.close();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    m_logFilePath = path;
+    m_logFile.setFileName(path);
+    if (m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        m_logFile.write(QDateTime::currentDateTime().toString(Qt::ISODate).toUtf8()
+                        + "\nVeyra Launcher\n");
+        m_logFile.flush();
+    }
+}
+
+void GameLauncher::logSystem(const QString &text)
+{
+    if (text.isEmpty())
+        return;
+    const QString line = QStringLiteral("[%1] %2")
+                             .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")),
+                                  text);
+    appendLog(line);
+}
+
 bool GameLauncher::launch(const LaunchPlan &plan, const QString &logFilePath)
 {
     if (m_running || m_launching) {
@@ -173,21 +208,27 @@ bool GameLauncher::launch(const LaunchPlan &plan, const QString &logFilePath)
     m_startFailed = false;
     m_launching = true;
     m_logText.clear();
+    m_outputParser = GameLog::LogStreamParser();
     m_commandPreview = plan.redactedCommand();
-
     QString path = logFilePath;
     if (path.isEmpty()) {
         path = QDir(plan.workingDirectory)
                    .filePath(QStringLiteral("logs/veyra-launch.log"));
     }
     QDir().mkpath(QFileInfo(path).absolutePath());
-    m_logFilePath = path;
-    m_logFile.setFileName(path);
-    if (m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-        m_logFile.write(QDateTime::currentDateTime().toString(Qt::ISODate).toUtf8()
-                        + " Veyra Launcher\n");
-        m_logFile.write(plan.redactedCommand().toUtf8() + "\n\n");
-        m_logFile.flush();
+    if (!(m_logFile.isOpen() && m_logFile.fileName() == path)) {
+        // A fresh log of the game process itself; the pre-launch stages have
+        // possibly opened the same file already (with their own header).
+        if (m_logFile.isOpen())
+            m_logFile.close();
+        m_logFilePath = path;
+        m_logFile.setFileName(path);
+        if (m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            m_logFile.write(QDateTime::currentDateTime().toString(Qt::ISODate).toUtf8()
+                            + " Veyra Launcher\n");
+            m_logFile.write(plan.redactedCommand().toUtf8() + "\n\n");
+            m_logFile.flush();
+        }
     }
 
     setState(tr("Starting…"));

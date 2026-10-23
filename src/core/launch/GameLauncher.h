@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
 
 #include <QFile>
@@ -31,6 +32,11 @@ public:
     qint64 processId() const;
 
     bool launch(const LaunchPlan &plan, const QString &logFilePath);
+    // Writes the pre-launch stages of the app (checks, repairs, session)
+    // into the launch log, so the log shows how the game was prepared and
+    // not only the game process itself.
+    void openLogFile(const QString &path);
+    void logSystem(const QString &text);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void clearLog();
 
@@ -55,6 +61,9 @@ private:
     QFile m_logFile;
     QString m_logFilePath;
     QString m_logText;
+    // The parser of the game output: the log4j XML of the game becomes
+    // readable lines before it lands in the log.
+    GameLog::LogStreamParser m_outputParser;
     QString m_stateText;
     QString m_commandPreview;
     QString m_lastError;

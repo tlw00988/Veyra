@@ -17,6 +17,71 @@ QString localName(const QString &name)
 
 namespace GameLog {
 
+namespace {
+
+// The launch log stores the readable lines of every complete log4j event.
+// The tag case differs: the game's own file appender writes log4j:event
+// while the stdout XML uses log4j:Event.
+constexpr char kEventEndUppercase[] = "</log4j:Event>";
+constexpr char kEventEndLowercase[] = "</log4j:event>";
+constexpr char kXmlProlog[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+
+// The end of the event element that starts at or after from; -1 when the
+// event is not complete yet.
+int eventEndIndex(const QByteArray &buffer, int from)
+{
+    const int upper = buffer.indexOf(kEventEndUppercase, from);
+    const int lower = buffer.indexOf(kEventEndLowercase, from);
+    if (upper < 0)
+        return lower < 0 ? -1 : lower;
+    return lower < 0 ? upper : qMin(upper, lower);
+}
+
+QStringList xmlEventLines(const QByteArray &block)
+{
+    const QStringList parsed = lines(kXmlProlog + block);
+    // An unknown block is kept so that no output is silently lost.
+    return parsed.isEmpty() ? QStringList{QString::fromLocal8Bit(block)} : parsed;
+}
+
+QStringList plainTextLines(const QByteArray &bytes)
+{
+    const QString text = QString::fromLocal8Bit(bytes);
+    QStringList result;
+    for (const QString &line : QString(text).remove(QLatin1Char('\r')).split(QLatin1Char('\n'))) {
+        if (!line.trimmed().isEmpty())
+            result.append(line);
+    }
+    return result;
+}
+
+} // namespace
+
+QStringList LogStreamParser::feed(const QByteArray &chunk)
+{
+    QStringList result;
+    m_buffer += chunk;
+    for (int from = 0;;) {
+        const int start = m_buffer.indexOf("<log4j:", from);
+        if (start < 0) {
+            result.append(plainTextLines(m_buffer.mid(from)));
+            m_buffer.clear();
+            return result;
+        }
+        // Whatever is in front of the XML block is ordinary output.
+        result.append(plainTextLines(m_buffer.mid(from, start - from)));
+        const int end = eventEndIndex(m_buffer, start);
+        if (end < 0) {
+            m_buffer.remove(0, start);
+            return result;
+        }
+        const int tagLength = m_buffer.mid(end).indexOf('>') + 1;
+        const int blockEnd = tagLength > 0 ? end + tagLength : m_buffer.size();
+        result.append(xmlEventLines(m_buffer.mid(start, blockEnd - start)));
+        from = blockEnd;
+    }
+}
+
 QStringList lines(const QByteArray &content)
 {
     QStringList result;

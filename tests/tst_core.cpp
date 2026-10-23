@@ -438,6 +438,7 @@ private slots:
     void thirdPartyLaunchFailureIsReported();
     void yggdrasilTokenExpiry();
     void log4jParsing();
+    void gameLogStreamParsing();
     void modIndexHandling();
     void byteFormatting();
 };
@@ -2122,6 +2123,40 @@ void TestCore::log4jParsing()
     QCOMPARE(GameLog::formatLog4j(plain), QString::fromUtf8(plain));
     QVERIFY(GameLog::lines(plain).isEmpty());
     QVERIFY(GameLog::lines(QByteArray()).isEmpty());
+}
+
+void TestCore::gameLogStreamParsing()
+{
+    // The game output arrives in arbitrary chunks; the parser hands out the
+    // readable lines of complete log4j events and passes ordinary text
+    // through. An event split across two chunks stays buffered until its
+    // rest arrives.
+    const QByteArray event1 =
+        "  <log4j:event logger=\"modlauncher\" timestamp=\"1792557995308\" level=\"INFO\" "
+        "thread=\"main\">\n    <log4j:message>ModLauncher running</log4j:message>\n"
+        "  </log4j:event>\n";
+    const QByteArray event2 =
+        "<log4j:event logger=\"loader\" timestamp=\"1792557995400\" level=\"ERROR\" "
+        "thread=\"main\">\n    <log4j:message>Resolution failed</log4j:message>\n"
+        "  </log4j:event>\n";
+
+    GameLog::LogStreamParser parser;
+    // The first chunk holds a plain line and half of the first event.
+    QStringList received = parser.feed("Crash incoming\n" + event1.left(event1.size() / 2));
+    QCOMPARE(received, QStringList{QStringLiteral("Crash incoming")});
+    // The rest of the event plus a plain line and the beginning of a second
+    // event that ends in the next chunk.
+    received = parser.feed(event1.mid(event1.size() / 2) + "plain tail\n"
+                           + event2.left(event2.size() / 2));
+    QCOMPARE(received.size(), 2);
+    QVERIFY(received.at(0).contains(QStringLiteral("ModLauncher running")));
+    QCOMPARE(received.at(1), QStringLiteral("plain tail"));
+    // Nothing yet: the second event is incomplete.
+    received = parser.feed(event2.mid(event2.size() / 2));
+    QCOMPARE(received.size(), 1);
+    QVERIFY(received.at(0).contains(QStringLiteral("Resolution failed")));
+    // The buffered remainder is empty; closing nothing changes anything.
+    QVERIFY(parser.feed(QByteArray()).isEmpty());
 }
 
 void TestCore::modIndexHandling()

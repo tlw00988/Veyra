@@ -364,6 +364,7 @@ AppController::AppController(QObject *parent)
             m_launching = false;
             emit launchingChanged();
             setStatusMessage(tr("The files of Minecraft are complete again."));
+            m_game->logSystem(tr("The files of Minecraft are complete again."));
             playInstance(id);
             return;
         }
@@ -434,8 +435,11 @@ AppController::AppController(QObject *parent)
         emit installCanceledChanged();
         setStatusMessage(tr("Installation canceled. Partial files are kept for retrying."));
     });
-    connect(m_installer, &VersionInstaller::logMessage, this, [](const QString &) {
-        // Detailed installer logging stays in the task panel; tokens never pass here.
+    connect(m_installer, &VersionInstaller::logMessage, this, [this](const QString &message) {
+        // During a repair the installer progress belongs into the launch log;
+        // the messages never contain session data.
+        if (!m_repairInstanceId.isEmpty())
+            m_game->logSystem(message);
     });
 
     connect(m_accounts, &AccountManager::credentialsReady, this,
@@ -956,6 +960,17 @@ void AppController::playInstance(const QString &id)
     selectInstance(id);
     setLaunchError({});
 
+    // The launch log records the whole pre-launch stage (checks, repairs,
+    // session) and not only the game process itself.
+    const QString launchLog = QDir(instance.value(QStringLiteral("gameDir")).toString())
+                                  .filePath(QStringLiteral("logs/veyra-launch.log"));
+    m_game->openLogFile(launchLog);
+    const QString loaderType = instance.value(QStringLiteral("loaderType")).toString();
+    const QString versionLabel = instance.value(QStringLiteral("versionId")).toString()
+        + (loaderType.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(loaderType));
+    m_game->logSystem(tr("Launching instance %1 (Minecraft %2).")
+                          .arg(instance.value(QStringLiteral("name")).toString(), versionLabel));
+
     VersionMeta meta;
     QString error;
     if (!loadMetaForInstance(instance, &meta, &error)) {
@@ -963,7 +978,7 @@ void AppController::playInstance(const QString &id)
         // the end: it is fetched again from the manifest. The JSON of a mod
         // loader belongs to the loader manager and keeps its own message.
         const VersionSummary *summary =
-            m_versions->find(instance.value(QStringLiteral("minecraftVersion")).toString());
+            m_versions->find(instance.value(QStringLiteral("versionId")).toString());
         if (instance.value(QStringLiteral("launchVersionId")).toString().isEmpty() && summary)
             beginRepair(id, *summary, meta);
         else
@@ -1042,6 +1057,7 @@ void AppController::beginRepair(const QString &id, const VersionSummary &summary
     m_installer->repair(summary, id, meta);
     m_launching = true;
     emit launchingChanged();
+    m_game->logSystem(tr("Missing files detected. They are verified and fetched again…"));
     setStatusMessage(tr("Missing files of Minecraft %1 are being fetched again…").arg(name));
 }
 
@@ -1072,6 +1088,8 @@ void AppController::continueLaunch(const AuthResult &result)
         failLaunch(error);
         return;
     }
+    m_game->logSystem(tr("Using Java: %1").arg(javaPath));
+    m_game->logSystem(tr("Preparing the session of %1.").arg(result.playerName));
 
     LaunchOptions options;
     options.javaPath = javaPath;
@@ -1128,6 +1146,7 @@ void AppController::continueLaunch(const AuthResult &result)
 
 void AppController::failLaunch(const QString &error)
 {
+    m_game->logSystem(tr("Launch failed: %1").arg(error));
     setLaunchError(error);
     setStatusMessage(error);
     m_launching = false;
@@ -1610,23 +1629,54 @@ void AppController::updateGameLog()
     if (gameDir.isEmpty())
         return;
 
-    const QString logPath = QDir(gameDir).filePath(QStringLiteral("logs/latest.log"));
-    QFile file(logPath);
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QByteArray content = file.readAll();
-    file.close();
-    if (content.isEmpty())
-        return;
+    // The launch log of the launcher holds the pre-launch stages (checks,
+    // repairs, session, exit codes); the game log holds the game itself.
+    // Both are shown together, the events of the launch log first.
+    QStringList parsed;
+    QSet<QString> launcherLines;
+    QFile launcherFile(QDir(gameDir).filePath(QStringLiteral("logs/veyra-launch.log")));
+    if (launcherFile.open(QIODevice::ReadOnly)) {
+        // The file accumulates many runs; the view keeps the recent part.
+        const qint64 size = launcherFile.size();
+        const bool seeked = size > 256 * 1024;
+        if (seeked)
+            launcherFile.seek(size - 256 * 1024);
+        // An incomplete line at the seek position is dropped.
+        const QString text = QString::fromUtf8(launcherFile.readAll());
+        const int firstNewline = seeked ? text.indexOf(QLatin1Char('\n')) : -1;
+        // Old launch logs hold raw game output with log4j XML; the same
+        // parser that feeds the live log turns it into readable lines.
+        parsed = GameLog::LogStreamParser().feed((firstNewline >= 0 ? text.mid(firstNewline + 1)
+                                                                    : text).toUtf8());
+        launcherLines = QSet<QString>(parsed.constBegin(), parsed.constEnd());
+    }
 
-    QStringList parsed = GameLog::lines(content);
+    QFile file(QDir(gameDir).filePath(QStringLiteral("logs/latest.log")));
+    if (file.open(QIODevice::ReadOnly)) {
+        const QByteArray content = file.readAll();
+        file.close();
+        if (!content.isEmpty()) {
+            // The game logs its own output into latest.log as well; the
+            // identical lines of the two sources are shown only once.
+            const QStringList events = GameLog::lines(content);
+            if (!events.isEmpty()) {
+                for (const QString &line : events) {
+                    if (!launcherLines.contains(line))
+                        parsed.append(line);
+                }
+            } else {
+                // Not a log4j log: the raw output of the process is shown.
+                parsed.append(GameLog::LogStreamParser().feed(content));
+            }
+        }
+    }
     if (parsed.isEmpty())
-        return; // not a log4j log, the output of the process is shown instead
+        return;
 
-    // The level filter hides everything below the selected level.
+    // The level filter hides everything below the selected level. Lines
+    // without a level marker (launcher stages, raw output) always stay.
     const QString level = m_gameLogLevel;
     if (level != QLatin1String("ALL")) {
-        QStringList kept;
         int rank = 0;
         if (level == QLatin1String("ERROR"))
             rank = 1;
@@ -1634,12 +1684,15 @@ void AppController::updateGameLog()
             rank = 2;
         else if (level == QLatin1String("INFO"))
             rank = 3;
-        for (const QString &line : parsed) {
+        else if (level == QLatin1String("DEBUG"))
+            rank = 4;
+        QStringList kept;
+        for (const QString &line : std::as_const(parsed)) {
             const int lineRank = line.contains(QLatin1String("/ERROR]")) ? 1
                                : line.contains(QLatin1String("/WARN]"))  ? 2
                                : line.contains(QLatin1String("/INFO]"))  ? 3
                                : line.contains(QLatin1String("/DEBUG]")) ? 4
-                                                                  : 5;
+                                                                  : 0;
             if (lineRank <= rank)
                 kept.append(line);
         }
