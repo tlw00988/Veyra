@@ -4,6 +4,7 @@
 #include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/DownloadManager.h"
+#include "core/minecraft/VersionInstaller.h"
 #include "core/minecraft/VersionManifest.h"
 #include "core/minecraft/VersionMeta.h"
 #include "core/minecraft/ZipExtractor.h"
@@ -412,6 +413,7 @@ private slots:
     void downloadManagerRetriesOnServerError();
     void downloadManagerCancelRemovesPartial();
     void downloadManagerRejectsBadSha1();
+    void versionInstallerRepairLocalFilesOnly();
     void zipExtraction();
     void zipRejectsTraversal();
     void modrinthSearchParsing();
@@ -860,6 +862,72 @@ void TestCore::downloadManagerRejectsBadSha1()
     QVERIFY(finished.isEmpty());
     QVERIFY(manager.completedCount() == 0);
     QVERIFY(!QFileInfo::exists(destination));
+}
+
+void TestCore::versionInstallerRepairLocalFilesOnly()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+
+    // Empty inputs are ignored: nothing runs, nothing is created.
+    VersionInstaller idleInstaller;
+    idleInstaller.repair({}, QStringLiteral("repair-test"), VersionMeta{});
+    QVERIFY(!idleInstaller.isRunning());
+
+    // An installed version whose files are all there: the repair verifies
+    // the client jar and the asset index against their SHA-1 and finishes
+    // without touching the network at all.
+    const QByteArray indexJson = QByteArrayLiteral("{\"objects\":{}}");
+    const QString indexSha = QString::fromLatin1(
+        QCryptographicHash::hash(indexJson, QCryptographicHash::Sha1).toHex());
+    const QByteArray clientData("minecraft client bytes");
+    const QString clientSha = QString::fromLatin1(
+        QCryptographicHash::hash(clientData, QCryptographicHash::Sha1).toHex());
+
+    const QString assetsDir = Paths::assetsDir();
+    const QString versionsDir = Paths::versionsDir();
+    QVERIFY(QDir().mkpath(assetsDir + QStringLiteral("/indexes")));
+    QVERIFY(QDir().mkpath(versionsDir + QStringLiteral("/1.0")));
+    QFile indexFile(assetsDir + QStringLiteral("/indexes/test.json"));
+    QVERIFY(indexFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    indexFile.write(indexJson);
+    indexFile.close();
+    QFile clientFile(versionsDir + QStringLiteral("/1.0/1.0.jar"));
+    QVERIFY(clientFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    clientFile.write(clientData);
+    clientFile.close();
+
+    QJsonObject object;
+    object.insert(QStringLiteral("id"), QStringLiteral("1.0"));
+    object.insert(QStringLiteral("type"), QStringLiteral("release"));
+    object.insert(QStringLiteral("mainClass"), QStringLiteral("Main"));
+    object.insert(QStringLiteral("assetIndex"),
+                  QJsonObject{{QStringLiteral("id"), QStringLiteral("test")},
+                              {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:1/x")},
+                              {QStringLiteral("sha1"), indexSha},
+                              {QStringLiteral("size"), static_cast<double>(indexJson.size())}});
+    object.insert(QStringLiteral("downloads"),
+                  QJsonObject{{QStringLiteral("client"),
+                               QJsonObject{{QStringLiteral("url"),
+                                            QStringLiteral("http://127.0.0.1:1/nothing")},
+                                           {QStringLiteral("sha1"), clientSha},
+                                           {QStringLiteral("size"),
+                                            static_cast<double>(clientData.size())}}}});
+    const VersionMeta meta = VersionMeta::parseObject(object, nullptr);
+    QVERIFY(meta.isValid());
+
+    VersionInstaller installer;
+    QSignalSpy finishedSpy(&installer, &VersionInstaller::finished);
+    QVERIFY(finishedSpy.isValid());
+    installer.repair({}, QStringLiteral("repair-test"), meta);
+    QVERIFY(installer.isRunning());
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QCOMPARE(finishedSpy.first().first().toString(), QStringLiteral("repair-test"));
+    QVERIFY(!installer.isRunning());
+    // The natives directory of a version without separate native libraries
+    // still exists after the repair, so the launch check passes.
+    QVERIFY(QDir(versionsDir + QStringLiteral("/1.0/natives")).exists());
 }
 
 void TestCore::zipExtraction()

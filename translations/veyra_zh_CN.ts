@@ -390,6 +390,10 @@
         <translation>实例已就绪。</translation>
     </message>
     <message>
+        <source>The files of Minecraft are complete again.</source>
+        <translation>Minecraft 的文件已重新完整。</translation>
+    </message>
+    <message>
         <source>Could not create the instance.</source>
         <translation>无法创建实例。</translation>
     </message>
@@ -402,8 +406,16 @@
         <translation>正在安装 %1 加载器…</translation>
     </message>
     <message>
+        <source>The repair of the instance failed: %1</source>
+        <translation>实例修复失败：%1</translation>
+    </message>
+    <message>
         <source>Installation failed.</source>
         <translation>安装失败。</translation>
+    </message>
+    <message>
+        <source>The repair of the instance was canceled.</source>
+        <translation>实例修复已取消。</translation>
     </message>
     <message>
         <source>Installation canceled. Partial files are kept for retrying.</source>
@@ -570,22 +582,6 @@
         <translation>所选实例不存在。</translation>
     </message>
     <message>
-        <source>The Minecraft client jar is missing. Reinstall the instance.</source>
-        <translation>缺少 Minecraft 客户端 jar。请重新安装该实例。</translation>
-    </message>
-    <message>
-        <source>The assets directory is missing. Reinstall the instance.</source>
-        <translation>缺少资源目录。请重新安装该实例。</translation>
-    </message>
-    <message>
-        <source>The asset index is missing. Reinstall the instance.</source>
-        <translation>缺少资源索引。请重新安装该实例。</translation>
-    </message>
-    <message>
-        <source>The natives directory is missing. Reinstall the instance.</source>
-        <translation>缺少原生库目录。请重新安装该实例。</translation>
-    </message>
-    <message>
         <source>Looking for a Java runtime…</source>
         <translation>正在查找 Java 运行时…</translation>
     </message>
@@ -596,6 +592,14 @@
     <message>
         <source>Minecraft: Java Edition ownership has not been verified for this account.</source>
         <translation>尚未验证该账号的 Minecraft: Java Edition 权益。</translation>
+    </message>
+    <message>
+        <source>Another installation is running. Try again when it finishes.</source>
+        <translation>有另一个安装正在进行，等它结束后再试。</translation>
+    </message>
+    <message>
+        <source>Missing files of Minecraft %1 are being fetched again…</source>
+        <translation>正在补齐 Minecraft %1 缺失的文件…</translation>
     </message>
     <message>
         <source>The launch was canceled.</source>
@@ -2633,6 +2637,14 @@
     <message>
         <source>Preparing Minecraft %1 (%2)</source>
         <translation>正在准备 Minecraft %1（%2）</translation>
+    </message>
+    <message>
+        <source>Checking the files of Minecraft %1</source>
+        <translation>正在核对 Minecraft %1 的文件</translation>
+    </message>
+    <message>
+        <source>Fetching the version list entry of Minecraft %1</source>
+        <translation>正在获取 Minecraft %1 的版本信息</translation>
     </message>
     <message>
         <source>Fetching version metadata</source>

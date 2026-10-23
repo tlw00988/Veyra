@@ -357,6 +357,16 @@ AppController::AppController(QObject *parent)
     });
 
     connect(m_installer, &VersionInstaller::finished, this, [this](const QString &instanceId) {
+        // A repair finished: retry the launch that triggered it.
+        if (!m_repairInstanceId.isEmpty() && instanceId == m_repairInstanceId) {
+            const QString id = m_repairInstanceId;
+            m_repairInstanceId.clear();
+            m_launching = false;
+            emit launchingChanged();
+            setStatusMessage(tr("The files of Minecraft are complete again."));
+            playInstance(id);
+            return;
+        }
         if (instanceId != m_pendingInstallId)
             return;
         QString error;
@@ -406,10 +416,20 @@ AppController::AppController(QObject *parent)
         }
     });
     connect(m_installer, &VersionInstaller::failed, this, [this](const QString &error) {
+        if (!m_repairInstanceId.isEmpty()) {
+            m_repairInstanceId.clear();
+            failLaunch(tr("The repair of the instance failed: %1").arg(error));
+            return;
+        }
         setInstallError(error);
         setStatusMessage(tr("Installation failed."));
     });
     connect(m_installer, &VersionInstaller::canceled, this, [this] {
+        if (!m_repairInstanceId.isEmpty()) {
+            m_repairInstanceId.clear();
+            failLaunch(tr("The repair of the instance was canceled."));
+            return;
+        }
         m_installCanceled = true;
         emit installCanceledChanged();
         setStatusMessage(tr("Installation canceled. Partial files are kept for retrying."));
@@ -939,7 +959,15 @@ void AppController::playInstance(const QString &id)
     VersionMeta meta;
     QString error;
     if (!loadMetaForInstance(instance, &meta, &error)) {
-        setLaunchError(error);
+        // A missing or corrupted version JSON of a vanilla instance is not
+        // the end: it is fetched again from the manifest. The JSON of a mod
+        // loader belongs to the loader manager and keeps its own message.
+        const VersionSummary *summary =
+            m_versions->find(instance.value(QStringLiteral("minecraftVersion")).toString());
+        if (instance.value(QStringLiteral("launchVersionId")).toString().isEmpty() && summary)
+            beginRepair(id, *summary, meta);
+        else
+            setLaunchError(error);
         return;
     }
 
@@ -951,22 +979,17 @@ void AppController::playInstance(const QString &id)
     const QString clientJar = QDir(Paths::versionsDir())
                                    .filePath(clientVersionId + QLatin1Char('/')
                                              + clientVersionId + QStringLiteral(".jar"));
-    if (!QFileInfo::exists(clientJar)) {
-        setLaunchError(tr("The Minecraft client jar is missing. Reinstall the instance."));
-        return;
-    }
-    if (!QFileInfo(Paths::assetsDir()).isDir()) {
-        setLaunchError(tr("The assets directory is missing. Reinstall the instance."));
-        return;
-    }
     const QString assetIndexFile = QDir(Paths::assetsDir()).filePath(
         QStringLiteral("indexes/") + meta.assetIndex.id + QStringLiteral(".json"));
-    if (!QFileInfo::exists(assetIndexFile)) {
-        setLaunchError(tr("The asset index is missing. Reinstall the instance."));
-        return;
-    }
-    if (!QFileInfo(meta.nativesExtractionDir(gameDir)).isDir()) {
-        setLaunchError(tr("The natives directory is missing. Reinstall the instance."));
+    // The natives are extracted from the library archives while installing;
+    // they are re-extracted when they are gone. Everything that is missing
+    // is checked against its SHA-1 and fetched again before the game starts.
+    // The natives live next to the client jar under the shared versions
+    // directory, exactly like the installer and the launcher place them.
+    if (!QFileInfo::exists(clientJar) || !QFileInfo(Paths::assetsDir()).isDir()
+        || !QFileInfo::exists(assetIndexFile)
+        || !QFileInfo(meta.nativesExtractionDir(Paths::versionsDir())).isDir()) {
+        beginRepair(id, {}, meta);
         return;
     }
 
@@ -1001,6 +1024,25 @@ void AppController::playInstance(const QString &id)
     emit launchingChanged();
     setStatusMessage(tr("Preparing the account session…"));
     m_accounts->prepareLaunch(effectiveClientId(), m_settings->tenant());
+}
+
+// Something of an installed instance (the client jar, shared assets,
+// libraries or the extracted natives) is missing or broken. The repair
+// verifies every file against its SHA-1 and re-downloads only what is
+// really gone, then the launch is retried automatically.
+void AppController::beginRepair(const QString &id, const VersionSummary &summary,
+                                const VersionMeta &meta)
+{
+    if (m_installer->isRunning()) {
+        setLaunchError(tr("Another installation is running. Try again when it finishes."));
+        return;
+    }
+    const QString name = meta.id.isEmpty() ? summary.id : meta.id;
+    m_repairInstanceId = id;
+    m_installer->repair(summary, id, meta);
+    m_launching = true;
+    emit launchingChanged();
+    setStatusMessage(tr("Missing files of Minecraft %1 are being fetched again…").arg(name));
 }
 
 void AppController::continueLaunch(const AuthResult &result)

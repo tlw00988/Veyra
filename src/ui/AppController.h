@@ -217,6 +217,7 @@ private:
     QString findJavaForMajor(int requiredMajor, QString *error) const;
     bool loadMetaForInstance(const QVariantMap &instance, VersionMeta *meta,
                              QString *error) const;
+    void beginRepair(const QString &id, const VersionSummary &summary, const VersionMeta &meta);
     void continueLaunch(const AuthResult &result);
     void continuePlayInstance();
     void failLaunch(const QString &error);
@@ -305,4 +306,6 @@ private:
     bool m_installLoaderPending = false;
 
     QString m_pendingLaunchId;
+    // An instance that is being repaired before (re)launching it.
+    QString m_repairInstanceId;
 };

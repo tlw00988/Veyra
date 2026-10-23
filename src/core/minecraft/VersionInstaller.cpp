@@ -63,7 +63,6 @@ void VersionInstaller::install(const VersionSummary &summary, const QString &ins
     m_meta = {};
     m_assetIndexObject = {};
     m_requiredJava = 8;
-
     // The assets, the libraries and the version jars are the same for every
     // instance, so they are stored once and passed to the game with the
     // launch arguments.
@@ -93,6 +92,54 @@ void VersionInstaller::install(const VersionSummary &summary, const QString &ins
     emit logMessage(tr("Preparing Minecraft %1 (%2)").arg(summary.id, summary.type));
 
     startMetadataDownload();
+}
+
+void VersionInstaller::repair(const VersionSummary &summary, const QString &instanceId,
+                              const VersionMeta &meta)
+{
+    if (m_running || (meta.id.isEmpty() && summary.id.isEmpty()))
+        return;
+
+    m_summary = summary;
+    m_instanceId = instanceId;
+    m_meta = meta;
+    m_assetIndexObject = {};
+    m_cancelRequested = false;
+    m_requiredJava = meta.isValid() ? meta.javaMajorVersion : 8;
+
+    m_versionsDir = Paths::versionsDir();
+    m_librariesDir = Paths::librariesDir();
+    m_assetsDir = Paths::assetsDir();
+    QString shareError;
+    if (!Paths::ensureGameDirs(&shareError))
+        emit logMessage(tr("Note: %1").arg(shareError));
+
+    // All shared directories, also while the local metadata is reused:
+    // the asset index lands in assets/indexes/, the natives go under
+    // versions/<client version>/natives/.
+    const QString clientId = m_meta.clientVersionId.isEmpty() ? m_meta.id : m_meta.clientVersionId;
+    QDir().mkpath(QDir(m_versionsDir).filePath(meta.id));
+    QDir().mkpath(m_librariesDir);
+    QDir().mkpath(QDir(m_assetsDir).filePath(QStringLiteral("indexes")));
+    QDir().mkpath(QDir(m_assetsDir).filePath(QStringLiteral("objects")));
+    if (!clientId.isEmpty())
+        QDir().mkpath(QDir(m_versionsDir).filePath(clientId));
+
+    // No ".veyra-installing" marker: the instance carries its own metadata
+    // already and is not a fresh installation.
+    m_running = true;
+    setProgress(0.0);
+    emit runningChanged();
+    emit logMessage(meta.isValid()
+                        ? tr("Checking the files of Minecraft %1").arg(meta.id)
+                        : tr("Fetching the version list entry of Minecraft %1").arg(summary.id));
+
+    // The existing metadata is reused; otherwise it is fetched with the
+    // summary and verified against its SHA-1 first.
+    if (meta.isValid())
+        startLibrariesDownload();
+    else
+        startMetadataDownload();
 }
 
 void VersionInstaller::cancel()
@@ -248,7 +295,11 @@ void VersionInstaller::onDownloadsFinished()
 void VersionInstaller::startLibrariesDownload()
 {
     const Platform platform = Platform::current();
-    const QString versionDir = QDir(m_versionsDir).filePath(m_meta.id);
+    // The client jar lives in the directory of its own version; the version
+    // of a mod loader inherits it, so the merged metadata points at the
+    // version that owns the client.
+    const QString clientId = m_meta.clientVersionId.isEmpty() ? m_meta.id : m_meta.clientVersionId;
+    const QString versionDir = QDir(m_versionsDir).filePath(clientId);
     QVector<DownloadRequest> requests;
     QSet<QString> destinations;
 
@@ -272,7 +323,7 @@ void VersionInstaller::startLibrariesDownload()
 
     DownloadRequest client;
     client.url = m_meta.client.url;
-    client.destination = QDir(versionDir).filePath(m_meta.id + QStringLiteral(".jar"));
+    client.destination = QDir(versionDir).filePath(clientId + QStringLiteral(".jar"));
     client.sha1 = m_meta.client.sha1;
     client.size = m_meta.client.size;
     if (!destinations.contains(client.destination)) {

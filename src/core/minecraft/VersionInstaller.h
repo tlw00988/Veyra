@@ -20,6 +20,12 @@ public:
     ~VersionInstaller() override;
 
     void install(const VersionSummary &summary, const QString &instanceId);
+    // An already installed version is missing files: verifies every file
+    // against its SHA-1 and re-downloads (and re-extracts) only what is
+    // really gone. When the metadata is valid it is reused; otherwise it is
+    // fetched fresh from the summary (a missing or corrupted version JSON).
+    void repair(const VersionSummary &summary, const QString &instanceId,
+                const VersionMeta &meta);
     void cancel();
 
     QString stage() const;

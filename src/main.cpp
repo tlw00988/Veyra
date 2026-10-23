@@ -237,8 +237,7 @@ int main(int argc, char *argv[])
         // Optionally install a vanilla version under a fixed instance name,
         // for smoke tests of the whole download pipeline. The install waits
         // for the version list because it is downloaded asynchronously.
-        const QString installVersion = qEnvironmentVariable("VEYRA_INSTALL_VERSION");
-        if (!installVersion.isEmpty()) {
+        const QString installVersion = qEnvironmentVariable("VEYRA_INSTALL_VERSION");        if (!installVersion.isEmpty()) {
             auto *poll = new QTimer(&app);
             poll->setInterval(500);
             int tries = 0;
@@ -254,6 +253,16 @@ int main(int argc, char *argv[])
             });
             poll->start();
         }
+
+        // Optionally start an instance, for smoke tests of the pre-launch
+        // checks (for example the automatic repair of missing files).
+        const QString playId = qEnvironmentVariable("VEYRA_PLAY_INSTANCE");
+        if (!playId.isEmpty()) {
+            QTimer::singleShot(800, &app, [&controller, playId] {
+                controller.playInstance(playId);
+            });
+        }
+
         // The delay lets the screenshot catch a running download.
         const QString delayText = qEnvironmentVariable("VEYRA_SCREENSHOT_DELAY_MS");
         const int delay = delayText.isEmpty() ? 6000 : delayText.toInt();
