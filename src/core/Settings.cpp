@@ -5,8 +5,6 @@
 #include <QDir>
 #include <QFile>
 
-#include <unistd.h>
-
 namespace {
 constexpr int kDefaultMemoryMb = 4096;
 constexpr int kMinMemoryMb = 512;
