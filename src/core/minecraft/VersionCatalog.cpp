@@ -34,6 +34,7 @@ bool isAprilFoolsVersion(const QString &id)
         QStringLiteral("23w13a_or_b"),                       // 2023 Voting
         QStringLiteral("24w14potato"),                       // 2024
         QStringLiteral("25w14craftmine"),                    // 2025
+        QStringLiteral("26w14a"),                            // 2026 Herdcraft
     };
     return known.contains(id);
 }

@@ -1766,6 +1766,8 @@ void TestCore::versionCatalogAprilFoolsFlag()
              "sha1": "b", "releaseTime": "2026-09-01T10:00:00+00:00"},
             {"id": "24w14potato", "type": "snapshot", "url": "https://example/p.json",
              "sha1": "c", "releaseTime": "2024-04-01T10:00:00+00:00"},
+            {"id": "26w14a", "type": "snapshot", "url": "https://example/h.json",
+             "sha1": "e", "releaseTime": "2026-04-01T10:00:00+00:00"},
             {"id": "b1.7.3", "type": "old_beta", "url": "https://example/b.json",
              "sha1": "d", "releaseTime": "2011-07-08T10:00:00+00:00"}
         ]
@@ -1782,14 +1784,13 @@ void TestCore::versionCatalogAprilFoolsFlag()
     QVERIFY(catalog.hasData());
 
     const QVariantList versions = catalog.versions();
-    QCOMPARE(versions.size(), 4);
+    QCOMPARE(versions.size(), 5);
     for (const QVariant &value : versions) {
         const QVariantMap item = value.toMap();
         const bool april = item.value(QStringLiteral("isAprilFools")).toBool();
-        if (item.value(QStringLiteral("id")).toString() == QLatin1String("24w14potato"))
-            QVERIFY(april);
-        else
-            QVERIFY(!april);
+        const QString id = item.value(QStringLiteral("id")).toString();
+        QCOMPARE(april, id == QLatin1String("24w14potato")
+                            || id == QLatin1String("26w14a"));
     }
 }
 
