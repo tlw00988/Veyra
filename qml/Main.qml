@@ -418,14 +418,24 @@ ApplicationWindow {
                 }
             }
 
-            footer: RowLayout {
-                spacing: theme.spaceS
+            footer: Item {
+                implicitHeight: footerRow10.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    id: footerRow10
+                    anchors.fill: parent
+                    anchors.leftMargin: theme.spaceL
+                    anchors.rightMargin: theme.spaceL
+                    anchors.bottomMargin: theme.spaceL / 2
+                    anchors.topMargin: theme.spaceS
+                    spacing: theme.spaceS
 
-                AppButton {
-                    label: qsTr("Cancel")
-                    onClicked: profileDialog.close()
+                    Item { Layout.fillWidth: true }
+
+                    AppButton {
+                        label: qsTr("Cancel")
+                        onClicked: profileDialog.close()
+                    }
                 }
             }
         }
@@ -468,24 +478,34 @@ ApplicationWindow {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
-            Item { Layout.fillWidth: true }
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: quitDialog.close()
-            }
-            AppButton {
-                label: app.gameRunning ? qsTr("Stop game and quit")
-                                       : qsTr("Cancel installation and quit")
-                variant: "destructive"
-                onClicked: {
-                    if (app.gameRunning)
-                        app.stopGame();
-                    else
-                        app.cancelInstall();
-                    window.allowClose = true;
-                    window.close();
+        footer: Item {
+            implicitHeight: footerRow11.implicitHeight + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: footerRow11
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+                Item { Layout.fillWidth: true }
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: quitDialog.close()
+                }
+                AppButton {
+                    label: app.gameRunning ? qsTr("Stop game and quit")
+                                           : qsTr("Cancel installation and quit")
+                    variant: "destructive"
+                    onClicked: {
+                        if (app.gameRunning)
+                            app.stopGame();
+                        else
+                            app.cancelInstall();
+                        window.allowClose = true;
+                        window.close();
+                    }
                 }
             }
         }

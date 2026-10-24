@@ -516,21 +516,31 @@ ScrollView {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow8.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow8
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Copy")
-                iconName: "edit-copy"
-                onClicked: app.copyText(app.loaderInstallerLog)
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Close")
-                variant: "primary"
-                onClicked: loaderLogDialog.close()
+                AppButton {
+                    label: qsTr("Copy")
+                    iconName: "edit-copy"
+                    onClicked: app.copyText(app.loaderInstallerLog)
+                }
+
+                AppButton {
+                    label: qsTr("Close")
+                    variant: "primary"
+                    onClicked: loaderLogDialog.close()
+                }
             }
         }
     }
@@ -841,14 +851,24 @@ ScrollView {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow9.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow9
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Close")
-                onClicked: detailsDialog.close()
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Close")
+                    onClicked: detailsDialog.close()
+                }
             }
         }
     }

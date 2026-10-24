@@ -1079,37 +1079,47 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow1.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow1
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: installDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Install")
-                iconName: "download"
-                variant: "primary"
-                enabled: installDialog.options.length > 0
-                         && !app.versions.loading
-                         && !app.installer.running
-                onClicked: {
-                    if (versionCombo.currentIndex < 0)
-                        return;
-                    var version = versionCombo.model[versionCombo.currentIndex];
-                    installDialog.close();
-                    var loaderType = loaderCombo.currentIndex > 0
-                                     ? page.loaderTypes[loaderCombo.currentIndex] : "";
-                    var loaderVersion = "";
-                    if (loaderVersionCombo.currentIndex >= 0) {
-                        var entry = loaderVersionCombo.model[loaderVersionCombo.currentIndex];
-                        if (entry)
-                            loaderVersion = entry.version;
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: installDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Install")
+                    iconName: "download"
+                    variant: "primary"
+                    enabled: installDialog.options.length > 0
+                             && !app.versions.loading
+                             && !app.installer.running
+                    onClicked: {
+                        if (versionCombo.currentIndex < 0)
+                            return;
+                        var version = versionCombo.model[versionCombo.currentIndex];
+                        installDialog.close();
+                        var loaderType = loaderCombo.currentIndex > 0
+                                         ? page.loaderTypes[loaderCombo.currentIndex] : "";
+                        var loaderVersion = "";
+                        if (loaderVersionCombo.currentIndex >= 0) {
+                            var entry = loaderVersionCombo.model[loaderVersionCombo.currentIndex];
+                            if (entry)
+                                loaderVersion = entry.version;
+                        }
+                        app.startInstall(version.id, nameField.text, loaderType, loaderVersion);
                     }
-                    app.startInstall(version.id, nameField.text, loaderType, loaderVersion);
                 }
             }
         }
@@ -1150,21 +1160,31 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
-            Item { Layout.fillWidth: true }
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: removeDialog.close()
-            }
-            AppButton {
-                label: qsTr("Remove")
-                iconName: "edit-delete"
-                variant: "destructive"
-                onClicked: {
-                    var id = page.removeId;
-                    removeDialog.close();
-                    app.removeInstance(id);
+        footer: Item {
+            implicitHeight: footerRow2.implicitHeight + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: footerRow2
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+                Item { Layout.fillWidth: true }
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: removeDialog.close()
+                }
+                AppButton {
+                    label: qsTr("Remove")
+                    iconName: "edit-delete"
+                    variant: "destructive"
+                    onClicked: {
+                        var id = page.removeId;
+                        removeDialog.close();
+                        app.removeInstance(id);
+                    }
                 }
             }
         }
@@ -1279,24 +1299,34 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow3.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow3
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: modpackDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Import")
-                iconName: "document-import"
-                variant: "primary"
-                enabled: modpackPath.text.trim().length > 0 && !app.installer.running
-                onClicked: {
-                    modpackDialog.close();
-                    app.importModpack(modpackPath.text.trim(), modpackName.text.trim());
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: modpackDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Import")
+                    iconName: "document-import"
+                    variant: "primary"
+                    enabled: modpackPath.text.trim().length > 0 && !app.installer.running
+                    onClicked: {
+                        modpackDialog.close();
+                        app.importModpack(modpackPath.text.trim(), modpackName.text.trim());
+                    }
                 }
             }
         }
@@ -1342,23 +1372,33 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow4.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow4
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: renameDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Rename")
-                variant: "primary"
-                enabled: renameField.text.trim().length > 0
-                onClicked: {
-                    if (app.renameInstance(page.active.instanceId, renameField.text))
-                        renameDialog.close();
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: renameDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Rename")
+                    variant: "primary"
+                    enabled: renameField.text.trim().length > 0
+                    onClicked: {
+                        if (app.renameInstance(page.active.instanceId, renameField.text))
+                            renameDialog.close();
+                    }
                 }
             }
         }
@@ -1405,23 +1445,33 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow5.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                id: footerRow5
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: duplicateDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Duplicate")
-                variant: "primary"
-                enabled: duplicateField.text.trim().length > 0
-                onClicked: {
-                    duplicateDialog.close();
-                    app.duplicateInstance(page.active.instanceId, duplicateField.text);
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: duplicateDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Duplicate")
+                    variant: "primary"
+                    enabled: duplicateField.text.trim().length > 0
+                    onClicked: {
+                        duplicateDialog.close();
+                        app.duplicateInstance(page.active.instanceId, duplicateField.text);
+                    }
                 }
             }
         }
@@ -1468,29 +1518,39 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow6.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            AppButton {
-                label: qsTr("Browse…")
-                iconName: "document-open"
-                onClicked: exportFileDialog.open()
-            }
+            RowLayout {
+                id: footerRow6
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            Item { Layout.fillWidth: true }
+                AppButton {
+                    label: qsTr("Browse…")
+                    iconName: "document-open"
+                    onClicked: exportFileDialog.open()
+                }
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: exportDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Export")
-                variant: "primary"
-                enabled: exportField.text.trim().length > 0 && !app.transfers.running
-                onClicked: {
-                    exportDialog.close();
-                    app.exportInstance(page.active.instanceId, exportField.text.trim());
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: exportDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Export")
+                    variant: "primary"
+                    enabled: exportField.text.trim().length > 0 && !app.transfers.running
+                    onClicked: {
+                        exportDialog.close();
+                        app.exportInstance(page.active.instanceId, exportField.text.trim());
+                    }
                 }
             }
         }
@@ -1537,29 +1597,39 @@ Item {
             }
         }
 
-        footer: RowLayout {
-            spacing: theme.spaceS
+        footer: Item {
+            implicitHeight: footerRow7.implicitHeight + theme.spaceS + theme.spaceL / 2
 
-            AppButton {
-                label: qsTr("Browse…")
-                iconName: "document-open"
-                onClicked: importInstanceFileDialog.open()
-            }
+            RowLayout {
+                id: footerRow7
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
 
-            Item { Layout.fillWidth: true }
+                AppButton {
+                    label: qsTr("Browse…")
+                    iconName: "document-open"
+                    onClicked: importInstanceFileDialog.open()
+                }
 
-            AppButton {
-                label: qsTr("Cancel")
-                onClicked: importInstanceDialog.close()
-            }
+                Item { Layout.fillWidth: true }
 
-            AppButton {
-                label: qsTr("Import")
-                variant: "primary"
-                enabled: importInstanceField.text.trim().length > 0 && !app.transfers.running
-                onClicked: {
-                    importInstanceDialog.close();
-                    app.importInstance(importInstanceField.text.trim(), "");
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: importInstanceDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Import")
+                    variant: "primary"
+                    enabled: importInstanceField.text.trim().length > 0 && !app.transfers.running
+                    onClicked: {
+                        importInstanceDialog.close();
+                        app.importInstance(importInstanceField.text.trim(), "");
+                    }
                 }
             }
         }
