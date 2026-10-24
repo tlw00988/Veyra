@@ -26,12 +26,13 @@ sudo pacman -S --needed base-devel cmake ninja zlib \
 
 ### Build dependencies (Windows)
 
-* **Qt 6.5+** (online installer: Qt 6.x → MSVC or MinGW) and **CMake** and **Ninja**, either from
-  the Qt installer or from `winget install Kitware.CMake Ninja-build.Ninja`.
+* **Qt 6.5+** (online installer: Qt 6.x → MSVC or MinGW) and **CMake** (the one bundled with
+  Visual Studio or Qt works), plus **Ninja** if you use the `-G Ninja` commands below.
 * MSVC (Visual Studio 2022 + the "Desktop development with C++" workload) **or** the MinGW
   toolchain that ships with Qt.
-* `zlib` — build it from source or take it from [vcpkg](https://vcpkg.io)
-  (`vcpkg install zlib:x64-windows`), then point CMake at the toolchain file:
+* `zlib` — not needed as a system package: when CMake finds no zlib it downloads and builds the
+  official zlib 1.3.1 automatically. To use a controlled zlib instead, install one via
+  [vcpkg](https://vcpkg.io) (`vcpkg install zlib:x64-windows`) and configure with
   `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`.
 
 ### Runtime
@@ -93,13 +94,22 @@ cmake --build build-release -j"$(nproc)"
 ```
 
 Windows (in a *Native Tools Command Prompt* / Qt MinGW shell; packaging in one
-step with `dist/windows/package.ps1`):
+step with `dist/windows/package.ps1`). Either with Ninja:
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 dist/windows/package.ps1 -BuildDir build -OutDir dist/windows/out
+```
+
+or with the default Visual Studio generator (the executable then lands in
+`build/Release/`, which the packaging script finds on its own):
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release -j
+dist/windows/package.ps1 -BuildDir build
 ```
 
 The packaging script deploys the Qt runtime with `windeployqt` into a single

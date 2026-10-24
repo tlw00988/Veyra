@@ -16,10 +16,18 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$exe = Join-Path $repo "$BuildDir/veyra.exe"
-if (-not (Test-Path $exe)) {
-    throw "veyra.exe was not found at $exe - build it first (cmake --build $BuildDir)."
+# Ninja puts veyra.exe into the build root, the Visual Studio generator into
+# a per-configuration folder below it. Release layouts win over Debug.
+$exeCandidates = @("veyra.exe", "Release/veyra.exe", "RelWithDebInfo/veyra.exe",
+                   "Debug/veyra.exe") |
+    ForEach-Object { Join-Path $repo "$BuildDir/$_" } |
+    Where-Object { Test-Path $_ }
+$exe = $exeCandidates | Select-Object -First 1
+if (-not $exe) {
+    throw "veyra.exe was not found below $BuildDir - build it first (cmake --build $BuildDir --config Release)."
 }
+$config = if ($exe -like "*\Debug\*") { "debug" } else { "release" }
+Write-Host "Packaging $exe"
 
 $windeployqt = Get-Command windeployqt -ErrorAction SilentlyContinue
 if (-not $windeployqt) {
@@ -37,7 +45,7 @@ Copy-Item $exe $staging
 # --compiler-runtime copies the MinGW DLLs (libgcc, libstdc++); for an MSVC
 # build windeployqt skips it on its own. --qmldir makes the QML plugins and
 # the Quick Controls style land in the package.
-& $windeployqt.Source --release --compiler-runtime --qmldir (Join-Path $repo "qml") `
+& $windeployqt.Source --$config --compiler-runtime --qmldir (Join-Path $repo "qml") `
     (Join-Path $staging "veyra.exe")
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE." }
 

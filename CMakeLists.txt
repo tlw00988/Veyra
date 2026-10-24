@@ -18,7 +18,23 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     QuickControls2
     Test
 )
-find_package(ZLIB REQUIRED)
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+    # No system zlib — the normal case on Windows. Fetch and build the
+    # official zlib release, so a fresh checkout configures with nothing
+    # but Qt installed. A zlib from vcpkg, the system or anywhere else in
+    # the CMake prefix path is picked up first when present.
+    message(STATUS "No system zlib found - fetching zlib 1.3.1")
+    include(FetchContent)
+    FetchContent_Declare(zlib
+        URL https://zlib.net/zlib-1.3.1.tar.gz
+             https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+        URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+    FetchContent_MakeAvailable(zlib)
+    if(NOT TARGET ZLIB::ZLIB)
+        add_library(ZLIB::ZLIB ALIAS zlib)
+    endif()
+endif()
 
 # The linguist tools compile the translation files. They are part of the
 # "qt6-tools" package on Arch.
