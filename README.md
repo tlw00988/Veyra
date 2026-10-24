@@ -1,7 +1,7 @@
 # Veyra Launcher
 
 A native desktop launcher for **Minecraft: Java Edition**, written for Linux (Arch / KDE Plasma / Wayland)
-in C++20 with Qt 6 (QML). It manages Minecraft versions and instances, detects Java runtimes,
+and Windows in C++20 with Qt 6 (QML). It manages Minecraft versions and instances, detects Java runtimes,
 signs in with a Microsoft account (or plays offline), installs mods from **Modrinth**, imports
 **modpacks** and launches the game.
 
@@ -24,12 +24,24 @@ sudo pacman -S --needed base-devel cmake ninja zlib \
 * `qt6-tools` → the linguist tools (`lupdate`, `lrelease`) that compile the translation files.
   Without them the build still works, the interface simply stays in English.
 
+### Build dependencies (Windows)
+
+* **Qt 6.5+** (online installer: Qt 6.x → MSVC or MinGW) and **CMake** and **Ninja**, either from
+  the Qt installer or from `winget install Kitware.CMake Ninja-build.Ninja`.
+* MSVC (Visual Studio 2022 + the "Desktop development with C++" workload) **or** the MinGW
+  toolchain that ships with Qt.
+* `zlib` — build it from source or take it from [vcpkg](https://vcpkg.io)
+  (`vcpkg install zlib:x64-windows`), then point CMake at the toolchain file:
+  `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`.
+
 ### Runtime
 
 * A Java runtime for the game itself (Java 21+ for recent versions; the launcher detects and lists
   every JDK/JRE it finds).
 * Optional but recommended: `breeze-icons` (symbolic icons) and `kdeglobals` from the KDE Plasma
-  framework for the semantic accent colours.
+  framework for the semantic accent colours. On Windows the interface icons come from a Breeze
+  copy that is embedded in the executable, and the colours fall back to the light/dark mode of
+  the system.
 
 ### Microsoft sign-in (optional)
 
@@ -80,6 +92,21 @@ cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release -j"$(nproc)"
 ```
 
+Windows (in a *Native Tools Command Prompt* / Qt MinGW shell; packaging in one
+step with `dist/windows/package.ps1`):
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+dist/windows/package.ps1 -BuildDir build -OutDir dist/windows/out
+```
+
+The packaging script deploys the Qt runtime with `windeployqt` into a single
+folder and zips it. The release executable carries its icon and version
+information from `src/veyra.rc.in` and runs without a console window; started
+from a terminal, it attaches to it and keeps logging to it.
+
 ### Environment variables
 
 | Variable | Meaning |
@@ -89,6 +116,7 @@ cmake --build build-release -j"$(nproc)"
 | `VEYRA_CACHE_DIR` | Overrides the cache directory (default `<data>/cache`) |
 | `VEYRA_MS_CLIENT_ID` | Microsoft public-client application ID (overrides the setting) |
 | `VEYRA_MS_TENANT` | Microsoft identity tenant (`consumers`, `common` or a tenant GUID) |
+| `VEYRA_NO_START_MENU` | (Windows) set to any value to skip the Start Menu shortcut |
 | `http_proxy` / `https_proxy` / `all_proxy` | Proxy for every download of the launcher. The same proxy is passed to the Java installer of Forge and NeoForge, because Java does not read these variables itself |
 | `no_proxy` | Hosts that are reached without the proxy |
 | `QT_ASSUME_STDERR_HAS_CONSOLE=1` | Show Qt warnings on stderr instead of the journal |
@@ -132,6 +160,12 @@ cmake --build build-release -j"$(nproc)"
 The layout follows the one of the official launcher: the shared game data sits at the top
 (`assets`, `libraries`, `versions`) and every instance is a directory in `versions` that holds
 the data of the game itself (the mods, the worlds, the configuration).
+
+**Windows is portable by default** (the PCL/HMCL convention): when the directory of
+`veyra.exe` is writable, the whole data tree lives next to the executable in `<exe>/data`
+(with the settings in `<exe>/data/config`), so the launcher can be moved or copied with all of
+its instances. From a read-only location (Program Files) it automatically uses
+`%APPDATA%\Veyra\veyra` instead. `VEYRA_DATA_DIR` / `VEYRA_CONFIG_DIR` override both.
 
 **Version isolation.** Every instance owns its game data: worlds (`saves`), mods, configuration,
 resource packs, shader packs and the options file never leave the instance. Since an instance is
@@ -389,7 +423,10 @@ directories of the instance and create them when they do not exist yet.
   does not need a request at all.
 * The skin of a third party account was not verified in the game, because the launcher was not
   started with that account.
-* Installer of the game on non-Linux platforms (the current target is Linux only).
+* Installer of the game on non-Linux platforms (the game installation itself is platform
+  independent; the platform-specific integration — Java detection via the registry, available
+  memory via `GlobalMemoryStatusEx`, Start Menu shortcut, portable data layout — is implemented,
+  but was not yet verified on a real Windows machine).
 
 
 
@@ -491,8 +528,10 @@ ctest --test-dir build --output-on-failure
 ---
 
 ## 11. Known limitations
-* Linux only. The platform detection is implemented for Linux; other platforms are not supported
-  yet.
+* Windows support is implemented but was developed without a Windows machine: the registry-based
+  Java detection, `GlobalMemoryStatusEx` memory detection, the Start Menu shortcut, the portable
+  data layout and the icon/version resource compile only on Windows and have not been verified
+  end-to-end there yet. The Windows-specific code is isolated in `#if defined(Q_OS_WIN)` blocks.
 * The Microsoft sign-in needs your own Azure application ID (see §1); Veyra ships without one.
 * Forge and NeoForge are installed by running their official installer, which needs a Java
   runtime and writes into the game directory.
@@ -502,4 +541,6 @@ ctest --test-dir build --output-on-failure
 * The native file dialog of Qt needs a desktop entry for the application. Veyra writes it into
   `~/.local/share/applications/veyra.desktop` on the first start (a system wide entry is never
   shadowed); it is also installed to `share/applications` by `cmake --install`. Without it the file
-  dialog falls back to the path field.
+  dialog falls back to the path field. On Windows the equivalent Start Menu shortcut
+  (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Veyra Launcher.lnk`) is written on the first
+  start instead; `VEYRA_NO_START_MENU` skips it.

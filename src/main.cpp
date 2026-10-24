@@ -3,10 +3,12 @@
 #include "core/auth/AccountManager.h"
 #include "ui/AppController.h"
 #include "ui/IconImageProvider.h"
+#include "ui/StartMenuShortcut.h"
 #include "ui/Theme.h"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
@@ -21,11 +23,17 @@
 
 #include <QUrl>
 
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
+
 namespace {
 
+#if !defined(Q_OS_WIN)
 // The desktop entry is needed for the XDG desktop portal (the native file
 // dialog) and for the entry in the application menu. It is written into the
-// user directory when it is missing.
+// user directory when it is missing. Windows uses a Start Menu shortcut
+// instead (see StartMenuShortcut).
 void ensureDesktopEntry()
 {
     const QString fileName = QStringLiteral("veyra.desktop");
@@ -58,11 +66,21 @@ void ensureDesktopEntry()
     destination.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup
                                | QFile::ReadOther);
 }
+#endif // !Q_OS_WIN
 
 } // namespace
 
 int main(int argc, char *argv[])
 {
+#if defined(Q_OS_WIN)
+    // The release build runs as a GUI-subsystem program without a console.
+    // When it is started from one (cmd, PowerShell, a terminal), it attaches
+    // to it so the log output stays visible.
+    if (!GetConsoleWindow() && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONERR$", "w", stderr);
+    }
+#endif
     QGuiApplication app(argc, argv);
     // Terminal output gets a stamp: most of the launcher's INFO messages end
     // up without a category, so a plain "[hh:mm:ss] message" reads best.
@@ -82,6 +100,11 @@ int main(int argc, char *argv[])
         qInfo().noquote() << QStringLiteral("Network proxy from the environment: %1:%2")
                                  .arg(proxy.hostName()).arg(proxy.port());
     }
+    // The embedded Breeze copy is the last resort for every icon lookup:
+    // the theme of the desktop wins, the embedded icons fill the gaps
+    // (all of them, on Windows, where no icon theme exists).
+    QIcon::setFallbackSearchPaths({QStringLiteral(":/icons/breeze")});
+#if !defined(Q_OS_WIN)
     // Qt's offscreen/minimal platforms often leave the icon theme unset. Use
     // the system icon directories and Breeze as a fallback without overriding
     // KDE's selected theme or accent color.
@@ -96,10 +119,16 @@ int main(int argc, char *argv[])
             iconPaths.append(path);
     }
     QIcon::setThemeSearchPaths(iconPaths);
+#endif
     if (QIcon::themeName().isEmpty())
         QIcon::setThemeName(QStringLiteral("breeze"));
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("applications-games")));
+#if defined(Q_OS_WIN)
+    // A Start Menu entry is the Windows equivalent of the XDG desktop entry.
+    StartMenuShortcut::ensure();
+#else
     ensureDesktopEntry();
+#endif
 
     // The style stays whatever the Qt environment picks (the default style
     // respects the desktop integration of the platform).

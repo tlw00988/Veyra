@@ -11,17 +11,31 @@
 
 namespace {
 
-// A healthy game reports 0. A game asked to stop through SIGTERM reports
-// 128+15=143 (the JVM runs its shutdown hooks first) or dies of the signal,
-// which Qt surfaces as a crashed exit with the signal number as the code.
-// Both cases are orderly shutdowns, not crashes.
-bool isOrderlyExit(int exitCode, QProcess::ExitStatus status)
+// A healthy game reports 0. On Unix a game asked to stop through SIGTERM
+// reports 128+15=143 (the JVM runs its shutdown hooks first) or dies of the
+// signal, which Qt surfaces as a crashed exit with the signal number as the
+// code. Both cases are orderly shutdowns, not crashes. On Windows
+// QProcess::terminate() posts a close request: the JVM runs its shutdown
+// hooks and exits with 0 or 1; a console control event of the JVM surfaces
+// as the status code 0xC000013A.
+bool isOrderlyExit(int exitCode, QProcess::ExitStatus status, bool stopRequested)
 {
+#if defined(Q_OS_WIN)
+    if (stopRequested) {
+        if (status == QProcess::NormalExit && (exitCode == 0 || exitCode == 1))
+            return true;
+        if (exitCode == 3221225786) // STATUS_CONTROL_C_EXIT
+            return true;
+    }
+    return status == QProcess::NormalExit && exitCode == 0;
+#else
+    Q_UNUSED(stopRequested);
     if (exitCode == 128 + SIGTERM)
         return true;
     if (status == QProcess::CrashExit && exitCode == SIGTERM)
         return true;
     return status == QProcess::NormalExit && exitCode == 0;
+#endif
 }
 
 } // namespace
@@ -62,9 +76,9 @@ GameLauncher::GameLauncher(QObject *parent)
                 m_killTimer->stop();
                 m_exitCode = exitCode;
                 // A nonzero exit code is an orderly termination of a broken
-                // run, but it is not a normal exit; a SIGTERM shutdown of
-                // the JVM (exit code 143) is an orderly stop, though.
-                const bool normal = isOrderlyExit(exitCode, status);
+                // run, but it is not a normal exit; a stop the user asked
+                // for is an orderly exit, though.
+                const bool normal = isOrderlyExit(exitCode, status, m_stopRequested);
                 m_normalExit = normal;
                 setRunning(false);
                 // The last buffered output (an unfinished XML event for
@@ -240,6 +254,7 @@ bool GameLauncher::launch(const LaunchPlan &plan, const QString &logFilePath)
     m_exitCode = 0;
     m_normalExit = false;
     m_startFailed = false;
+    m_stopRequested = false;
     m_launching = true;
     m_logText.clear();
     m_outputParser = GameLog::LogStreamParser();
@@ -283,7 +298,8 @@ void GameLauncher::stop()
     if (m_process.state() == QProcess::NotRunning)
         return;
     setState(tr("Stopping…"));
-    appendLog(tr("Stopping Minecraft (SIGTERM)."));
+    appendLog(tr("Stopping Minecraft."));
+    m_stopRequested = true;
     m_process.terminate();
     m_killTimer->start(10000);
 }

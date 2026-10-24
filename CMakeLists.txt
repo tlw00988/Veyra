@@ -121,6 +121,8 @@ add_executable(veyra
     src/ui/Theme.cpp
     src/ui/IconImageProvider.h
     src/ui/IconImageProvider.cpp
+    src/ui/StartMenuShortcut.h
+    src/ui/StartMenuShortcut.cpp
 )
 
 target_link_libraries(veyra PRIVATE
@@ -129,6 +131,19 @@ target_link_libraries(veyra PRIVATE
     Qt6::Quick
     Qt6::QuickControls2
 )
+
+if(WIN32)
+    # The Windows executable carries its icon and version information in a
+    # compiled resource. GUI subsystem in release (no extra console window),
+    # console subsystem in debug builds; the launcher additionally attaches
+    # to the console it was started from (see main.cpp).
+    enable_language(RC)
+    set(VEYRA_ICO_PATH "${CMAKE_CURRENT_SOURCE_DIR}/data/veyra.ico")
+    configure_file(src/veyra.rc.in ${CMAKE_CURRENT_BINARY_DIR}/veyra.rc @ONLY)
+    target_sources(veyra PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/veyra.rc)
+    set_target_properties(veyra PROPERTIES WIN32_EXECUTABLE $<NOT:$<CONFIG:Debug>>)
+    target_link_libraries(veyra PRIVATE ole32 uuid)
+endif()
 
 if(Qt6LinguistTools_FOUND)
     # One translation for Chinese is maintained by lupdate: the QML sources
@@ -150,11 +165,18 @@ else()
     message(WARNING "Qt Linguist tools were not found: the interface will stay in English.")
 endif()
 
+# The embedded Breeze icons fill the gaps of the desktop theme (all of them
+# on Windows, where no icon theme exists).
+file(GLOB VEYRA_ICON_FILES CONFIGURE_DEPENDS
+     LIST_DIRECTORIES false
+     ${CMAKE_CURRENT_SOURCE_DIR}/data/icons/breeze/*.svg)
+
 qt_add_resources(veyra "data"
     PREFIX "/"
     BASE "data"
     FILES
         data/veyra.desktop
+        ${VEYRA_ICON_FILES}
 )
 
 # The QML files double as the sources for the translation scanning.

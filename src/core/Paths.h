@@ -7,6 +7,10 @@ namespace Paths {
 // All launcher-owned data lives below these directories.
 // VEYRA_DATA_DIR / VEYRA_CONFIG_DIR exist for development and automated tests.
 //
+// On Windows the launcher is portable by default (the PCL/HMCL convention):
+// when the directory of the executable is writable, the data lives below it
+// in <exe>/data; from a read-only location it moves to the per-user AppData.
+//
 // The layout follows the one of the official launcher:
 //
 //   <data>/assets/       the resource objects and the asset indexes

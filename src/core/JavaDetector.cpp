@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -137,10 +138,79 @@ void JavaDetector::detect(const QString &preferredPath)
     if (!pathExecutable.isEmpty())
         addCandidate(pathExecutable);
 
+#if defined(Q_OS_WIN)
+    const QString javaBinary = QStringLiteral("bin/java.exe");
+
     const QString javaHome = QProcessEnvironment::systemEnvironment()
                                  .value(QStringLiteral("JAVA_HOME"));
     if (!javaHome.isEmpty())
-        addCandidate(QDir(javaHome).filePath(QStringLiteral("bin/java")));
+        addCandidate(QDir(javaHome).filePath(javaBinary));
+
+    // IntelliJ IDEA downloads runtimes into ~/.jdks on every platform.
+    addCandidate(QDir(QDir::home().filePath(QStringLiteral(".jdks"))).filePath(javaBinary));
+
+    // The Windows registry is the authoritative source: every JDK and JRE
+    // installer (Oracle, Adoptium, Microsoft, Zulu, Corretto) registers a
+    // JavaHome value below SOFTWARE\JavaSoft. Both registry views are read:
+    // 32-bit runtimes on 64-bit Windows live in the 32-bit view.
+    const QStringList javaSoftTrees = {
+        QStringLiteral("JDK"),
+        QStringLiteral("Java Development Kit"),
+        QStringLiteral("Java Runtime Environment"),
+        QStringLiteral("JRE"),
+    };
+    const QList<QSettings::Format> registryViews = {QSettings::Registry64Format,
+                                                    QSettings::Registry32Format};
+    const QStringList registryHives = {QStringLiteral("HKEY_LOCAL_MACHINE"),
+                                       QStringLiteral("HKEY_CURRENT_USER")};
+    for (QSettings::Format view : registryViews) {
+        for (const QString &hive : registryHives) {
+            for (const QString &tree : javaSoftTrees) {
+                const QSettings registry(
+                    hive + QStringLiteral("\\SOFTWARE\\JavaSoft\\") + tree, view);
+                for (const QString &group : registry.childGroups()) {
+                    const QString home = registry.value(group + QStringLiteral("/JavaHome"))
+                                             .toString();
+                    if (!home.isEmpty())
+                        addCandidate(QDir(home).filePath(javaBinary));
+                }
+            }
+        }
+    }
+
+    // Runtimes that install without registry entries: every vendor uses its
+    // own folder below the two Program Files directories.
+    const QStringList programFilesRoots = {qEnvironmentVariable("ProgramFiles"),
+                                           qEnvironmentVariable("ProgramFiles(x86)")};
+    const QStringList vendors = {
+        QStringLiteral("Java"),
+        QStringLiteral("Eclipse Adoptium"),
+        QStringLiteral("Microsoft"),
+        QStringLiteral("Zulu"),
+        QStringLiteral("Amazon Corretto"),
+        QStringLiteral("BellSoft"),
+        QStringLiteral("Semeru"),
+    };
+    for (const QString &programFiles : programFilesRoots) {
+        if (programFiles.isEmpty())
+            continue;
+        for (const QString &vendor : vendors) {
+            const QDir vendorDir(QDir(programFiles).filePath(vendor));
+            if (!vendorDir.exists())
+                continue;
+            const QFileInfoList entries =
+                vendorDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+            for (const QFileInfo &entry : entries)
+                addCandidate(QDir(entry.absoluteFilePath()).filePath(javaBinary));
+        }
+    }
+#else
+    const QString javaBinary = QStringLiteral("bin/java");
+
+    const QString javaHome = QProcessEnvironment::systemEnvironment()
+                                 .value(QStringLiteral("JAVA_HOME"));
+    if (!javaHome.isEmpty())
+        addCandidate(QDir(javaHome).filePath(javaBinary));
 
     const QStringList roots = {
         QStringLiteral("/usr/lib/jvm"),
@@ -154,8 +224,9 @@ void JavaDetector::detect(const QString &preferredPath)
         const QFileInfoList entries =
             directory.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
         for (const QFileInfo &entry : entries)
-            addCandidate(QDir(entry.absoluteFilePath()).filePath(QStringLiteral("bin/java")));
+            addCandidate(QDir(entry.absoluteFilePath()).filePath(javaBinary));
     }
+#endif
 
     if (m_candidates.isEmpty()) {
         setError(tr("No Java executable was found in PATH, JAVA_HOME, or the usual system directories."));

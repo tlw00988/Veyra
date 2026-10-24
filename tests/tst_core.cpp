@@ -33,6 +33,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QHostAddress>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -414,6 +415,7 @@ private slots:
     void redaction();
     void javaVersionParsing();
     void javaOutputParsing();
+    void iconFallbackSearchPaths();
     void gameLauncherProcess();
     void gameLauncherOrderlySigtermExit();
     void downloadManagerRetriesOnServerError();
@@ -777,6 +779,25 @@ OpenJDK Runtime Environment (build 21.0.12+7)
 
     const JavaInfo failed = JavaDetector::parseOutput(QStringLiteral("/bin/false"), {}, 1);
     QVERIFY(!failed.valid);
+}
+
+void TestCore::iconFallbackSearchPaths()
+{
+    // The embedded Breeze copy serves the icons the desktop theme does not
+    // have (every icon on Windows, gaps of the theme such as view-download
+    // on Linux). The launcher registers :/icons/breeze as the fallback
+    // search path; the resource layout has to stay flat: <name>.svg.
+    const QString previousTheme = QIcon::themeName();
+    const QStringList previousFallbacks = QIcon::fallbackSearchPaths();
+
+    QIcon::setThemeName(QStringLiteral("veyra-no-such-theme"));
+    QIcon::setFallbackSearchPaths({QStringLiteral(":/icons/breeze")});
+    const QIcon icon = QIcon::fromTheme(QStringLiteral("view-download"));
+    QVERIFY(!icon.isNull());
+    QVERIFY(!icon.pixmap(QSize(32, 32)).isNull());
+
+    QIcon::setFallbackSearchPaths(previousFallbacks);
+    QIcon::setThemeName(previousTheme);
 }
 
 void TestCore::gameLauncherProcess()

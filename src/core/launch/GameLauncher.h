@@ -75,4 +75,7 @@ private:
     bool m_running = false;
     bool m_launching = false;
     bool m_startFailed = false;
+    // The user asked for the stop; the exit code of an asked-for stop means
+    // something different than the same code of a spontaneous exit.
+    bool m_stopRequested = false;
 };

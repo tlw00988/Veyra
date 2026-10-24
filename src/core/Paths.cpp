@@ -2,22 +2,35 @@
 
 #include "core/JsonUtil.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 
 namespace {
 
-QString envOrStandard(const char *envName, QStandardPaths::StandardLocation location)
+#if defined(Q_OS_WIN)
+// The PCL/HMCL convention: a launcher that sits in a writable folder keeps
+// all of its data next to the executable (portable installation); from a
+// read-only location such as Program Files it falls back to AppData.
+QString portableRoot()
 {
-    const QString fromEnv = qEnvironmentVariable(envName);
-    if (!fromEnv.isEmpty())
-        return QDir::cleanPath(fromEnv);
-    return QStandardPaths::writableLocation(location);
+    static const QString cached = [] {
+        const QString exeDir = QCoreApplication::applicationDirPath();
+        if (exeDir.isEmpty())
+            return QString();
+        QTemporaryFile probe(exeDir + QStringLiteral("/veyra-XXXXXX.probe"));
+        // Writing the probe creates and removes the file; a directory that
+        // does not allow that gets the per-user directories instead.
+        return probe.open() ? exeDir : QString();
+    }();
+    return cached;
 }
+#endif
 
 // Removes the characters that may not appear in a directory name.
 QString cleanName(const QString &name)
@@ -39,12 +52,27 @@ namespace Paths {
 
 QString dataDir()
 {
-    return envOrStandard("VEYRA_DATA_DIR", QStandardPaths::AppDataLocation);
+    // The environment variables win over everything (development, tests).
+    const QString fromEnv = qEnvironmentVariable("VEYRA_DATA_DIR");
+    if (!fromEnv.isEmpty())
+        return QDir::cleanPath(fromEnv);
+#if defined(Q_OS_WIN)
+    if (!portableRoot().isEmpty())
+        return QDir(portableRoot()).filePath(QStringLiteral("data"));
+#endif
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
 QString configDir()
 {
-    return envOrStandard("VEYRA_CONFIG_DIR", QStandardPaths::AppConfigLocation);
+    const QString fromEnv = qEnvironmentVariable("VEYRA_CONFIG_DIR");
+    if (!fromEnv.isEmpty())
+        return QDir::cleanPath(fromEnv);
+#if defined(Q_OS_WIN)
+    if (!portableRoot().isEmpty())
+        return QDir(dataDir()).filePath(QStringLiteral("config"));
+#endif
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
 }
 
 QString cacheDir()

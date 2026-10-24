@@ -979,8 +979,8 @@
         <translation>停止中…</translation>
     </message>
     <message>
-        <source>Stopping Minecraft (SIGTERM).</source>
-        <translation>正在停止 Minecraft（SIGTERM）。</translation>
+        <source>Stopping Minecraft.</source>
+        <translation>正在停止 Minecraft。</translation>
     </message>
 </context>
 <context>

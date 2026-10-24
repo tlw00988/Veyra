@@ -5,6 +5,10 @@
 #include <QDir>
 #include <QFile>
 
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
+
 namespace {
 constexpr int kDefaultMemoryMb = 4096;
 constexpr int kMinMemoryMb = 512;
@@ -32,6 +36,15 @@ int Settings::memoryMb() const
 
 qint64 Settings::availableRamBytes()
 {
+#if defined(Q_OS_WIN)
+    // ullAvailPhys is what the system could hand out right now, the same
+    // idea as Linux MemAvailable (free plus reclaimable).
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (!GlobalMemoryStatusEx(&status))
+        return 0;
+    return status.ullAvailPhys;
+#else
     // MemAvailable is what the kernel could hand out without swapping:
     // the free memory plus the reclaimable caches.
     QFile memInfo(QStringLiteral("/proc/meminfo"));
@@ -53,6 +66,7 @@ qint64 Settings::availableRamBytes()
         return kb * 1024;
     }
     return 0;
+#endif
 }
 
 int Settings::autoMemoryMb(qint64 availableBytes)

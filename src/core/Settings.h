@@ -32,8 +32,8 @@ public:
     int memoryMb() const;
     void setMemoryMb(int value);
 
-    // The memory that could currently be handed out (Linux MemAvailable:
-    // free plus reclaimable caches), 0 when it cannot be determined.
+    // The memory that could currently be handed out (Linux MemAvailable,
+    // Windows GlobalMemoryStatusEx), 0 when it cannot be determined.
     static qint64 availableRamBytes();
     // The automatic heap size derived from the currently available memory:
     // three quarters of it, clamped to 1024..8192 MB. Falls back to 4096
