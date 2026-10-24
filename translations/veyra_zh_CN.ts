@@ -2577,10 +2577,6 @@
         <translation>最大内存</translation>
     </message>
     <message>
-        <source>Passed to Java as -Xmx. The default is a quarter of the machine&apos;s memory (1024-8192 MB); at launch the size is reduced when less memory is available. Restart Minecraft for changes to take effect.</source>
-        <translation>以 -Xmx 传给 Java。默认为物理内存的四分之一（1024-8192 MB）；启动时若可用内存不足会自动下调。需要重启 Minecraft 才会生效。</translation>
-    </message>
-    <message>
         <source>Instances directory</source>
         <translation>实例目录</translation>
     </message>
@@ -2707,6 +2703,10 @@
     <message>
         <source>Every instance keeps its own game directory in the versions folder.</source>
         <translation>每个实例在 versions 目录下有自己的游戏目录。</translation>
+    </message>
+    <message>
+        <source>Passed to Java as -Xmx. Unless set by hand, the heap is three quarters of the currently available memory (1024-8192 MB), so it follows the machine state at launch. Restart Minecraft for changes to take effect.</source>
+        <translation>以 -Xmx 传给 Java。未手动设置时，堆大小为当前可用内存的四分之三（1024-8192 MB），随启动时的机器状态变化。需要重启 Minecraft 才会生效。</translation>
     </message>
 </context>
 <context>

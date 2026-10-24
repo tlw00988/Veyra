@@ -1530,24 +1530,28 @@ void TestCore::modpackIndexParsing()
 
 void TestCore::settingsAutoMemory()
 {
-    // The default memory follows the machine: a quarter of the physical
-    // memory, clamped to 1024..4096 MB.
+    // In the automatic mode the heap follows the currently available
+    // memory: three quarters of it, clamped to 1024..8192 MB.
     QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(32) * 1024 * 1024 * 1024), 8192);
-    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(16) * 1024 * 1024 * 1024), 4096);
-    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(8) * 1024 * 1024 * 1024), 2048);
-    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(4) * 1024 * 1024 * 1024), 1024);
-    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(2) * 1024 * 1024 * 1024), 1024);
-    // Without a size nothing sensible can be derived: the old fixed default.
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(8) * 1024 * 1024 * 1024), 6144);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(4) * 1024 * 1024 * 1024), 3072);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(2) * 1024 * 1024 * 1024), 1536);
+    QCOMPARE(Settings::autoMemoryMb(1536 * 1024 * 1024), 1152);
+    QCOMPARE(Settings::autoMemoryMb(1024 * 1024 * 1024), 1024);
+    // Without a size nothing sensible can be derived: the fixed default.
     QCOMPARE(Settings::autoMemoryMb(0), 4096);
     QCOMPARE(Settings::autoMemoryMb(-1), 4096);
 
-    // A value the user set in the settings file wins over the derived one.
+    // A value the user set in the settings file wins over the derived one;
+    // without one the derived value is in the legal range (the exact amount
+    // follows the live availability and is not asserted).
     QTemporaryDir settingsDir;
     QVERIFY(settingsDir.isValid());
     qputenv("VEYRA_CONFIG_DIR", settingsDir.path().toUtf8());
     {
         Settings settings;
-        QCOMPARE(settings.memoryMb(), Settings::autoMemoryMb(Settings::totalRamBytes()));
+        const int automatic = settings.memoryMb();
+        QVERIFY(automatic >= 1024 && automatic <= 8192);
         settings.setMemoryMb(2048);
         QCOMPARE(settings.memoryMb(), 2048);
     }

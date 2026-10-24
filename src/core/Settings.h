@@ -32,15 +32,14 @@ public:
     int memoryMb() const;
     void setMemoryMb(int value);
 
-    // The physical memory of the machine in bytes, 0 when it cannot be
-    // determined.
-    static qint64 totalRamBytes();
     // The memory that could currently be handed out (Linux MemAvailable:
     // free plus reclaimable caches), 0 when it cannot be determined.
     static qint64 availableRamBytes();
-    // The memory default derived from the total: a quarter of it, clamped
-    // to 1024..8192 MB. Falls back to 4096 when the total is unknown.
-    static int autoMemoryMb(qint64 totalRamBytes);
+    // The automatic heap size derived from the currently available memory:
+    // three quarters of it, clamped to 1024..8192 MB. Falls back to 4096
+    // when the amount is unknown. Recomputed on every read, so the value
+    // follows the machine state at launch time (PCL/HMCL style).
+    static int autoMemoryMb(qint64 availableBytes);
     // Shrinks a configured heap size to what is currently available (with
     // a reserve for the system and the non-heap parts of the JVM), never
     // above the configured value and never below 1024 MB. Unknown

@@ -24,20 +24,12 @@ int Settings::memoryMb() const
 {
     const QVariant stored = m_store.value(QStringLiteral("performance/memoryMb"));
     const int value = stored.toInt();
-    // A value the user set wins; without one the default follows the size
-    // of the machine (a quarter of the physical memory, clamped).
+    // A value the user set wins; without one the heap is derived from the
+    // memory that is available right now (the PCL/HMCL style of automatic
+    // allocation): an idle machine hands out more than a busy one.
     if (stored.isValid() && value > 0)
         return value;
-    return autoMemoryMb(totalRamBytes());
-}
-
-qint64 Settings::totalRamBytes()
-{
-    const long pages = sysconf(_SC_PHYS_PAGES);
-    const long pageSize = sysconf(_SC_PAGESIZE);
-    if (pages <= 0 || pageSize <= 0)
-        return 0;
-    return static_cast<qint64>(pages) * static_cast<qint64>(pageSize);
+    return autoMemoryMb(availableRamBytes());
 }
 
 qint64 Settings::availableRamBytes()
@@ -65,12 +57,16 @@ qint64 Settings::availableRamBytes()
     return 0;
 }
 
-int Settings::autoMemoryMb(qint64 totalRamBytes)
+int Settings::autoMemoryMb(qint64 availableBytes)
 {
-    if (totalRamBytes <= 0)
+    // Three quarters of what the machine could currently hand out, with a
+    // floor that keeps small packs running and a cap above which no
+    // modpack needs a larger default (raise it by hand for exceptions).
+    if (availableBytes <= 0)
         return kDefaultMemoryMb;
-    const qint64 totalMb = totalRamBytes / (1024 * 1024);
-    return static_cast<int>(qBound<qint64>(qint64(1024), totalMb / 4, qint64(8192)));
+    const qint64 availableMb = availableBytes / (1024 * 1024);
+    return static_cast<int>(qBound<qint64>(qint64(1024), availableMb * 3 / 4,
+                                           qint64(8192)));
 }
 
 int Settings::clampMemoryToAvailable(int configuredMb, qint64 availableBytes)
