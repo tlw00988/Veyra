@@ -545,16 +545,13 @@ ScrollView {
         }
     }
 
-    Dialog {
-
     // The dependency confirmation dialog: lists what an install downloads
     // before the download of the picked version starts.
-    Popup {
+    Dialog {
         id: dependencyDialog
 
         modal: true
-        width: Math.min(480, parent ? parent.width - 40 : 440)
-        height: Math.min(400, parent ? parent.height - 60 : 340)
+        width: 480
         padding: theme.spaceL
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
@@ -564,16 +561,6 @@ ScrollView {
             border.width: 1
             border.color: theme.border
             radius: theme.radius
-        }
-
-        Connections {
-            target: app
-            function onInstallPlanChanged() {
-                if (app.installPlan.length > 0)
-                    dependencyDialog.open();
-                else if (dependencyDialog.visible)
-                    dependencyDialog.close();
-            }
         }
 
         onClosed: app.cancelInstallPlan()
@@ -638,10 +625,22 @@ ScrollView {
                     }
                 }
             }
+        }
+
+        footer: Item {
+            implicitHeight: footerRowDependency.implicitHeight
+                            + theme.spaceS + theme.spaceL / 2
 
             RowLayout {
-                Layout.alignment: Qt.AlignRight
+                id: footerRowDependency
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
                 spacing: theme.spaceS
+
+                Item { Layout.fillWidth: true }
 
                 AppButton {
                     label: qsTr("Cancel")
@@ -660,6 +659,17 @@ ScrollView {
         }
     }
 
+    Connections {
+        target: app
+        function onInstallPlanChanged() {
+            if (app.installPlan.length > 0)
+                dependencyDialog.open();
+            else if (dependencyDialog.visible)
+                dependencyDialog.close();
+        }
+    }
+
+    Dialog {
         id: detailsDialog
 
         modal: true

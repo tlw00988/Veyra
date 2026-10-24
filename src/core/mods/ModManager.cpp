@@ -190,6 +190,11 @@ void ModManager::install(const QString &instanceId, const QString &gameDir,
     m_requestedVersions.clear();
     m_pendingProjects.clear();
     m_resolvedProjects.clear();
+    // The project of the picked version counts as resolved: a dependency
+    // cycle back to it must not resolve the newest version over the one
+    // the user picked.
+    if (!version.projectId.isEmpty())
+        m_resolvedProjects.insert(version.projectId);
     m_incompatible.clear();
     m_outstandingFetches = 0;
     m_cancelRequested = false;
