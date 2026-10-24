@@ -630,6 +630,10 @@
         <translation>正在获取 %1 的会话。</translation>
     </message>
     <message>
+        <source>Only %1 MB of memory is available; the heap size was reduced from %2 MB to %3 MB.</source>
+        <translation>可用内存仅 %1 MB，堆大小已从 %2 MB 下调至 %3 MB。</translation>
+    </message>
+    <message>
         <source>Starting Minecraft %1…</source>
         <translation>正在启动 Minecraft %1…</translation>
     </message>
@@ -2573,6 +2577,10 @@
         <translation>最大内存</translation>
     </message>
     <message>
+        <source>Passed to Java as -Xmx. The default is a quarter of the machine&apos;s memory (1024-8192 MB); at launch the size is reduced when less memory is available. Restart Minecraft for changes to take effect.</source>
+        <translation>以 -Xmx 传给 Java。默认为物理内存的四分之一（1024-8192 MB）；启动时若可用内存不足会自动下调。需要重启 Minecraft 才会生效。</translation>
+    </message>
+    <message>
         <source>Instances directory</source>
         <translation>实例目录</translation>
     </message>
@@ -2699,10 +2707,6 @@
     <message>
         <source>Every instance keeps its own game directory in the versions folder.</source>
         <translation>每个实例在 versions 目录下有自己的游戏目录。</translation>
-    </message>
-    <message>
-        <source>Passed to Java as -Xmx. The default is a quarter of the machine&apos;s memory (1024-4096 MB). Restart Minecraft for changes to take effect.</source>
-        <translation>以 -Xmx 传给 Java。默认为物理内存的四分之一（1024-4096 MB）。需要重启 Minecraft 才会生效。</translation>
     </message>
 </context>
 <context>

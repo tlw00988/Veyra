@@ -1532,7 +1532,7 @@ void TestCore::settingsAutoMemory()
 {
     // The default memory follows the machine: a quarter of the physical
     // memory, clamped to 1024..4096 MB.
-    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(32) * 1024 * 1024 * 1024), 4096);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(32) * 1024 * 1024 * 1024), 8192);
     QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(16) * 1024 * 1024 * 1024), 4096);
     QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(8) * 1024 * 1024 * 1024), 2048);
     QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(4) * 1024 * 1024 * 1024), 1024);
@@ -1551,6 +1551,19 @@ void TestCore::settingsAutoMemory()
         settings.setMemoryMb(2048);
         QCOMPARE(settings.memoryMb(), 2048);
     }
+
+    // At launch the heap never exceeds what the machine could currently
+    // hand out (with a reserve for the system and the JVM overhead), but
+    // a smaller configured value is left alone and an unknown amount of
+    // available memory changes nothing.
+    QCOMPARE(Settings::clampMemoryToAvailable(8192,
+               Q_INT64_C(32) * 1024 * 1024 * 1024), 8192);
+    QCOMPARE(Settings::clampMemoryToAvailable(8192,
+               Q_INT64_C(4) * 1024 * 1024 * 1024), 3072);
+    QCOMPARE(Settings::clampMemoryToAvailable(2048,
+               Q_INT64_C(4) * 1024 * 1024 * 1024), 2048);
+    QCOMPARE(Settings::clampMemoryToAvailable(8192, 1536 * 1024 * 1024), 1024);
+    QCOMPARE(Settings::clampMemoryToAvailable(8192, 0), 8192);
 }
 
 void TestCore::multipleAccounts()

@@ -2,6 +2,7 @@
 
 #include "core/JsonUtil.h"
 #include "core/Paths.h"
+#include "core/Settings.h"
 #include "core/Format.h"
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
@@ -1229,7 +1230,18 @@ void AppController::continueLaunch(const AuthResult &result)
     options.clientJar = QDir(Paths::versionsDir())
                             .filePath(clientVersionId + QLatin1Char('/')
                                       + clientVersionId + QStringLiteral(".jar"));
-    options.memoryMb = m_settings->memoryMb();
+    // Big modpacks want more than the old fixed default; on the other hand
+    // the heap can never exceed what the machine could currently hand out.
+    const int configuredMemoryMb = m_settings->memoryMb();
+    options.memoryMb = Settings::clampMemoryToAvailable(configuredMemoryMb,
+                                                        Settings::availableRamBytes());
+    if (options.memoryMb < configuredMemoryMb) {
+        m_game->logSystem(tr("Only %1 MB of memory is available; the heap size was reduced "
+                             "from %2 MB to %3 MB.")
+                              .arg(options.memoryMb)
+                              .arg(configuredMemoryMb)
+                              .arg(options.memoryMb));
+    }
     if (meta.logging.isValid()) {
         options.loggingConfigPath =
             QDir(Paths::assetsDir()).filePath(QStringLiteral("log_configs/")

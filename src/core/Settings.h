@@ -35,9 +35,17 @@ public:
     // The physical memory of the machine in bytes, 0 when it cannot be
     // determined.
     static qint64 totalRamBytes();
+    // The memory that could currently be handed out (Linux MemAvailable:
+    // free plus reclaimable caches), 0 when it cannot be determined.
+    static qint64 availableRamBytes();
     // The memory default derived from the total: a quarter of it, clamped
-    // to 1024..4096 MB. Falls back to 4096 when the total is unknown.
+    // to 1024..8192 MB. Falls back to 4096 when the total is unknown.
     static int autoMemoryMb(qint64 totalRamBytes);
+    // Shrinks a configured heap size to what is currently available (with
+    // a reserve for the system and the non-heap parts of the JVM), never
+    // above the configured value and never below 1024 MB. Unknown
+    // availability leaves the configured value untouched.
+    static int clampMemoryToAvailable(int configuredMb, qint64 availableBytes);
 
     QString javaPath() const;
     void setJavaPath(const QString &path);

@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 
 #include <QDir>
+#include <QFile>
 
 #include <unistd.h>
 
@@ -39,12 +40,49 @@ qint64 Settings::totalRamBytes()
     return static_cast<qint64>(pages) * static_cast<qint64>(pageSize);
 }
 
+qint64 Settings::availableRamBytes()
+{
+    // MemAvailable is what the kernel could hand out without swapping:
+    // the free memory plus the reclaimable caches.
+    QFile memInfo(QStringLiteral("/proc/meminfo"));
+    if (!memInfo.open(QIODevice::ReadOnly))
+        return 0;
+    const QStringList lines = QString::fromLatin1(memInfo.readAll())
+                                  .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString &line : lines) {
+        if (!line.startsWith(QLatin1String("MemAvailable:")))
+            continue;
+        // "MemAvailable:  12345678 kB"
+        const QStringList parts = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() < 2)
+            return 0;
+        bool ok = false;
+        const qint64 kb = parts.at(1).toLongLong(&ok);
+        if (!ok || kb <= 0)
+            return 0;
+        return kb * 1024;
+    }
+    return 0;
+}
+
 int Settings::autoMemoryMb(qint64 totalRamBytes)
 {
     if (totalRamBytes <= 0)
         return kDefaultMemoryMb;
     const qint64 totalMb = totalRamBytes / (1024 * 1024);
-    return static_cast<int>(qBound<qint64>(qint64(1024), totalMb / 4, qint64(4096)));
+    return static_cast<int>(qBound<qint64>(qint64(1024), totalMb / 4, qint64(8192)));
+}
+
+int Settings::clampMemoryToAvailable(int configuredMb, qint64 availableBytes)
+{
+    if (availableBytes <= 0)
+        return configuredMb;
+    // The system and the non-heap parts of the JVM (metaspace, direct
+    // buffers, native libraries) need room as well.
+    const qint64 availableMb = availableBytes / (1024 * 1024) - 1024;
+    if (availableMb >= configuredMb)
+        return configuredMb;
+    return static_cast<int>(qMax<qint64>(1024, availableMb));
 }
 
 void Settings::setMemoryMb(int value)
