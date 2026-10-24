@@ -14,6 +14,7 @@
 #include <QNetworkProxy>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickStyle>
 #include <QStandardPaths>
 #include <QQuickWindow>
 #include <QTimer>
@@ -102,6 +103,11 @@ int main(int argc, char *argv[])
 
     // The style stays whatever the Qt environment picks (the default style
     // respects the desktop integration of the platform).
+    qInfo().noquote() << QStringLiteral("Quick Controls style: %1 (from %2)")
+                             .arg(QQuickStyle::name(),
+                                  qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE").isEmpty()
+                                      ? QStringLiteral("default")
+                                      : QStringLiteral("QT_QUICK_CONTROLS_STYLE"));
 
     const QString dataDir = Paths::ensureDataDirs();
     if (dataDir.isEmpty())
