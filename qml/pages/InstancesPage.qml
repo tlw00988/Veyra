@@ -10,11 +10,13 @@ Item {
     signal navigateRequested(string pageName)
 
     property var active: app.activeInstance
-    // The lines of the log view.
-    property var logLines: (app.gameLogText.length > 0 ? app.gameLogText : app.game.logText)
-                           .split("\n")
-    // A hidden text field is used to copy the log to the clipboard.
-    property string logClipboard: ""
+    // The lines of the log view. The source is a joined string; the list
+    // view needs real lines so that it can size its content horizontally
+    // (the wide launch command line scrolls instead of being cut off).
+    property var logLines: {
+        var text = app.gameLogText.length > 0 ? app.gameLogText : app.game.logText;
+        return text.length > 0 ? text.split("\n") : [];
+    }
     property var activeJava: app.activeInstanceJava
     // The loader versions of the install dialog. The list is empty while the
     // versions are loaded, so that a version of another loader type cannot
@@ -729,38 +731,41 @@ Item {
                                 radius: theme.radius
                                 clip: true
 
-                                ScrollView {
-                                    id: logScroll
+                                ListView {
+                                    id: logView
                                     anchors.fill: parent
                                     anchors.margins: 1
-                                    contentWidth: logView.width
-                                    contentHeight: logView.height
-                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                    clip: true
+                                    // The log of the game is parsed out of the
+                                    // log4j XML, the output of the process is
+                                    // the fallback.
+                                    model: logLines
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    // A vertical list view does not derive its
+                                    // content width from the delegates by
+                                    // itself; the wide launch command line
+                                    // needs it for horizontal panning.
+                                    contentWidth: logView.contentItem
+                                                      ? logView.contentItem.childrenRect.width
+                                                      : 0
 
-                                    ListView {
-                                        id: logView
-                                        width: logScroll.availableWidth
-                                        height: logScroll.availableHeight
-                                        clip: true
-                                        // The log of the game is parsed out of the
-                                        // log4j XML, the output of the process is
-                                        // the fallback.
-                                        model: logLines
-                                        boundsBehavior: Flickable.StopAtBounds
+                                    // Long lines (the launch command for
+                                    // example) pan horizontally instead of
+                                    // being cut off.
+                                    ScrollBar.vertical: ScrollBar { }
+                                    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOn }
 
-                                        delegate: Text {
-                                            required property string modelData
-                                            width: logView.width
-                                            text: modelData
-                                            font.family: "monospace"
-                                            font.pointSize: theme.fontSizeSmall
-                                            color: theme.text
-                                            wrapMode: Text.NoWrap
-                                            elide: Text.ElideRight
-                                        }
-
-                                        onCountChanged: positionViewAtEnd()
+                                    delegate: Text {
+                                        required property string modelData
+                                        width: Math.max(logView.width, implicitWidth)
+                                        text: modelData
+                                        font.family: "monospace"
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: theme.text
+                                        wrapMode: Text.NoWrap
                                     }
+
+                                    onCountChanged: positionViewAtEnd()
                                 }
                             }
 

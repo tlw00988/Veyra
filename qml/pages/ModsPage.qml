@@ -498,14 +498,16 @@ ScrollView {
         }
 
         contentItem: ScrollView {
+            id: loaderLogScroll
             clip: true
-            contentWidth: availableWidth
 
             // A plain TextEdit keeps this read-only log out of the styling
             // of Quick Controls; the breeze TextArea of the desktop style
-            // prints an upstream warning while binding its tool bar.
+            // prints an upstream warning while binding its tool bar. Long
+            // installer lines scroll horizontally instead of being cut off.
             TextEdit {
-                width: loaderLogDialog.parent ? loaderLogDialog.parent.width : 700
+                id: loaderLogEdit
+                width: Math.max(loaderLogScroll.availableWidth, implicitWidth)
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.NoWrap
