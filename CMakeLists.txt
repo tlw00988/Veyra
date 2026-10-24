@@ -20,20 +20,24 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
 )
 find_package(ZLIB QUIET)
 if(NOT ZLIB_FOUND)
-    # No system zlib — the normal case on Windows. Fetch and build the
-    # official zlib release, so a fresh checkout configures with nothing
-    # but Qt installed. A zlib from vcpkg, the system or anywhere else in
-    # the CMake prefix path is picked up first when present.
-    message(STATUS "No system zlib found - fetching zlib 1.3.1")
-    include(FetchContent)
-    FetchContent_Declare(zlib
-        URL https://zlib.net/zlib-1.3.1.tar.gz
-             https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
-        URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
-    FetchContent_MakeAvailable(zlib)
-    if(NOT TARGET ZLIB::ZLIB)
-        add_library(ZLIB::ZLIB ALIAS zlib)
+    # No system zlib — the normal case on Windows. Build the bundled
+    # upstream release (see third_party/README.md) instead of downloading
+    # one at configure time; a zlib from vcpkg or the system is picked up
+    # first when present. zlibstatic is linked so no zlib DLL has to be
+    # deployed next to the executable.
+    set(VEYRA_ZLIB_SRC "${CMAKE_BINARY_DIR}/third-party/zlib-1.3.1")
+    if(NOT EXISTS "${VEYRA_ZLIB_SRC}/CMakeLists.txt")
+        file(ARCHIVE_EXTRACT
+            INPUT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-1.3.1.tar.gz"
+            DESTINATION "${CMAKE_BINARY_DIR}/third-party")
     endif()
+    set(SKIP_INSTALL_ALL ON)
+    # No example binaries: they link the shared zlib target and register
+    # CTest entries that would never run under EXCLUDE_FROM_ALL.
+    set(ZLIB_BUILD_EXAMPLES OFF)
+    add_subdirectory("${VEYRA_ZLIB_SRC}" "${CMAKE_BINARY_DIR}/third-party/zlib-build"
+        EXCLUDE_FROM_ALL)
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
 endif()
 
 # The linguist tools compile the translation files. They are part of the

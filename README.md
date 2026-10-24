@@ -30,10 +30,11 @@ sudo pacman -S --needed base-devel cmake ninja zlib \
   Visual Studio or Qt works), plus **Ninja** if you use the `-G Ninja` commands below.
 * MSVC (Visual Studio 2022 + the "Desktop development with C++" workload) **or** the MinGW
   toolchain that ships with Qt.
-* `zlib` — not needed as a system package: when CMake finds no zlib it downloads and builds the
-  official zlib 1.3.1 automatically. To use a controlled zlib instead, install one via
-  [vcpkg](https://vcpkg.io) (`vcpkg install zlib:x64-windows`) and configure with
-  `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`.
+* `zlib` — no system package needed: when CMake finds no zlib it builds the
+  bundled upstream 1.3.1 (stored in `third_party/`, see its README) statically
+  into the executable, so configuring works offline. A zlib from vcpkg or the
+  system is picked up first when present (`vcpkg install zlib:x64-windows` +
+  `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`).
 
 ### Runtime
 
