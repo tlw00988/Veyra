@@ -28,6 +28,11 @@ sudo pacman -S --needed base-devel cmake ninja zlib \
 
 * **Qt 6.5+** (online installer: Qt 6.x → MSVC or MinGW) and **CMake** (the one bundled with
   Visual Studio or Qt works), plus **Ninja** if you use the `-G Ninja` commands below.
+* The compiler and the Qt build have to match: with a **MinGW** Qt start the build from the
+  *"Qt 6.x (MinGW 64-bit)"* command prompt that the Qt installer puts into the Start menu
+  (it also provides the matching g++, CMake and Ninja); with **MSVC** install the *msvc_64*
+  build of Qt and use a *Developer Command Prompt*. CMake aborts with an explanation when
+  the pair does not match.
 * MSVC (Visual Studio 2022 + the "Desktop development with C++" workload) **or** the MinGW
   toolchain that ships with Qt.
 * `zlib` — no system package needed: when CMake finds no zlib it builds the

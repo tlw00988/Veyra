@@ -18,6 +18,26 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     QuickControls2
     Test
 )
+
+# Fail fast on a compiler/Qt mismatch (MSVC consuming a MinGW Qt or the
+# other way round) instead of dying inside Qt's headers or at the link
+# step: the MinGW and MSVC builds of Qt are not interchangeable.
+if((MSVC AND Qt6_DIR MATCHES "mingw") OR (MINGW AND Qt6_DIR MATCHES "msvc"))
+    message(FATAL_ERROR
+        "The Qt installation (${Qt6_DIR}) does not match the compiler. "
+        "For a MinGW Qt start the build from the 'Qt <version> (MinGW)' "
+        "command prompt (Start menu, installed with Qt); for MSVC install "
+        "the msvc_64 build of Qt and use a Visual Studio prompt.")
+endif()
+
+if(MSVC)
+    # Qt requires a truthful __cplusplus; its own CMake targets pass these
+    # flags, but keep them on unconditionally so no consumer of veyra_core
+    # can end up without them.
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>"
+        "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
+endif()
 find_package(ZLIB QUIET)
 if(NOT ZLIB_FOUND)
     # No system zlib — the normal case on Windows. Build the bundled
