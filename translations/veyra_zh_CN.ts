@@ -1256,12 +1256,20 @@
         <translation>打开日志文件</translation>
     </message>
     <message>
-        <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang&apos;s metadata.</source>
-        <translation>Veyra 会下载官方客户端、库、资源和原生库，然后按 Mojang 的元数据逐一校验。</translation>
+        <source>Snapshots</source>
+        <translation>快照（测试版）</translation>
     </message>
     <message>
-        <source>Filter versions, e.g. &apos;inf&apos; or &apos;a1.2&apos;</source>
-        <translation>筛选版本，如 &apos;inf&apos;、&apos;a1.2&apos;</translation>
+        <source>Old versions</source>
+        <translation>远古版本</translation>
+    </message>
+    <message>
+        <source>April fools</source>
+        <translation>愚人节版本</translation>
+    </message>
+    <message>
+        <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang&apos;s metadata.</source>
+        <translation>Veyra 会下载官方客户端、库、资源和原生库，然后按 Mojang 的元数据逐一校验。</translation>
     </message>
     <message>
         <source>Version</source>
@@ -1282,6 +1290,18 @@
     <message>
         <source>Refresh list</source>
         <translation>刷新列表</translation>
+    </message>
+    <message>
+        <source>Filter the list, e.g. &apos;1.21&apos; or &apos;a1.2&apos;</source>
+        <translation>筛选版本，如 1.21 或 a1.2</translation>
+    </message>
+    <message>
+        <source>Version category</source>
+        <translation>版本分类</translation>
+    </message>
+    <message>
+        <source>Releases, development snapshots, the old versions and the April fools ones.</source>
+        <translation>正式版、开发快照、远古版本与愚人节版本。</translation>
     </message>
     <message>
         <source>Instance name</source>
@@ -1442,10 +1462,6 @@
     <message>
         <source>Copy</source>
         <translation>复制</translation>
-    </message>
-    <message>
-        <source>Show snapshots and old versions</source>
-        <translation>显示快照和旧版本</translation>
     </message>
     <message>
         <source>Loader version</source>

@@ -7,6 +7,7 @@
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/DownloadManager.h"
 #include "core/minecraft/VersionInstaller.h"
+#include "core/minecraft/VersionCatalog.h"
 #include "core/minecraft/VersionManifest.h"
 #include "core/minecraft/VersionMeta.h"
 #include "core/minecraft/ZipExtractor.h"
@@ -433,6 +434,7 @@ private slots:
     void legacyAccountStore();
     void versionMetaMerge();
     void loaderVersionDiscovery();
+    void versionCatalogAprilFoolsFlag();
     void zipWriterRoundTrip();
     void zipWriterDeepTree();
     void chineseTranslation();
@@ -1744,6 +1746,51 @@ void TestCore::versionMetaMerge()
     QVERIFY(classpath.contains(QStringLiteral("/g/versions/26.3/26.3.jar")));
     QVERIFY(classpath.contains(
         QStringLiteral("/g/libraries/net/minecraftforge/forge/26.3-66.0.13/forge-universal.jar")));
+}
+
+void TestCore::versionCatalogAprilFoolsFlag()
+{
+    // The manifest publishes the April fools versions as ordinary
+    // snapshots; the catalog flags them so that the install dialog can
+    // offer them as their own category.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+
+    const QByteArray json = QByteArrayLiteral(R"({
+        "latest": {"release": "26.3", "snapshot": "26.4-snapshot-5"},
+        "versions": [
+            {"id": "26.3", "type": "release", "url": "https://example/26.3.json",
+             "sha1": "a", "releaseTime": "2026-06-01T10:00:00+00:00"},
+            {"id": "26.4-snapshot-5", "type": "snapshot", "url": "https://example/s.json",
+             "sha1": "b", "releaseTime": "2026-09-01T10:00:00+00:00"},
+            {"id": "24w14potato", "type": "snapshot", "url": "https://example/p.json",
+             "sha1": "c", "releaseTime": "2024-04-01T10:00:00+00:00"},
+            {"id": "b1.7.3", "type": "old_beta", "url": "https://example/b.json",
+             "sha1": "d", "releaseTime": "2011-07-08T10:00:00+00:00"}
+        ]
+    })");
+
+    QVERIFY(QDir().mkpath(Paths::cacheDir()));
+    QFile cache(QDir(Paths::cacheDir()).filePath(QStringLiteral("version_manifest_v2.json")));
+    QVERIFY(cache.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    cache.write(json);
+    cache.close();
+
+    VersionCatalog catalog;
+    catalog.loadCached();
+    QVERIFY(catalog.hasData());
+
+    const QVariantList versions = catalog.versions();
+    QCOMPARE(versions.size(), 4);
+    for (const QVariant &value : versions) {
+        const QVariantMap item = value.toMap();
+        const bool april = item.value(QStringLiteral("isAprilFools")).toBool();
+        if (item.value(QStringLiteral("id")).toString() == QLatin1String("24w14potato"))
+            QVERIFY(april);
+        else
+            QVERIFY(!april);
+    }
 }
 
 void TestCore::loaderVersionDiscovery()

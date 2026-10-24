@@ -47,14 +47,26 @@ Item {
         installDialog.open();
     }
 
-    // Opens the install dialog with a loader type (development aid).
-    function openInstallDialogWith(type) {
+    // Opens the install dialog with a loader type — or with a version
+    // category key (release/snapshot/old/april), which the screenshot aid
+    // uses (development aid).
+    function openInstallDialogWith(arg) {
         app.ensureVersions();
         installDialog.rebuild();
-        loaderCombo.currentIndex = type === "fabric" ? 1
-                                : type === "quilt" ? 2
-                                : type === "forge" ? 3
-                                : type === "neoforge" ? 4 : 0;
+        var category = installDialog.categories
+                           ? installDialog.categories.findIndex(function (entry) {
+                                 return entry.key === arg;
+                             })
+                           : -1;
+        if (category >= 0) {
+            categoryCombo.currentIndex = category;
+            loaderCombo.currentIndex = 0;
+        } else {
+            loaderCombo.currentIndex = arg === "fabric" ? 1
+                                    : arg === "quilt" ? 2
+                                    : arg === "forge" ? 3
+                                    : arg === "neoforge" ? 4 : 0;
+        }
         installDialog.open();
     }
 
@@ -780,16 +792,41 @@ Item {
         closePolicy: Popup.CloseOnEscape
 
         property var options: []
+        // The pools of the version picker; the manifest does not know the
+        // April fools ones, the catalog flags them separately.
+        property var categories: [
+            { key: "release", label: qsTr("Release") },
+            { key: "snapshot", label: qsTr("Snapshots") },
+            { key: "old", label: qsTr("Old versions") },
+            { key: "april", label: qsTr("April fools") },
+        ]
+
+        function currentCategory() {
+            return categoryCombo.currentIndex >= 0
+                        && categoryCombo.currentIndex < categories.length
+                     ? categories[categoryCombo.currentIndex].key : "release";
+        }
 
         function rebuild() {
             var source = app.versions.versions;
+            var category = installDialog.currentCategory();
             var needle = typeof versionFilter !== "undefined"
                          && versionFilter.text ? String(versionFilter.text)
                                                          .toLowerCase().trim() : "";
             var result = [];
             for (var i = 0; i < source.length; ++i) {
                 var version = source[i];
-                if (!version.isRelease && !app.settings.showSnapshots)
+                if (category === "release" && !version.isRelease)
+                    continue;
+                // The April fools versions are snapshots in the manifest;
+                // they belong into their own pool.
+                if (category === "snapshot"
+                    && (version.type !== "snapshot" || version.isAprilFools))
+                    continue;
+                if (category === "old" && version.type !== "old_beta"
+                    && version.type !== "old_alpha")
+                    continue;
+                if (category === "april" && !version.isAprilFools)
                     continue;
                 // The needle matches the version id, its type or nothing at all.
                 if (needle.length > 0
@@ -840,19 +877,52 @@ Item {
                 Layout.fillWidth: true
             }
 
-            TextField {
-                id: versionFilter
+            RowLayout {
                 Layout.fillWidth: true
-                placeholderText: qsTr("Filter versions, e.g. 'inf' or 'a1.2'")
-                font.pointSize: theme.fontSize
-                onTextChanged: installDialog.rebuild()
+                spacing: theme.spaceS
 
-                background: Rectangle {
-                    implicitHeight: theme.controlHeight
-                    color: theme.surfaceAlt
-                    border.width: 1
-                    border.color: versionFilter.activeFocus ? theme.accent : theme.border
-                    radius: theme.radius
+                TextField {
+                    id: versionFilter
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Filter the list, e.g. '1.21' or 'a1.2'")
+                    font.pointSize: theme.fontSize
+                    onTextChanged: installDialog.rebuild()
+
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: versionFilter.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+
+                AppButton {
+                    label: qsTr("Refresh list")
+                    iconName: "view-refresh"
+                    enabled: !app.versions.loading
+                    onClicked: app.refreshVersions()
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Version category")
+                description: qsTr("Releases, development snapshots, the old versions and the April fools ones.")
+
+                ComboBox {
+                    id: categoryCombo
+                    implicitWidth: 270
+                    model: installDialog.categories
+                    textRole: "label"
+                    font.pointSize: theme.fontSize
+
+                    // A new category is a new pool: the version selection
+                    // starts over.
+                    onCurrentIndexChanged: {
+                        versionCombo.currentIndex = -1;
+                        installDialog.rebuild();
+                    }
                 }
             }
 
@@ -935,58 +1005,6 @@ Item {
                                                : (hovered ? theme.hover : "transparent")
                         }
                     }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: theme.spaceS
-
-                CheckBox {
-                    id: snapshotCheck
-                    text: qsTr("Show snapshots and old versions")
-                    spacing: theme.spaceS
-                    checked: app.settings.showSnapshots
-                    onToggled: {
-                        app.settings.showSnapshots = checked;
-                        installDialog.rebuild();
-                    }
-
-                    indicator: Rectangle {
-                        implicitWidth: 18
-                        implicitHeight: 18
-                        x: snapshotCheck.leftPadding
-                        y: parent.height / 2 - height / 2
-                        radius: 2
-                        color: snapshotCheck.checked ? theme.accent : "transparent"
-                        border.width: 1
-                        border.color: snapshotCheck.checked ? theme.accent : theme.border
-
-                        Icon {
-                            anchors.centerIn: parent
-                            visible: snapshotCheck.checked
-                            name: "dialog-ok-apply"
-                            iconSize: 12
-                            color: theme.onAccent
-                        }
-                    }
-
-                    contentItem: Label {
-                        leftPadding: snapshotCheck.indicator.width + snapshotCheck.spacing
-                        text: snapshotCheck.text
-                        font.pointSize: theme.fontSize
-                        color: theme.text
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                AppButton {
-                    label: qsTr("Refresh list")
-                    iconName: "view-refresh"
-                    enabled: !app.versions.loading
-                    onClicked: app.refreshVersions()
                 }
             }
 

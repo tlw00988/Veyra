@@ -12,11 +12,31 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSaveFile>
+#include <QSet>
 #include <QUrl>
 
 namespace {
 constexpr auto kManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 constexpr qint64 kRefreshIntervalSeconds = 12 * 60 * 60;
+
+// The April fools versions. Mojang publishes them as ordinary snapshots,
+// the manifest does not distinguish them; the list is what other launchers
+// hand-maintain as well. New joke versions need to be added here.
+bool isAprilFoolsVersion(const QString &id)
+{
+    static const QSet<QString> known = {
+        QStringLiteral("2.0"),                               // 2013
+        QStringLiteral("1.RV-Pre1"),                         // 2016 Trendy
+        QStringLiteral("15w14a"),                            // 2015 Love and Hugs
+        QStringLiteral("3D Shareware v1.34"),                // 2019
+        QStringLiteral("20w14infinite"),                     // 2020
+        QStringLiteral("22w13oneBlockAtATime"),              // 2022
+        QStringLiteral("23w13a_or_b"),                       // 2023 Voting
+        QStringLiteral("24w14potato"),                       // 2024
+        QStringLiteral("25w14craftmine"),                    // 2025
+    };
+    return known.contains(id);
+}
 } // namespace
 
 VersionCatalog::VersionCatalog(QObject *parent)
@@ -178,6 +198,7 @@ void VersionCatalog::applyManifest(const VersionManifest &manifest, bool fromCac
         item.insert(QStringLiteral("releaseTimestamp"),
                     static_cast<double>(summary.releaseTime.toMSecsSinceEpoch()));
         item.insert(QStringLiteral("isRelease"), summary.type == QLatin1String("release"));
+        item.insert(QStringLiteral("isAprilFools"), isAprilFoolsVersion(summary.id));
         item.insert(QStringLiteral("isLatestRelease"),
                     summary.id == manifest.latestRelease);
         item.insert(QStringLiteral("isLatestSnapshot"),

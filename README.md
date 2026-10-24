@@ -153,7 +153,7 @@ downloads nor additional disk space.
 | `java/path` | Global Java override | *(auto-detect)* |
 | `auth/clientId` | Microsoft public-client application ID | *(empty)* |
 | `auth/tenant` | Microsoft identity tenant | `consumers` |
-| `versions/showSnapshots` | Show snapshot versions in the list | `false` |
+| `versions/showSnapshots` | No longer used by the interface (the install dialog picks a version category instead) | *(unused)* |
 | `ui/language` | Interface language: `auto` (system), `en` or `zh_CN` | `auto` |
 | `state/lastInstanceId` | Last selected instance | *(empty)* |
 | `state/lastPage` | Last selected page | `overview` |
@@ -294,7 +294,7 @@ directories of the instance and create them when they do not exist yet.
 ## 7. Status
 ### Implemented and verified
 
-* Version list from the official piston-meta manifest, with release/snapshot filtering and search.
+* Version list from the official piston-meta manifest. The install dialog picks a version category (release, snapshots, old versions, April fools) and then the version; the April fools versions are recognized by a maintained id list.
 * **Progress bars for every download**: the game installation, the loader installation, the mods,
   the modpacks and the authlib-injector show their progress in a bar at the bottom of the window,
   and the pages that started the download show it as well. The progress is based on the transferred
