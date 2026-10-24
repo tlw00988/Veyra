@@ -32,6 +32,13 @@ public:
     int memoryMb() const;
     void setMemoryMb(int value);
 
+    // The physical memory of the machine in bytes, 0 when it cannot be
+    // determined.
+    static qint64 totalRamBytes();
+    // The memory default derived from the total: a quarter of it, clamped
+    // to 1024..4096 MB. Falls back to 4096 when the total is unknown.
+    static int autoMemoryMb(qint64 totalRamBytes);
+
     QString javaPath() const;
     void setJavaPath(const QString &path);
 

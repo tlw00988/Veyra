@@ -149,7 +149,7 @@ downloads nor additional disk space.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `performance/memoryMb` | Max heap size passed as `-Xmx` | `4096` |
+| `performance/memoryMb` | Max heap size passed as `-Xmx`; when unset, a quarter of the physical memory (clamped 1024-4096 MB) | *(auto)* |
 | `java/path` | Global Java override | *(auto-detect)* |
 | `auth/clientId` | Microsoft public-client application ID | *(empty)* |
 | `auth/tenant` | Microsoft identity tenant | `consumers` |

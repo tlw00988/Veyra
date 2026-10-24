@@ -233,7 +233,7 @@ ScrollView {
                 SettingRow {
                     Layout.fillWidth: true
                     title: qsTr("Maximum memory")
-                    description: qsTr("Passed to Java as -Xmx. Restart Minecraft for changes to take effect.")
+                    description: qsTr("Passed to Java as -Xmx. The default is a quarter of the machine's memory (1024-4096 MB). Restart Minecraft for changes to take effect.")
 
                     SpinBox {
                         id: memorySpin

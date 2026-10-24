@@ -2573,10 +2573,6 @@
         <translation>最大内存</translation>
     </message>
     <message>
-        <source>Passed to Java as -Xmx. Restart Minecraft for changes to take effect.</source>
-        <translation>以 -Xmx 传给 Java。需要重启 Minecraft 才会生效。</translation>
-    </message>
-    <message>
         <source>Instances directory</source>
         <translation>实例目录</translation>
     </message>
@@ -2703,6 +2699,10 @@
     <message>
         <source>Every instance keeps its own game directory in the versions folder.</source>
         <translation>每个实例在 versions 目录下有自己的游戏目录。</translation>
+    </message>
+    <message>
+        <source>Passed to Java as -Xmx. The default is a quarter of the machine&apos;s memory (1024-4096 MB). Restart Minecraft for changes to take effect.</source>
+        <translation>以 -Xmx 传给 Java。默认为物理内存的四分之一（1024-4096 MB）。需要重启 Minecraft 才会生效。</translation>
     </message>
 </context>
 <context>

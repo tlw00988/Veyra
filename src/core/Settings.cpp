@@ -4,6 +4,8 @@
 
 #include <QDir>
 
+#include <unistd.h>
+
 namespace {
 constexpr int kDefaultMemoryMb = 4096;
 constexpr int kMinMemoryMb = 512;
@@ -19,7 +21,30 @@ Settings::Settings(QObject *parent)
 
 int Settings::memoryMb() const
 {
-    return m_store.value(QStringLiteral("performance/memoryMb"), kDefaultMemoryMb).toInt();
+    const QVariant stored = m_store.value(QStringLiteral("performance/memoryMb"));
+    const int value = stored.toInt();
+    // A value the user set wins; without one the default follows the size
+    // of the machine (a quarter of the physical memory, clamped).
+    if (stored.isValid() && value > 0)
+        return value;
+    return autoMemoryMb(totalRamBytes());
+}
+
+qint64 Settings::totalRamBytes()
+{
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    if (pages <= 0 || pageSize <= 0)
+        return 0;
+    return static_cast<qint64>(pages) * static_cast<qint64>(pageSize);
+}
+
+int Settings::autoMemoryMb(qint64 totalRamBytes)
+{
+    if (totalRamBytes <= 0)
+        return kDefaultMemoryMb;
+    const qint64 totalMb = totalRamBytes / (1024 * 1024);
+    return static_cast<int>(qBound<qint64>(qint64(1024), totalMb / 4, qint64(4096)));
 }
 
 void Settings::setMemoryMb(int value)

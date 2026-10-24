@@ -13,6 +13,7 @@
 #include "core/minecraft/ZipExtractor.h"
 #include "core/auth/OfflineSession.h"
 #include "core/Paths.h"
+#include "core/Settings.h"
 #include "core/mods/LoaderManager.h"
 #include "core/mods/ModManager.h"
 #include "core/mods/LoaderProfile.h"
@@ -431,6 +432,7 @@ private slots:
     void zipExtractSubdirectory();
     void modpackIndexParsing();
     void multipleAccounts();
+    void settingsAutoMemory();
     void legacyAccountStore();
     void versionMetaMerge();
     void loaderVersionDiscovery();
@@ -1524,6 +1526,31 @@ void TestCore::modpackIndexParsing()
     QVERIFY(writeTestZip(other, otherEntries));
     QVERIFY(!ModpackInstaller::inspect(other, &info, &error));
     QVERIFY(!error.isEmpty());
+}
+
+void TestCore::settingsAutoMemory()
+{
+    // The default memory follows the machine: a quarter of the physical
+    // memory, clamped to 1024..4096 MB.
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(32) * 1024 * 1024 * 1024), 4096);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(16) * 1024 * 1024 * 1024), 4096);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(8) * 1024 * 1024 * 1024), 2048);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(4) * 1024 * 1024 * 1024), 1024);
+    QCOMPARE(Settings::autoMemoryMb(Q_INT64_C(2) * 1024 * 1024 * 1024), 1024);
+    // Without a size nothing sensible can be derived: the old fixed default.
+    QCOMPARE(Settings::autoMemoryMb(0), 4096);
+    QCOMPARE(Settings::autoMemoryMb(-1), 4096);
+
+    // A value the user set in the settings file wins over the derived one.
+    QTemporaryDir settingsDir;
+    QVERIFY(settingsDir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", settingsDir.path().toUtf8());
+    {
+        Settings settings;
+        QCOMPARE(settings.memoryMb(), Settings::autoMemoryMb(Settings::totalRamBytes()));
+        settings.setMemoryMb(2048);
+        QCOMPARE(settings.memoryMb(), 2048);
+    }
 }
 
 void TestCore::multipleAccounts()
