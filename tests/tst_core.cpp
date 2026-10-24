@@ -420,6 +420,7 @@ private slots:
     void versionInstallerRepairLocalFilesOnly();
     void zipExtraction();
     void zipRejectsTraversal();
+    void zipRejectsWindowsDriveLetter();
     void modrinthSearchParsing();
     void modrinthVersionParsing();
     void modrinthUrlBuilding();
@@ -433,6 +434,7 @@ private slots:
     void versionMetaMerge();
     void loaderVersionDiscovery();
     void zipWriterRoundTrip();
+    void zipWriterDeepTree();
     void chineseTranslation();
     void sharedGameData();
     void yggdrasilHelpers();
@@ -1058,6 +1060,61 @@ void TestCore::zipRejectsTraversal()
     QString error;
     QVERIFY(!ZipExtractor::extract(archivePath, destination, &error));
     QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("escape.txt"))));
+}
+
+void TestCore::zipRejectsWindowsDriveLetter()
+{
+    // A Windows drive letter makes the cleaned entry path absolute on
+    // Windows; such an entry must be rejected like a traversal.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString archivePath = dir.filePath(QStringLiteral("drive.zip"));
+    QFile archive(archivePath);
+    QVERIFY(archive.open(QIODevice::WriteOnly));
+    archive.write(makeStoredZip({
+        {QByteArrayLiteral("C:/evil.dll"), QByteArrayLiteral("bad")},
+        {QByteArrayLiteral("z:\\backslash.dll"), QByteArrayLiteral("bad")},
+    }));
+    archive.close();
+
+    const QString destination = dir.filePath(QStringLiteral("out"));
+    QString error;
+    QVERIFY(!ZipExtractor::extract(archivePath, destination, &error));
+    QVERIFY(!QFileInfo::exists(QStringLiteral("C:/evil.dll")));
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("C"))));
+}
+
+void TestCore::zipWriterDeepTree()
+{
+    // The game data of an instance lives in deep trees (world saves for
+    // example); every level below the source directory has to be packed.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = dir.filePath(QStringLiteral("instance"));
+    QVERIFY(QDir().mkpath(source + QStringLiteral("/saves/world/region")));
+    QVERIFY(QDir().mkpath(source + QStringLiteral("/config/some-mod")));
+    {
+        QFile file(source + QStringLiteral("/saves/world/region/r.0.0.mca"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(4096, 'x'));
+    }
+    {
+        QFile file(source + QStringLiteral("/config/some-mod/deep.toml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("key=\"value\"\n");
+    }
+
+    const QString archive = dir.filePath(QStringLiteral("deep.zip"));
+    QString error;
+    QVERIFY2(ZipWriter::writeDirectory(archive, source, &error), qPrintable(error));
+
+    const QString target = dir.filePath(QStringLiteral("target"));
+    QVERIFY2(ZipExtractor::extract(archive, target, &error), qPrintable(error));
+    QCOMPARE(QFileInfo(QDir(target).filePath(QStringLiteral("saves/world/region/r.0.0.mca"))).size(),
+             Q_INT64_C(4096));
+    QFile deep(QDir(target).filePath(QStringLiteral("config/some-mod/deep.toml")));
+    QVERIFY(deep.open(QIODevice::ReadOnly));
+    QCOMPARE(deep.readAll(), QByteArrayLiteral("key=\"value\"\n"));
 }
 
 QTEST_MAIN(TestCore)
@@ -1715,6 +1772,24 @@ void TestCore::loaderVersionDiscovery()
     QCOMPARE(versions.first().toMap().value(QStringLiteral("minecraftVersion")).toString(),
              QStringLiteral("26.3"));
 
+    // The maven metadata does not guarantee an order; the versions are
+    // sorted by themselves.
+    const QByteArray shuffled = QByteArrayLiteral(
+        "<metadata><versioning><versions>\n"
+        "  <version>26.3-66.0.13</version>\n"
+        "  <version>26.3-66.0.9</version>\n"
+        "  <version>26.3-66.0.100</version>\n"
+        "</versions></versioning></metadata>");
+    const QVariantList sorted = LoaderManager::parseMavenVersions(
+        shuffled, QStringLiteral("forge"), QStringLiteral("26.3"));
+    QCOMPARE(sorted.size(), 3);
+    QCOMPARE(sorted.at(0).toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("26.3-66.0.100"));
+    QCOMPARE(sorted.at(1).toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("26.3-66.0.13"));
+    QCOMPARE(sorted.at(2).toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("26.3-66.0.9"));
+
     // A different Minecraft version has its own list.
     const QVariantList older = LoaderManager::parseMavenVersions(xml, QStringLiteral("forge"),
                                                                   QStringLiteral("1.21.1"));
@@ -1727,6 +1802,10 @@ void TestCore::loaderVersionDiscovery()
              QStringLiteral("1.21.1"));
     QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("20.2.86")),
              QStringLiteral("1.20.2"));
+    // The zero minor is not part of the Minecraft version: NeoForge 20.0.x
+    // belongs to Minecraft "1.20", not "1.20.0".
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("20.0.20")),
+             QStringLiteral("1.20"));
     // The newer NeoForge versions contain the whole Minecraft version.
     QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("26.3.0.95")),
              QStringLiteral("26.3"));

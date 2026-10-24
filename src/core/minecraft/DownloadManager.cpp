@@ -135,8 +135,17 @@ qint64 DownloadManager::bytesTotal() const
 qint64 DownloadManager::bytesReceived() const
 {
     qint64 received = m_bytesCompleted;
-    for (const ActiveDownload *active : std::as_const(m_active))
-        received += active->received;
+    for (const ActiveDownload *active : std::as_const(m_active)) {
+        // Only the items whose size is part of the total count towards the
+        // received bytes; a transfer of unknown size would otherwise push the
+        // progress above one hundred percent until it completes.
+        const int index = active->itemIndex;
+        if (index < 0 || index >= m_items.size())
+            continue;
+        const Item &item = m_items.at(index);
+        if (item.request.size > 0 || item.totalAdded)
+            received += item.progressed;
+    }
     return received;
 }
 
@@ -297,6 +306,9 @@ void DownloadManager::onNetworkReadyRead(QNetworkReply *reply)
         return;
     }
     active->received += data.size();
+    if (active->itemIndex >= 0 && active->itemIndex < m_items.size())
+        m_items[active->itemIndex].progressed =
+            qMax(m_items[active->itemIndex].progressed, active->received);
     emitProgress();
 }
 
@@ -316,6 +328,9 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
             if (active->file->write(remaining) != remaining.size() && active->localError.isEmpty())
                 active->localError = tr("Disk write failed: %1").arg(active->file->errorString());
             active->received += remaining.size();
+            if (active->itemIndex >= 0 && active->itemIndex < m_items.size())
+                m_items[active->itemIndex].progressed =
+                    qMax(m_items[active->itemIndex].progressed, active->received);
         }
     }
 
@@ -413,7 +428,9 @@ void DownloadManager::failItem(int index, const QString &error, bool retryable)
         return;
 
     Item &item = m_items[index];
-    if (retryable && item.attempts < m_maxAttempts && !m_cancelled) {
+    // A batch that has already failed must not arm retry timers: the failure
+    // signal would be delayed by every aborted in-flight transfer.
+    if (retryable && item.attempts < m_maxAttempts && !m_cancelled && !m_failed) {
         const int delay = kRetryDelayMs * item.attempts;
         ++m_retryTimers;
         QTimer::singleShot(delay, this, [this, index] {

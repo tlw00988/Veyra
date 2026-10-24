@@ -24,8 +24,12 @@ struct YggdrasilSession
     QString textures;     // the base64 encoded "textures" property
     // The OAuth token of the authorisation code flow. It is used to get a new
     // Minecraft token, because not every Yggdrasil server implements the
-    // "authserver/refresh" endpoint of the protocol.
+    // "authserver/refresh" endpoint of the protocol. The client credentials
+    // belong to it: without them a stored session cannot be renewed after a
+    // restart of the launcher.
     QString oauthRefreshToken;
+    QString oauthClientId;
+    QString oauthClientSecret;
 
     bool isValid() const { return !serverUrl.isEmpty() && !accessToken.isEmpty()
                                 && !uuid.isEmpty() && !name.isEmpty(); }
@@ -114,7 +118,14 @@ private:
     void requestProfiles(const QString &oauthToken, int attempt = 0);
     void applySession(const QString &serverUrl, const QString &accessToken,
                       const QString &clientToken, const QString &uuid, const QString &name,
-                      const QString &textures, const QString &oauthRefreshToken = QString());
+                      const QString &textures, const QString &oauthRefreshToken = QString(),
+                      const QString &oauthClientId = QString(),
+                      const QString &oauthClientSecret = QString());
+    // Stops the device code polling; the timer must not keep firing with a
+    // device code that has already been exchanged.
+    void stopDevicePolling();
+    // Closes the local callback server of the authorisation code flow.
+    void closeCallbackServer();
     QNetworkReply *postJson(const QUrl &url, const QJsonObject &body,
                              const QString &bearer = QString());
     QNetworkReply *postForm(const QUrl &url, const QList<QPair<QString, QString>> &fields,
@@ -125,7 +136,10 @@ private:
     QNetworkAccessManager m_network;
     QNetworkReply *m_reply = nullptr;
     QTimer *m_pollTimer = nullptr;
+    // A poll request is only sent when the previous one has answered.
+    bool m_pollInFlight = false;
     QTcpServer *m_callbackServer = nullptr;
+    QTimer *m_callbackTimeout = nullptr;
     QString m_clientSecret;
     QString m_redirectUri;
     QString m_oauthToken;

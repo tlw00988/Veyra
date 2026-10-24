@@ -296,6 +296,11 @@ private:
     QVariantList m_modInstallVersions;
     // For the list of the detail view instead of an automatic installation.
     bool m_versionsForDetails = false;
+    // The project a version list was asked for; a late response of another
+    // project must not install anything or fill the detail view.
+    QString m_detailsProjectId;
+    QString m_quickInstallProjectId;
+    QVariantMap m_quickInstallTarget;
     // The dependency plan of an installation: the version that the user
     // picked plus the names of its dependencies. The unfinished lookups stay
     // in the pending lists until their answers arrive.
@@ -345,8 +350,14 @@ private:
     VersionSummary m_pendingSummary;
     bool m_hasPendingSummary = false;
     bool m_installLoaderPending = false;
+    // The install whose loader version list was requested; a late answer
+    // must not act on the fields of a newer install.
+    QString m_installFlowRequestId;
 
     QString m_pendingLaunchId;
+    // The instance whose game process is running; it is known until the game
+    // exits, long after the pending launch id is cleared.
+    QString m_runningInstanceId;
     // An instance that is being repaired before (re)launching it.
     QString m_repairInstanceId;
 };

@@ -28,6 +28,8 @@ QJsonObject StoredAccount::toJson() const
         {QStringLiteral("clientToken"), clientToken},
         {QStringLiteral("textures"), textures},
         {QStringLiteral("oauthRefreshToken"), oauthRefreshToken},
+        {QStringLiteral("oauthClientId"), oauthClientId},
+        {QStringLiteral("oauthClientSecret"), oauthClientSecret},
         {QStringLiteral("ownsMinecraft"), ownsMinecraft},
         {QStringLiteral("lastVerified"), lastVerified},
     };
@@ -47,6 +49,8 @@ StoredAccount StoredAccount::fromJson(const QJsonObject &object)
     account.clientToken = object.value(QStringLiteral("clientToken")).toString();
     account.textures = object.value(QStringLiteral("textures")).toString();
     account.oauthRefreshToken = object.value(QStringLiteral("oauthRefreshToken")).toString();
+    account.oauthClientId = object.value(QStringLiteral("oauthClientId")).toString();
+    account.oauthClientSecret = object.value(QStringLiteral("oauthClientSecret")).toString();
     account.ownsMinecraft = object.value(QStringLiteral("ownsMinecraft")).toBool(false);
     account.lastVerified = object.value(QStringLiteral("lastVerified")).toString();
 
@@ -386,7 +390,6 @@ void AccountManager::signInYggdrasil(const QString &serverUrl, const QString &us
     if (m_auth->isBusy() || m_yggdrasil->isBusy())
         return;
     setError({});
-    m_pendingYggdrasilServer = serverUrl;
     m_yggdrasil->loginWithPassword(serverUrl, userName, password);
 }
 
@@ -395,7 +398,15 @@ void AccountManager::signInYggdrasilOauth(const QString &serverUrl, const QStrin
     if (m_auth->isBusy() || m_yggdrasil->isBusy())
         return;
     setError({});
-    m_pendingYggdrasilServer = serverUrl;
+    // The device code flow is the one of LittleSkin; the address of another
+    // server cannot be honoured here and is not silently ignored.
+    const QString normalized = YggdrasilAuth::normalizeServerUrl(serverUrl);
+    if (!normalized.isEmpty() && QUrl(normalized).host() != QLatin1String("littleskin.cn")
+        && QUrl(normalized).host() != QLatin1String("open.littleskin.cn")) {
+        setError(tr("The sign in without a password only works with LittleSkin; use the user "
+                    "name and the password for %1.").arg(QUrl(normalized).host()));
+        return;
+    }
     m_thirdPartySignIn = true;
     m_yggdrasil->beginDeviceCode(clientId);
 }
@@ -433,6 +444,8 @@ void AccountManager::onYggdrasilSucceeded(const YggdrasilSession &session)
     account.clientToken = session.clientToken;
     account.textures = session.textures;
     account.oauthRefreshToken = session.oauthRefreshToken;
+    account.oauthClientId = session.oauthClientId;
+    account.oauthClientSecret = session.oauthClientSecret;
     account.minecraftExpiresAt = session.expiresAt().toUTC().toString(Qt::ISODate);
     account.ownsMinecraft = false;
     account.lastVerified = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
@@ -579,7 +592,14 @@ void AccountManager::prepareLaunch(const QString &clientId, const QString &tenan
         return;
     }
     if (account->isThirdParty()) {
-        // A third party session is renewed with the Yggdrasil API.
+        // A third party session is renewed with the Yggdrasil API. A sign in
+        // that is still running swallows the request without an answer; the
+        // launch has to fail visibly instead of waiting forever.
+        if (m_yggdrasil->isBusy()) {
+            emit launchPreparationFailed(
+                tr("Another authentication operation is already running."));
+            return;
+        }
         YggdrasilSession session;
         session.serverUrl = account->serverUrl;
         session.accessToken = account->minecraftAccessToken;
@@ -588,6 +608,8 @@ void AccountManager::prepareLaunch(const QString &clientId, const QString &tenan
         session.name = account->name;
         session.textures = account->textures;
         session.oauthRefreshToken = account->oauthRefreshToken;
+        session.oauthClientId = account->oauthClientId;
+        session.oauthClientSecret = account->oauthClientSecret;
         m_purpose = Purpose::Launch;
         m_yggdrasil->refresh(session);
         return;

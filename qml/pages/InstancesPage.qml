@@ -1189,7 +1189,7 @@ Item {
             if (drop.hasUrls && drop.urls.length > 0) {
                 var url = drop.urls[0];
                 if (url.toString().endsWith(".mrpack")) {
-                    modpackPath.text = url.toString().replace("file://", "");
+                    modpackPath.text = app.localFile(url);
                     modpackDialog.open();
                 }
             }
@@ -1302,7 +1302,7 @@ Item {
         id: modpackFileDialog
         title: qsTr("Select a modpack")
         nameFilters: [qsTr("Modrinth modpack (*.mrpack)"), qsTr("All files (*)")]
-        onAccepted: modpackPath.text = selectedFile.toString().replace("file://", "")
+        onAccepted: modpackPath.text = app.localFile(selectedFile)
     }
 
     Dialog {
@@ -1497,7 +1497,7 @@ Item {
         title: qsTr("Save the instance")
         fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("Veyra instance (*.veyra-instance.zip)"), qsTr("All files (*)")]
-        onAccepted: exportField.text = selectedFile.toString().replace("file://", "")
+        onAccepted: exportField.text = app.localFile(selectedFile)
     }
 
     Dialog {
@@ -1565,6 +1565,6 @@ Item {
         id: importInstanceFileDialog
         title: qsTr("Select an instance archive")
         nameFilters: [qsTr("Veyra instance (*.veyra-instance.zip)"), qsTr("All files (*)")]
-        onAccepted: importInstanceField.text = selectedFile.toString().replace("file://", "")
+        onAccepted: importInstanceField.text = app.localFile(selectedFile)
     }
 }

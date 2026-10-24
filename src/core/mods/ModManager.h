@@ -87,10 +87,10 @@ private:
     void onVersionFinished(const ModrinthVersion &version);
     void onProjectVersionsFinished(const QString &projectId,
                                    const QVector<ModrinthVersion> &versions);
+    void onApiFailed(const QString &error, const QString &request);
     bool installedProject(const QString &projectId) const;
     void startDownloads();
     void onDownloadFinished();
-    void verifyDownloadedFiles();
     void finish();
     void fail(const QString &error);
     void setStatus(const QString &status);

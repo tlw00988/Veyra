@@ -27,8 +27,12 @@ struct StoredAccount
     QString serverUrl;
     QString clientToken;
     QString textures;
-    // The OAuth refresh token of the authorisation code flow.
+    // The OAuth refresh token of the authorisation code flow and the client
+    // credentials that belong to it; without them a stored session cannot be
+    // renewed after a restart of the launcher.
     QString oauthRefreshToken;
+    QString oauthClientId;
+    QString oauthClientSecret;
     bool ownsMinecraft = false;
     QString lastVerified;
 
@@ -173,7 +177,6 @@ private:
     MicrosoftAuth *m_auth = nullptr;
     YggdrasilAuth *m_yggdrasil = nullptr;
     AuthlibInjector *m_injector = nullptr;
-    QString m_pendingYggdrasilServer;
     QString m_injectorPath;
     qint64 m_injectorReceived = 0;
     qint64 m_injectorTotal = 0;

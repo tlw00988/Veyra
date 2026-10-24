@@ -308,7 +308,12 @@ void MicrosoftAuth::authenticateXbox(const QString &microsoftAccessToken)
                  if (m_cancelRequested)
                      return;
                  if (status < 200 || status >= 300) {
-                     if (!networkError.isEmpty())
+                     // The response body of an HTTP error carries the specific
+                     // reason (an XErr code for example); it wins over the
+                     // generic network error string.
+                     if (!object.isEmpty())
+                         finishWithError(xboxError(object, status));
+                     else if (!networkError.isEmpty())
                          finishWithError(tr("Xbox Live authentication failed: %1").arg(networkError));
                      else
                          finishWithError(xboxError(object, status));
@@ -383,7 +388,10 @@ void MicrosoftAuth::authenticateMinecraft(const QString &xstsToken, const QStrin
                  if (m_cancelRequested)
                      return;
                  if (status < 200 || status >= 300) {
-                     if (!networkError.isEmpty())
+                     if (!object.isEmpty())
+                         finishWithError(minecraftServiceError(
+                             status, object, tr("the sign in")));
+                     else if (!networkError.isEmpty())
                          finishWithError(tr("Could not sign in to Minecraft services: %1")
                                              .arg(networkError));
                      else
@@ -416,7 +424,10 @@ void MicrosoftAuth::checkOwnership(const QString &minecraftToken, const QDateTim
                 if (m_cancelRequested)
                     return;
                 if (status < 200 || status >= 300) {
-                    if (!networkError.isEmpty())
+                    if (!object.isEmpty())
+                        finishWithError(minecraftServiceError(
+                            status, object, tr("the ownership check")));
+                    else if (!networkError.isEmpty())
                         finishWithError(tr("Could not verify Minecraft ownership: %1")
                                             .arg(networkError));
                     else
@@ -461,7 +472,10 @@ void MicrosoftAuth::loadProfile(const QString &minecraftToken, const QDateTime &
                     return;
                 }
                 if (status < 200 || status >= 300) {
-                    if (!networkError.isEmpty())
+                    if (!object.isEmpty())
+                        finishWithError(minecraftServiceError(
+                            status, object, tr("the profile request")));
+                    else if (!networkError.isEmpty())
                         finishWithError(tr("Could not load the Minecraft profile: %1")
                                             .arg(networkError));
                     else

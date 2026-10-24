@@ -31,6 +31,10 @@ ScrollView {
     function selectLoader(type) {
         page.loaderType = type;
         page.loaderPickerOpen = false;
+        // The old list belongs to the previous type; it must not be
+        // installable as the version of the new one.
+        page.loaderVersionBox.currentIndex = -1;
+        page.loaderVersionBox.model = [];
         app.loadLoaderVersions(type);
     }
 
@@ -584,8 +588,11 @@ ScrollView {
                         text: {
                             if (modelData.kind === "self")
                                 return app.modDetails.title || "";
+                            // A dependency whose title lookup failed gets a
+                            // neutral label; the name of the mod being
+                            // installed would be misleading here.
                             return modelData.title
-                                   || app.modDetails.title;  // fall back minus self
+                                   || qsTr("(unnamed dependency)");
                         }
                         Layout.preferredWidth: 260
                         font.pointSize: theme.fontSize

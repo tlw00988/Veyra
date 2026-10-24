@@ -195,7 +195,13 @@ void JavaDetector::probe(const QString &path)
 
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, path](int exitCode, QProcess::ExitStatus status) {
-                QProcess *process = m_process;
+                // Qt also emits finished after FailedToStart; that probe was
+                // already handled by errorOccurred and the detector has moved
+                // on to the next candidate. The late signal belongs to the
+                // old process and must not consume the new one.
+                QProcess *process = qobject_cast<QProcess *>(sender());
+                if (!process || process != m_process)
+                    return;
                 m_process = nullptr;
                 m_timeout->stop();
                 const QByteArray output = process->readAll();
@@ -354,7 +360,17 @@ QVariantMap JavaDetector::findForMajor(int majorVersion) const
             best = &info;
             break;
         }
-        if (!best)
+        if (!best) {
+            best = &info;
+            continue;
+        }
+        // Without an exact match, prefer the closest runtime that can still
+        // run the target; if none suffices, the newest one below it.
+        const bool bestFits = best->majorVersion >= majorVersion;
+        const bool infoFits = info.majorVersion >= majorVersion;
+        if (infoFits && (!bestFits || info.majorVersion < best->majorVersion))
+            best = &info;
+        else if (!infoFits && !bestFits && info.majorVersion > best->majorVersion)
             best = &info;
     }
     if (!best)

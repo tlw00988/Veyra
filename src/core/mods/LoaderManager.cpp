@@ -20,6 +20,8 @@
 #include <QStandardPaths>
 #include <QXmlStreamReader>
 
+#include <algorithm>
+
 namespace {
 
 const QString kFabricBase = QStringLiteral("https://meta.fabricmc.net/v2");
@@ -41,6 +43,23 @@ QString baseFor(const QString &type)
 bool isInstallerLoader(const QString &type)
 {
     return type == QLatin1String("forge") || type == QLatin1String("neoforge");
+}
+
+// Compares version strings ("1.21.1-52.1.20") by their numeric runs; the
+// maven metadata does not guarantee an ascending order.
+bool versionDescending(const QString &a, const QString &b)
+{
+    const QRegularExpression separators(QStringLiteral("[^0-9]+"));
+    const QStringList aParts = a.split(separators, Qt::SkipEmptyParts);
+    const QStringList bParts = b.split(separators, Qt::SkipEmptyParts);
+    const int count = qMax(aParts.size(), bParts.size());
+    for (int i = 0; i < count; ++i) {
+        const int aNumber = i < aParts.size() ? aParts.at(i).toInt() : -1;
+        const int bNumber = i < bParts.size() ? bParts.at(i).toInt() : -1;
+        if (aNumber != bNumber)
+            return aNumber > bNumber;
+    }
+    return a > b;
 }
 
 } // namespace
@@ -122,6 +141,10 @@ QString LoaderManager::minecraftVersionOfNeoForge(const QString &loaderVersion)
     }
     if (major >= 20 && major <= 25) {
         // The versions of Minecraft 1.20 and 1.21 leave out the leading one.
+        // A zero minor is not part of the Minecraft version either: the
+        // NeoForge versions 20.0.x belong to Minecraft "1.20".
+        if (minor == 0)
+            return QStringLiteral("1.%1").arg(major);
         return QStringLiteral("1.%1.%2").arg(major).arg(minor);
     }
     // The first NeoForge versions (47.x for Minecraft 1.20.1) do not carry
@@ -145,10 +168,9 @@ QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QStr
             versions.append(version);
     }
 
-    // The maven metadata lists the versions in ascending order, so the newest
-    // version is the first one.
-    for (int index = versions.size() - 1; index >= 0; --index) {
-        const QString version = versions.at(index);
+    // The maven metadata does not guarantee an order, so the versions are
+    // sorted by themselves; the newest version comes first.
+    for (const QString &version : versions) {
         QString minecraftVersion;
         if (type == QLatin1String("forge")) {
             // Forge versions look like "1.21.1-52.1.20".
@@ -174,6 +196,11 @@ QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QStr
         map.insert(QStringLiteral("minecraftVersion"), minecraftVersion);
         result.append(map);
     }
+    std::sort(result.begin(), result.end(),
+              [](const QVariant &a, const QVariant &b) {
+                  return versionDescending(a.toMap().value(QStringLiteral("version")).toString(),
+                                           b.toMap().value(QStringLiteral("version")).toString());
+              });
     return result;
 }
 
@@ -627,15 +654,19 @@ void LoaderManager::runInstaller(const QString &installerPath)
         emit logMessage(line);
     });
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            fail(tr("The %1 installer could not be started: %2")
-                     .arg(m_type, process->errorString()));
-        }
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_installerProcess == process)
+            m_installerProcess = nullptr;
+        process->deleteLater();
+        fail(tr("The %1 installer could not be started: %2")
+                 .arg(m_type, process->errorString()));
     });
     connect(process, &QProcess::finished, this, [this, process](int exitCode, QProcess::ExitStatus) {
-        const int code = exitCode;
+        if (m_installerProcess == process)
+            m_installerProcess = nullptr;
         process->deleteLater();
-        onInstallerFinished(code);
+        onInstallerFinished(exitCode);
     });
 
     // Some networks resolve the maven host to an address that does not answer
@@ -651,49 +682,55 @@ void LoaderManager::runInstaller(const QString &installerPath)
     }
     arguments << QStringLiteral("-jar") << installerPath << QStringLiteral("--installClient")
               << m_gameDir;
-    process->start(m_javaPath, arguments);
-    if (!process->waitForStarted(30000)) {
-        fail(tr("The %1 installer could not be started: %2")
-                 .arg(m_type, process->errorString()));
-        return;
-    }
     m_installerProcess = process;
+    process->start(m_javaPath, arguments);
 }
 
 void LoaderManager::moveInstallerResults()
 {
     // The Forge and NeoForge installers put the version and the libraries
     // into the game directory of the instance. The versions and the libraries
-    // are shared, so they are moved into the shared store.
+    // are shared, so they are moved into the shared store. A directory whose
+    // content could not be moved is kept: deleting it would lose the version
+    // the installer just created.
     QDir gameVersions(QDir(m_gameDir).filePath(QStringLiteral("versions")));
-    if (!gameVersions.exists())
-        return;
-
-    QDir().mkpath(Paths::versionsDir());
-    const QFileInfoList entries =
-        gameVersions.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    for (const QFileInfo &entry : entries) {
-        const QString target = QDir(Paths::versionsDir()).filePath(entry.fileName());
-        if (QFileInfo::exists(target))
-            continue;
-        if (!QDir().rename(entry.absoluteFilePath(), target)) {
+    if (gameVersions.exists()) {
+        QDir().mkpath(Paths::versionsDir());
+        const QFileInfoList entries =
+            gameVersions.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        bool complete = true;
+        for (const QFileInfo &entry : entries) {
+            const QString target = QDir(Paths::versionsDir()).filePath(entry.fileName());
+            if (QFileInfo::exists(target)) {
+                QDir(entry.absoluteFilePath()).removeRecursively();
+                continue;
+            }
+            if (QDir().rename(entry.absoluteFilePath(), target))
+                continue;
+            complete = false;
             emit logMessage(tr("Note: the version %1 could not be moved into the shared store.")
-                               .arg(entry.fileName()));
+                                .arg(entry.fileName()));
         }
+        if (complete)
+            gameVersions.removeRecursively();
     }
-    gameVersions.removeRecursively();
 
     // The libraries of the loader are shared as well.
     QDir gameLibraries(QDir(m_gameDir).filePath(QStringLiteral("libraries")));
-    if (!gameLibraries.exists())
-        return;
-    QDir().mkpath(Paths::librariesDir());
-    mergeLibraries(gameLibraries.absolutePath(), Paths::librariesDir());
-    gameLibraries.removeRecursively();
+    if (gameLibraries.exists()) {
+        QDir().mkpath(Paths::librariesDir());
+        if (mergeLibraries(gameLibraries.absolutePath(), Paths::librariesDir()))
+            gameLibraries.removeRecursively();
+        else
+            emit logMessage(
+                tr("Note: some libraries could not be moved into the shared store; they stay "
+                   "in the game directory."));
+    }
 }
 
-void LoaderManager::mergeLibraries(const QString &source, const QString &target)
+bool LoaderManager::mergeLibraries(const QString &source, const QString &target)
 {
+    bool complete = true;
     QDirIterator it(source, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -703,9 +740,13 @@ void LoaderManager::mergeLibraries(const QString &source, const QString &target)
         if (QFileInfo::exists(destination))
             continue;
         QDir().mkpath(QFileInfo(destination).absolutePath());
-        if (!QFile::rename(file, destination))
-            QFile::copy(file, destination);
+        if (QFile::rename(file, destination))
+            continue;
+        if (QFile::copy(file, destination))
+            continue;
+        complete = false;
     }
+    return complete;
 }
 
 void LoaderManager::onInstallerFinished(int exitCode)
@@ -726,7 +767,17 @@ void LoaderManager::onInstallerFinished(int exitCode)
     moveInstallerResults();
 
     // The installer creates a version that inherits the Minecraft version.
+    // The version the installer names for this loader version is preferred;
+    // the mtime scan is only a fallback for installers that name it
+    // differently, and it may pick a different loader version of the same
+    // Minecraft version that was installed earlier.
     QDir versionsDir(Paths::versionsDir());
+    QString expectedId = m_gameVersion + QLatin1Char('-') + m_type;
+    const int dash = m_loaderVersion.indexOf(QLatin1Char('-'));
+    if (dash > 0)
+        expectedId += QLatin1Char('-') + m_loaderVersion.mid(dash + 1);
+    else
+        expectedId += QLatin1Char('-') + m_loaderVersion;
     QString found;
     QDateTime newest;
     const QFileInfoList entries =
@@ -734,6 +785,10 @@ void LoaderManager::onInstallerFinished(int exitCode)
     for (const QFileInfo &entry : entries) {
         const QString jsonPath = QDir(entry.absoluteFilePath())
                                      .filePath(entry.fileName() + QStringLiteral(".json"));
+        if (entry.fileName() == expectedId && QFileInfo::exists(jsonPath)) {
+            found = entry.fileName();
+            break;
+        }
         QFile file(jsonPath);
         if (!file.open(QIODevice::ReadOnly))
             continue;

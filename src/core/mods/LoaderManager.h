@@ -111,7 +111,7 @@ private:
     // Moves the version and the libraries of the installer into the shared
     // store.
     void moveInstallerResults();
-    void mergeLibraries(const QString &source, const QString &target);
+    bool mergeLibraries(const QString &source, const QString &target);
 
     void setStatus(const QString &status);
     void setError(const QString &error);

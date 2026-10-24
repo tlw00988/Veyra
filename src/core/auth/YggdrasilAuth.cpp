@@ -139,13 +139,35 @@ void YggdrasilAuth::setStatus(const QString &status)
 void YggdrasilAuth::finishWithError(const QString &error)
 {
     m_busy = false;
+    stopDevicePolling();
+    closeCallbackServer();
+    setStatus(error);
+    emit failed(error);
+}
+
+void YggdrasilAuth::stopDevicePolling()
+{
     if (m_pollTimer) {
         m_pollTimer->stop();
         m_pollTimer->deleteLater();
         m_pollTimer = nullptr;
     }
-    setStatus(error);
-    emit failed(error);
+    m_deviceCode.clear();
+    m_pollInFlight = false;
+}
+
+void YggdrasilAuth::closeCallbackServer()
+{
+    if (m_callbackTimeout) {
+        m_callbackTimeout->stop();
+        m_callbackTimeout->deleteLater();
+        m_callbackTimeout = nullptr;
+    }
+    if (m_callbackServer) {
+        m_callbackServer->close();
+        m_callbackServer->deleteLater();
+        m_callbackServer = nullptr;
+    }
 }
 
 void YggdrasilAuth::cancel()
@@ -153,11 +175,8 @@ void YggdrasilAuth::cancel()
     if (!m_busy)
         return;
     m_cancelRequested = true;
-    if (m_pollTimer) {
-        m_pollTimer->stop();
-        m_pollTimer->deleteLater();
-        m_pollTimer = nullptr;
-    }
+    stopDevicePolling();
+    closeCallbackServer();
     if (m_reply) {
         m_reply->abort();
         return;
@@ -226,6 +245,12 @@ void YggdrasilAuth::loginWithPassword(const QString &serverUrl, const QString &u
 
     m_busy = true;
     m_cancelRequested = false;
+    // The OAuth state of a previous sign in must not leak into this one.
+    m_oauthToken.clear();
+    m_refreshToken.clear();
+    m_oauthRefreshToken.clear();
+    m_clientId.clear();
+    m_clientSecret.clear();
     setStatus(tr("Signing in to %1…").arg(apiRoot));
     authenticate(QUrl(apiRoot), userName.trimmed(), password);
 }
@@ -303,9 +328,11 @@ void YggdrasilAuth::fetchProfile(const QUrl &apiRoot, const QString &accessToken
         }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status >= 300) {
-            // The profile is optional: continue without the textures.
+            // The profile is optional: continue without the textures. The
+            // OAuth refresh token survives a failed profile request, the
+            // account stays renewable.
             applySession(apiRoot.toString(), accessToken, clientToken, uuid, name, QString(),
-                     QString());
+                         m_oauthRefreshToken, m_clientId, m_clientSecret);
             return;
         }
         const QJsonObject object = QJsonDocument::fromJson(reply->readAll()).object();
@@ -319,14 +346,16 @@ void YggdrasilAuth::fetchProfile(const QUrl &apiRoot, const QString &accessToken
             }
         }
         applySession(apiRoot.toString(), accessToken, clientToken, uuid, name, textures,
-                     m_oauthRefreshToken);
+                     m_oauthRefreshToken, m_clientId, m_clientSecret);
     });
 }
 
 void YggdrasilAuth::applySession(const QString &serverUrl, const QString &accessToken,
                                   const QString &clientToken, const QString &uuid,
                                   const QString &name, const QString &textures,
-                                  const QString &oauthRefreshToken)
+                                  const QString &oauthRefreshToken,
+                                  const QString &oauthClientId,
+                                  const QString &oauthClientSecret)
 {
     YggdrasilSession session;
     session.serverUrl = serverUrl;
@@ -336,6 +365,8 @@ void YggdrasilAuth::applySession(const QString &serverUrl, const QString &access
     session.name = name;
     session.textures = textures;
     session.oauthRefreshToken = oauthRefreshToken;
+    session.oauthClientId = oauthClientId;
+    session.oauthClientSecret = oauthClientSecret;
 
     m_busy = false;
     setStatus(tr("Signed in as %1.").arg(name));
@@ -354,6 +385,12 @@ void YggdrasilAuth::beginDeviceCode(const QString &clientId, const QString &scop
     m_busy = true;
     m_cancelRequested = false;
     m_clientId = clientId.trimmed();
+    // The device code flow has no client secret; the OAuth state of a
+    // previous sign in must not leak into this one.
+    m_clientSecret.clear();
+    m_oauthToken.clear();
+    m_refreshToken.clear();
+    m_oauthRefreshToken.clear();
     m_scope = scope.isEmpty()
         ? QStringLiteral("openid Yggdrasil.PlayerProfiles.Select Yggdrasil.MinecraftToken.Create "
                          "Yggdrasil.Server.Join offline_access")
@@ -413,6 +450,11 @@ void YggdrasilAuth::pollDeviceToken()
 {
     if (!m_busy || m_deviceCode.isEmpty())
         return;
+    // A slow server must not make the requests pile up: the next poll is
+    // only sent once this one has answered.
+    if (m_pollInFlight)
+        return;
+    m_pollInFlight = true;
     const QUrl url = apiUrl(oauthBase(), QStringLiteral("oauth/token"));
     m_reply = postForm(url, {{QStringLiteral("grant_type"),
                                QStringLiteral("urn:ietf:params:oauth:grant-type:device_code")},
@@ -423,6 +465,7 @@ void YggdrasilAuth::pollDeviceToken()
         if (m_reply == reply)
             m_reply = nullptr;
         reply->deleteLater();
+        m_pollInFlight = false;
         if (m_cancelRequested) {
             finishWithError(tr("The sign in was canceled."));
             return;
@@ -460,6 +503,10 @@ void YggdrasilAuth::pollDeviceToken()
                                "one during the authorisation."));
             return;
         }
+        // The device code has been exchanged: the polling stops here, a
+        // repeated request with the consumed code would fail and kill the
+        // sign in that is still in progress.
+        stopDevicePolling();
         exchangeForMinecraftToken(accessToken, uuid);
     });
 }
@@ -467,6 +514,9 @@ void YggdrasilAuth::pollDeviceToken()
 void YggdrasilAuth::exchangeForMinecraftToken(const QString &oauthToken,
                                                const QString &uuid, int attempt)
 {
+    // A retry timer may fire after the flow has ended or was canceled.
+    if (!m_busy || m_cancelRequested)
+        return;
     setStatus(tr("Requesting the Minecraft token…"));
     const QUrl url(QStringLiteral("https://littleskin.cn/api/yggdrasil/authserver/oauth"));
     m_reply = postJson(url, QJsonObject{{QStringLiteral("uuid"), uuid}}, oauthToken);
@@ -485,6 +535,8 @@ void YggdrasilAuth::exchangeForMinecraftToken(const QString &oauthToken,
                 const int delay = 1500 * (attempt + 1);
                 setStatus(tr("Waiting for the authentication server…"));
                 QTimer::singleShot(delay, this, [this, oauthToken, uuid, attempt] {
+                    if (m_cancelRequested || !m_busy)
+                        return;
                     exchangeForMinecraftToken(oauthToken, uuid, attempt + 1);
                 });
                 return;
@@ -521,7 +573,8 @@ void YggdrasilAuth::refresh(const YggdrasilSession &session)
     const QDateTime expiry = session.expiresAt();
     if (expiry.isValid() && expiry > QDateTime::currentDateTimeUtc().addSecs(120)) {
         applySession(session.serverUrl, session.accessToken, session.clientToken, session.uuid,
-                     session.name, session.textures, session.oauthRefreshToken);
+                     session.name, session.textures, session.oauthRefreshToken,
+                     session.oauthClientId, session.oauthClientSecret);
         return;
     }
 
@@ -529,14 +582,12 @@ void YggdrasilAuth::refresh(const YggdrasilSession &session)
     m_cancelRequested = false;
     setStatus(tr("Renewing the session…"));
 
-    QUrl url = apiUrl(session.serverUrl, QStringLiteral("authserver/refresh"));
-    QUrlQuery query;
-    query.addQueryItem(QStringLiteral("clientToken"), session.clientToken);
-    query.addQueryItem(QStringLiteral("accessToken"), session.accessToken);
-    query.addQueryItem(QStringLiteral("selectedProfile"), session.uuid);
-    url.setQuery(query);
-
-    m_reply = get(url);
+    // The protocol defines POST with a JSON body for the refresh endpoint.
+    const QJsonObject body{
+        {QStringLiteral("accessToken"), session.accessToken},
+        {QStringLiteral("clientToken"), session.clientToken},
+    };
+    m_reply = postJson(apiUrl(session.serverUrl, QStringLiteral("authserver/refresh")), body);
     QNetworkReply *reply = m_reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, session] {
         if (m_reply == reply)
@@ -549,8 +600,10 @@ void YggdrasilAuth::refresh(const YggdrasilSession &session)
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status >= 300) {
             // Not every server implements the refresh endpoint of the protocol
-            // (LittleSkin does not); the OAuth token is renewed instead.
-            if (status == 404 && !session.oauthRefreshToken.isEmpty()) {
+            // (LittleSkin does not); the OAuth token is renewed instead. A
+            // server that rejects the POST shape (405) counts as "not
+            // implemented" as well.
+            if ((status == 404 || status == 405) && !session.oauthRefreshToken.isEmpty()) {
                 renewWithOAuth(session);
                 return;
             }
@@ -564,7 +617,8 @@ void YggdrasilAuth::refresh(const YggdrasilSession &session)
             return;
         }
         applySession(session.serverUrl, accessToken, session.clientToken, session.uuid,
-                     session.name, session.textures, session.oauthRefreshToken);
+                     session.name, session.textures, session.oauthRefreshToken,
+                     session.oauthClientId, session.oauthClientSecret);
     });
 }
 
@@ -591,6 +645,9 @@ void YggdrasilAuth::beginAuthorizationCode(const QString &clientId,
     m_clientId = clientId.trimmed();
     m_clientSecret = clientSecret.trimmed();
     m_redirectUri = redirect.toString();
+    m_oauthToken.clear();
+    m_refreshToken.clear();
+    m_oauthRefreshToken.clear();
     m_scope = scope.isEmpty()
         ? QStringLiteral("openid Yggdrasil.PlayerProfiles.Read Yggdrasil.MinecraftToken.Create "
                          "Yggdrasil.Server.Join offline_access")
@@ -622,6 +679,17 @@ void YggdrasilAuth::beginAuthorizationCode(const QString &clientId,
                             .arg(m_redirectUri, error));
         return;
     }
+    connect(m_callbackServer, &QTcpServer::newConnection, this, &YggdrasilAuth::onCallback);
+    // The flow does not wait forever: the user might never come back from
+    // the browser.
+    m_callbackTimeout = new QTimer(this);
+    m_callbackTimeout->setSingleShot(true);
+    connect(m_callbackTimeout, &QTimer::timeout, this, [this] {
+        if (!m_busy)
+            return;
+        finishWithError(tr("The authorisation was not completed in time. Please start again."));
+    });
+    m_callbackTimeout->start(10 * 60 * 1000);
     if (port != redirect.port(18080)) {
         QUrl updated = redirect;
         updated.setPort(port);
@@ -713,12 +781,18 @@ void YggdrasilAuth::onCallback()
             finishWithError(tr("The authorisation did not include a code."));
             return;
         }
+        // The code was received: the local server has done its job, a second
+        // callback (a browser refresh for example) must not trigger a second
+        // token exchange.
+        closeCallbackServer();
         exchangeCode(code);
     });
 }
 
 void YggdrasilAuth::exchangeCode(const QString &code)
 {
+    if (!m_busy)
+        return;
     setStatus(tr("Requesting the access token…"));
     const QUrl url(QStringLiteral("https://littleskin.cn/oauth/token"));
     m_reply = postForm(url, {{QStringLiteral("grant_type"),
@@ -766,6 +840,9 @@ void YggdrasilAuth::exchangeCode(const QString &code)
 
 void YggdrasilAuth::requestProfiles(const QString &oauthToken, int attempt)
 {
+    // A retry timer may fire after the flow has ended or was canceled.
+    if (!m_busy || m_cancelRequested)
+        return;
     setStatus(tr("Loading the characters of the account…"));
     const QUrl url(QStringLiteral(
         "https://littleskin.cn/api/yggdrasil/sessionserver/session/minecraft/profile"));
@@ -787,6 +864,8 @@ void YggdrasilAuth::requestProfiles(const QString &oauthToken, int attempt)
                 const int delay = 1500 * (attempt + 1);
                 setStatus(tr("Waiting for the authentication server…"));
                 QTimer::singleShot(delay, this, [this, oauthToken, attempt] {
+                    if (m_cancelRequested || !m_busy)
+                        return;
                     requestProfiles(oauthToken, attempt + 1);
                 });
                 return;
@@ -824,7 +903,7 @@ void YggdrasilAuth::requestProfiles(const QString &oauthToken, int attempt)
 
 void YggdrasilAuth::selectProfile(const QString &uuid)
 {
-    if (m_oauthToken.isEmpty()) {
+    if (m_oauthToken.isEmpty() || !m_busy) {
         finishWithError(tr("The sign in was not completed."));
         return;
     }
@@ -834,11 +913,18 @@ void YggdrasilAuth::selectProfile(const QString &uuid)
 void YggdrasilAuth::renewWithOAuth(const YggdrasilSession &session, int attempt)
 {
     setStatus(tr("Renewing the authorisation…"));
+    // The credentials of the stored session are used: the members only carry
+    // them while the sign in that created the session is still running.
+    QList<QPair<QString, QString>> fields{
+        {QStringLiteral("grant_type"), QStringLiteral("refresh_token")},
+        {QStringLiteral("refresh_token"), session.oauthRefreshToken},
+    };
+    if (!session.oauthClientId.isEmpty())
+        fields.append({QStringLiteral("client_id"), session.oauthClientId});
+    if (!session.oauthClientSecret.isEmpty())
+        fields.append({QStringLiteral("client_secret"), session.oauthClientSecret});
     const QUrl url(QStringLiteral("https://littleskin.cn/oauth/token"));
-    m_reply = postForm(url, {{QStringLiteral("grant_type"), QStringLiteral("refresh_token")},
-                              {QStringLiteral("refresh_token"), session.oauthRefreshToken},
-                              {QStringLiteral("client_id"), m_clientId},
-                              {QStringLiteral("client_secret"), m_clientSecret}});
+    m_reply = postForm(url, fields);
     QNetworkReply *reply = m_reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, session, attempt] {
         if (m_reply == reply)

@@ -314,7 +314,9 @@ void VersionInstaller::startLibrariesDownload()
         request.url = download.url;
         request.destination = destination;
         request.sha1 = download.sha1;
-        request.size = download.size;
+        // A missing size in the metadata is "unknown" (-1); 0 would be read
+        // as an expected size of zero bytes.
+        request.size = download.size > 0 ? download.size : -1;
         requests.append(request);
         destinations.insert(destination);
     };
@@ -326,7 +328,7 @@ void VersionInstaller::startLibrariesDownload()
     client.url = m_meta.client.url;
     client.destination = QDir(versionDir).filePath(clientId + QStringLiteral(".jar"));
     client.sha1 = m_meta.client.sha1;
-    client.size = m_meta.client.size;
+    client.size = m_meta.client.size > 0 ? m_meta.client.size : -1;
     if (!destinations.contains(client.destination)) {
         requests.append(client);
         destinations.insert(client.destination);
@@ -338,7 +340,7 @@ void VersionInstaller::startLibrariesDownload()
                                  .filePath(QStringLiteral("indexes/")
                                            + m_meta.assetIndex.id + QStringLiteral(".json"));
     assetIndex.sha1 = m_meta.assetIndex.sha1;
-    assetIndex.size = m_meta.assetIndex.size;
+    assetIndex.size = m_meta.assetIndex.size > 0 ? m_meta.assetIndex.size : -1;
     if (!destinations.contains(assetIndex.destination)) {
         requests.append(assetIndex);
         destinations.insert(assetIndex.destination);
@@ -351,7 +353,7 @@ void VersionInstaller::startLibrariesDownload()
             QDir(m_assetsDir).filePath(QStringLiteral("log_configs/")
                                      + QFileInfo(m_meta.logging.file.id).fileName());
         logging.sha1 = m_meta.logging.file.sha1;
-        logging.size = m_meta.logging.file.size;
+        logging.size = m_meta.logging.file.size > 0 ? m_meta.logging.file.size : -1;
         if (!destinations.contains(logging.destination)) {
             requests.append(logging);
             destinations.insert(logging.destination);
@@ -397,7 +399,7 @@ void VersionInstaller::startAssetsDownload()
             + hash.left(2) + QLatin1Char('/') + hash;
         request.destination = assetObjectPath(m_assetsDir, hash);
         request.sha1 = hash;
-        request.size = size;
+        request.size = size > 0 ? size : -1;
         requests.append(request);
     }
 

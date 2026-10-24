@@ -64,6 +64,14 @@ AppController::AppController(QObject *parent)
     connect(m_loaders, &LoaderManager::busyChanged, this, &AppController::updateDownloadState);
     connect(m_loaders, &LoaderManager::progressChanged, this, &AppController::updateDownloadState);
     connect(m_loaders, &LoaderManager::statusChanged, this, &AppController::updateDownloadState);
+    // The loader installation of the new-instance flow reports to the same
+    // bar (Forge and NeoForge download an installer and run it).
+    connect(m_installFlowLoaders, &LoaderManager::busyChanged, this,
+            &AppController::updateDownloadState);
+    connect(m_installFlowLoaders, &LoaderManager::progressChanged, this,
+            &AppController::updateDownloadState);
+    connect(m_installFlowLoaders, &LoaderManager::statusChanged, this,
+            &AppController::updateDownloadState);
     connect(m_modpacks, &ModpackInstaller::runningChanged, this, &AppController::updateDownloadState);
     connect(m_modpacks, &ModpackInstaller::progressChanged, this, &AppController::updateDownloadState);
     connect(m_modpacks, &ModpackInstaller::statusChanged, this, &AppController::updateDownloadState);
@@ -126,15 +134,19 @@ AppController::AppController(QObject *parent)
                                 {activeInstanceLoader()});
             });
     connect(m_modrinth, &ModrinthApi::versionsFinished, this,
-            [this](const QString &, const QVector<ModrinthVersion> &versions) {
+            [this](const QString &projectId, const QVector<ModrinthVersion> &versions) {
                 if (versions.isEmpty()) {
                     m_versionsForDetails = false;
+                    m_quickInstallProjectId.clear();
                     setModStatus({}, tr("No compatible version of this project was found."));
                     return;
                 }
                 if (m_versionsForDetails) {
                     // The user picks a version in the detail view; nothing is
-                    // installed until one is chosen there.
+                    // installed until one is chosen there. The list belongs to
+                    // the project it was asked for.
+                    if (!m_detailsProjectId.isEmpty() && projectId != m_detailsProjectId)
+                        return;
                     m_versionsForDetails = false;
                     QVariantList list;
                     for (const ModrinthVersion &version : versions) {
@@ -150,14 +162,23 @@ AppController::AppController(QObject *parent)
                     emit modInstallVersionsChanged();
                     return;
                 }
-                const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+                // The quick install only reacts to the project it was started
+                // for; a late response of another project must not install
+                // anything. The target is the instance of the request, not
+                // whatever is selected when the response arrives.
+                if (m_quickInstallProjectId.isEmpty() || projectId != m_quickInstallProjectId)
+                    return;
+                m_quickInstallProjectId.clear();
+                const QString gameDir = m_quickInstallTarget.value(
+                    QStringLiteral("gameDir")).toString();
                 if (gameDir.isEmpty()) {
                     setModStatus({}, tr("The instance has no game directory."));
                     return;
                 }
-                m_mods->install(m_activeInstanceId, gameDir, versions.first(),
-                                m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                                {activeInstanceLoader()});
+                m_mods->install(m_quickInstallTarget.value(QStringLiteral("instanceId")).toString(),
+                                gameDir, versions.first(),
+                                m_quickInstallTarget.value(QStringLiteral("versionId")).toString(),
+                                {m_quickInstallTarget.value(QStringLiteral("loader")).toString()});
             });
     connect(m_modrinth, &ModrinthApi::versionsBulkFinished, this,
             [this](const QVector<ModrinthVersion> &versions) {
@@ -258,6 +279,11 @@ AppController::AppController(QObject *parent)
     connect(m_installFlowLoaders, &LoaderManager::versionsReady, this,
             [this](const QString &type, const QVariantList &versions) {
                 m_installLoaderPending = false;
+                // A late answer belongs to the install that asked for it; the
+                // pending fields may already describe a different install.
+                if (m_installFlowRequestId != m_pendingInstallId
+                    || type != m_pendingInstallLoader)
+                    return;
                 if (versions.isEmpty()) {
                     setModStatus({}, tr("No %1 loader version is available for Minecraft %2. "
                                         "Snapshot versions usually have no loader release.")
@@ -308,13 +334,19 @@ AppController::AppController(QObject *parent)
             [this, loaderFinished](const QString &instanceId) {
                 loaderFinished(m_loaders, instanceId);
 
-        // A modpack import continues once its loader is in place.
-        if (!m_pendingModpack.isEmpty()) {
+        // A modpack import continues once its loader is in place — but only
+        // on the instance the import belongs to; the loader manager serves
+        // every instance of the mod page.
+        if (!m_pendingModpack.isEmpty() && instanceId == m_pendingModpackInstanceId) {
             const ModpackInfo pack = m_pendingModpack;
             const QVariantMap instance = m_instances->findById(instanceId);
             const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
-            if (!gameDir.isEmpty())
+            if (!gameDir.isEmpty()) {
                 m_modpacks->install(pack, instanceId, gameDir);
+            } else {
+                m_pendingModpack = {};
+                m_pendingModpackInstanceId.clear();
+            }
         }
     });
     connect(m_installFlowLoaders, &LoaderManager::finished, this,
@@ -325,6 +357,10 @@ AppController::AppController(QObject *parent)
         setModStatus({}, error);
     });
     connect(m_loaders, &LoaderManager::failed, this, [this](const QString &error) {
+        // A modpack import cannot continue without its loader.
+        m_pendingModpack = {};
+        m_pendingModpackInstanceId.clear();
+        m_pendingModpackName.clear();
         setModStatus({}, error);
     });
     connect(m_modpacks, &ModpackInstaller::logMessage, this, &AppController::setStatusMessage);
@@ -341,6 +377,11 @@ AppController::AppController(QObject *parent)
         updateActiveInstance();
     });
     connect(m_modpacks, &ModpackInstaller::failed, this, [this](const QString &error) {
+        // The import is over; a pending pack must not spill into a later
+        // loader installation of an unrelated instance.
+        m_pendingModpack = {};
+        m_pendingModpackInstanceId.clear();
+        m_pendingModpackName.clear();
         setModStatus({}, error);
     });
 
@@ -457,6 +498,7 @@ AppController::AppController(QObject *parent)
         if (!m_pendingInstallLoader.isEmpty()) {
             setStatusMessage(tr("Installing the %1 loader…").arg(m_pendingInstallLoader));
             m_installLoaderPending = true;
+            m_installFlowRequestId = m_pendingInstallId;
             m_installFlowLoaders->loadVersions(m_pendingInstallLoader, m_pendingInstallVersion);
         }
     });
@@ -466,6 +508,11 @@ AppController::AppController(QObject *parent)
             failLaunch(tr("The repair of the instance failed: %1").arg(error));
             return;
         }
+        // The Minecraft version of a modpack could not be installed; the
+        // import is over.
+        m_pendingModpack = {};
+        m_pendingModpackInstanceId.clear();
+        m_pendingModpackName.clear();
         setInstallError(error);
         setStatusMessage(tr("Installation failed."));
     });
@@ -475,6 +522,9 @@ AppController::AppController(QObject *parent)
             failLaunch(tr("The repair of the instance was canceled."));
             return;
         }
+        m_pendingModpack = {};
+        m_pendingModpackInstanceId.clear();
+        m_pendingModpackName.clear();
         m_installCanceled = true;
         emit installCanceledChanged();
         setStatusMessage(tr("Installation canceled. Partial files are kept for retrying."));
@@ -512,12 +562,18 @@ AppController::AppController(QObject *parent)
             m_launching = false;
             emit launchingChanged();
             m_logTimer->start();
+            // The instance of this run is remembered separately: the pending
+            // id is cleared the moment the game starts, but "which instance
+            // is running" has to stay known until it exits.
+            m_runningInstanceId = m_pendingLaunchId;
             if (!m_pendingLaunchId.isEmpty()) {
                 m_instances->markPlayed(m_pendingLaunchId);
                 updateActiveInstance();
                 setStatusMessage(tr("Minecraft is running."));
                 m_pendingLaunchId.clear();
             }
+        } else {
+            m_runningInstanceId.clear();
         }
     });
     connect(m_game, &GameLauncher::startFailed, this, [this](const QString &error) {
@@ -530,6 +586,7 @@ AppController::AppController(QObject *parent)
                 m_logTimer->stop();
                 updateGameLog();
                 m_pendingLaunchId.clear();
+                m_runningInstanceId.clear();
                 m_launching = false;
                 emit launchingChanged();
                 if (!normalExit) {
@@ -795,7 +852,7 @@ void AppController::cancelInstall()
 
 bool AppController::removeInstance(const QString &id)
 {
-    if (m_game->isRunning() && m_pendingLaunchId == id) {
+    if (m_game->isRunning() && m_runningInstanceId == id) {
         setStatusMessage(tr("Stop Minecraft before removing this instance."));
         return false;
     }
@@ -804,9 +861,22 @@ bool AppController::removeInstance(const QString &id)
         return false;
     }
 
+    const QString gameDir =
+        m_instances->findById(id).value(QStringLiteral("gameDir")).toString();
     if (!m_instances->removeInstance(id, true)) {
         setStatusMessage(m_instances->lastError());
         return false;
+    }
+
+    // The game directory of the instance goes with it (worlds, mods, logs).
+    // It is only ever deleted inside the launcher's own versions directory.
+    if (!gameDir.isEmpty()) {
+        const QString versionsRoot = QDir(Paths::versionsDir()).absolutePath();
+        const QString absoluteGameDir = QDir(gameDir).absolutePath();
+        if (absoluteGameDir.startsWith(versionsRoot + QDir::separator())
+            && absoluteGameDir != versionsRoot) {
+            QDir(absoluteGameDir).removeRecursively();
+        }
     }
 
     if (m_settings->lastInstanceId() == id)
@@ -1305,6 +1375,10 @@ void AppController::importModpack(const QString &path, const QString &instanceNa
 
 void AppController::continueModpackImport()
 {
+    // The continuation fires once; a later refresh of the version list must
+    // not restart an import (or start a leftover one).
+    disconnect(m_versions, &VersionCatalog::versionsChanged, this,
+               &AppController::continueModpackImport);
     if (m_pendingModpack.isEmpty())
         return;
     const ModpackInfo info = m_pendingModpack;
@@ -1322,6 +1396,13 @@ void AppController::continueModpackImport()
 
 void AppController::beginModpackImport(const ModpackInfo &info, const QString &instanceName)
 {
+    if (m_installer->isRunning()) {
+        // The version install of the pack would be dropped silently; the
+        // import has to wait instead of leaving a pending modpack behind.
+        setModStatus({}, tr("Another installation is running. Wait for it to finish before "
+                            "importing a modpack."));
+        return;
+    }
     const QString name = instanceName.trimmed().isEmpty() ? info.name : instanceName.trimmed();
     m_pendingModpack = info;
     setModStatus(tr("Importing %1…").arg(info.name));
@@ -1442,6 +1523,8 @@ void AppController::showModVersions(const QString &projectId)
     m_modInstallVersions.clear();
     emit modInstallVersionsChanged();
     m_versionsForDetails = true;
+    m_quickInstallProjectId.clear();
+    m_detailsProjectId = projectId;
     const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
     m_modrinth->versions(projectId, gameVersion, {loader});
 }
@@ -1487,6 +1570,7 @@ void AppController::confirmInstallPlan()
 void AppController::cancelInstallPlan()
 {
     m_planVersion = {};
+    m_planAwaitingVersion = false;
     m_planVersionId.clear();
     m_planTitles.clear();
     m_planVersionNumbers.clear();
@@ -1626,6 +1710,13 @@ void AppController::installMod(const QString &projectId)
     // The quick install of the newest version ignores whatever the detail
     // view may have requested before.
     m_versionsForDetails = false;
+    m_quickInstallProjectId = projectId;
+    m_quickInstallTarget = {
+        {QStringLiteral("instanceId"), m_activeInstanceId},
+        {QStringLiteral("gameDir"), gameDir},
+        {QStringLiteral("versionId"), gameVersion},
+        {QStringLiteral("loader"), loader},
+    };
     m_modrinth->versions(projectId, gameVersion, {loader});
 }
 
@@ -1665,6 +1756,12 @@ void AppController::loadLoaderVersions(const QString &type)
         return;
     }
     setModStatus(tr("Loading %1 versions…").arg(type));
+    // The list of the previous type is gone immediately; it must not be
+    // installable as the version of the new type while the request is out.
+    if (!m_loaderVersions.isEmpty()) {
+        m_loaderVersions.clear();
+        emit loaderVersionsChanged();
+    }
     m_loaders->loadVersions(type, gameVersion);
 }
 
@@ -1720,8 +1817,12 @@ void AppController::removeLoader()
 
 void AppController::applyProxy()
 {
-    // The proxy of the settings has priority over the environment.
+    // The proxy of the settings has priority over the environment. Every
+    // loader manager passes it on to the Java installer process; the
+    // application proxy covers the network requests themselves.
     m_loaders->setProxyUrl(m_settings->proxyUrl());
+    m_installLoaders->setProxyUrl(m_settings->proxyUrl());
+    m_installFlowLoaders->setProxyUrl(m_settings->proxyUrl());
     if (!m_settings->proxyUrl().trimmed().isEmpty()) {
         QNetworkProxy proxy;
         if (Proxy::fromUrl(m_settings->proxyUrl(), &proxy))
@@ -1772,6 +1873,13 @@ void AppController::updateDownloadState()
         progress = m_loaders->progress();
         title = tr("Installing the %1 loader").arg(m_loaders->type());
         detail = m_loaders->progressText().isEmpty() ? m_loaders->status() : m_loaders->progressText();
+    } else if (m_installFlowLoaders->isBusy()) {
+        active = true;
+        progress = m_installFlowLoaders->progress();
+        title = tr("Installing the %1 loader").arg(m_installFlowLoaders->type());
+        detail = m_installFlowLoaders->progressText().isEmpty()
+                     ? m_installFlowLoaders->status()
+                     : m_installFlowLoaders->progressText();
     } else if (m_modpacks->isRunning()) {
         active = true;
         progress = m_modpacks->progress();

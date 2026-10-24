@@ -62,6 +62,9 @@ private:
         bool done = false;
         bool totalAdded = false;
         qint64 actualSize = 0;
+        // The high-water mark of the bytes of this item; a retried transfer
+        // never moves the reported progress backwards.
+        qint64 progressed = 0;
     };
 
     struct ActiveDownload

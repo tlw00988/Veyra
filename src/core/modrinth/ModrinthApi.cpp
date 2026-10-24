@@ -42,18 +42,21 @@ ModrinthApi::~ModrinthApi()
 void ModrinthApi::project(const QString &projectId)
 {
     const QUrl url(kApiBase + QStringLiteral("/project/") + projectId);
-    get(url, [this](int status, const QJsonObject &object, const QJsonArray &,
-                    const QString &error) {
+    get(url, QStringLiteral("project:%1").arg(projectId),
+        [this](int status, const QJsonObject &object, const QJsonArray &,
+               const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("project"));
             return;
         }
         const QVector<ModrinthProject> projects = parseSearch(
             QJsonObject{{QStringLiteral("hits"), QJsonArray{object}}});
         if (projects.isEmpty()) {
-            emit failed(tr("The project could not be read."));
+            emit failed(tr("The project could not be read."),
+                        QStringLiteral("project"));
             return;
         }
         emit projectFinished(projects.first());
@@ -122,11 +125,13 @@ void ModrinthApi::search(const QString &query, const QString &gameVersion,
                          const QStringList &loaders, int limit, int offset)
 {
     const QUrl url = searchUrl(query, gameVersion, loaders, limit, offset);
-    get(url, [this](int status, const QJsonObject &object, const QJsonArray &, const QString &error) {
+    get(url, QStringLiteral("search"),
+        [this](int status, const QJsonObject &object, const QJsonArray &, const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("search"));
             return;
         }
         emit searchFinished(parseSearch(object));
@@ -137,12 +142,14 @@ void ModrinthApi::versions(const QString &projectId, const QString &gameVersion,
                            const QStringList &loaders)
 {
     const QUrl url = versionsUrl(projectId, gameVersion, loaders);
-    get(url, [this, projectId](int status, const QJsonObject &, const QJsonArray &array,
-                               const QString &error) {
+    get(url, QStringLiteral("versions:%1").arg(projectId),
+        [this, projectId](int status, const QJsonObject &, const QJsonArray &array,
+                          const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("versions"));
             return;
         }
         emit versionsFinished(projectId, parseVersions(array));
@@ -156,12 +163,14 @@ void ModrinthApi::projectVersions(const QString &projectId, const QString &gameV
                                   const QStringList &loaders)
 {
     const QUrl url = versionsUrl(projectId, gameVersion, loaders);
-    get(url, [this, projectId](int status, const QJsonObject &, const QJsonArray &array,
-                               const QString &error) {
+    get(url, QStringLiteral("projectVersions:%1").arg(projectId),
+        [this, projectId](int status, const QJsonObject &, const QJsonArray &array,
+                          const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("projectVersions:%1").arg(projectId));
             return;
         }
         emit projectVersionsFinished(projectId, parseVersions(array));
@@ -179,12 +188,14 @@ void ModrinthApi::versionsBulk(const QStringList &versionIds)
         quoted.append(QStringLiteral("\"%1\"").arg(versionId));
     const QUrl url(kApiBase + QStringLiteral("/versions?ids=[%1]")
                        .arg(quoted.join(QLatin1Char(','))));
-    get(url, [this](int status, const QJsonObject &, const QJsonArray &array,
-                    const QString &error) {
+    get(url, QStringLiteral("versionsBulk"),
+        [this](int status, const QJsonObject &, const QJsonArray &array,
+               const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("versionsBulk"));
             return;
         }
         emit versionsBulkFinished(parseVersions(array));
@@ -202,12 +213,14 @@ void ModrinthApi::projectsBulk(const QStringList &projectIds)
         quoted.append(QStringLiteral("\"%1\"").arg(projectId));
     const QUrl url(kApiBase + QStringLiteral("/projects?ids=[%1]")
                        .arg(quoted.join(QLatin1Char(','))));
-    get(url, [this](int status, const QJsonObject &, const QJsonArray &array,
-                    const QString &error) {
+    get(url, QStringLiteral("projectsBulk"),
+        [this](int status, const QJsonObject &, const QJsonArray &array,
+               const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("projectsBulk"));
             return;
         }
         QVector<ModrinthProject> projects;
@@ -225,12 +238,14 @@ void ModrinthApi::projectsBulk(const QStringList &projectIds)
 void ModrinthApi::version(const QString &versionId)
 {
     const QUrl url = versionUrl(versionId);
-    get(url, [this](int status, const QJsonObject &object, const QJsonArray &,
-                    const QString &error) {
+    get(url, QStringLiteral("version:%1").arg(versionId),
+        [this, versionId](int status, const QJsonObject &object, const QJsonArray &,
+               const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
-                            : error);
+                            : error,
+                        QStringLiteral("version:%1").arg(versionId));
             return;
         }
         emit versionFinished(parseVersion(object));
@@ -341,7 +356,7 @@ void ModrinthApi::abort()
     }
 }
 
-void ModrinthApi::get(const QUrl &url,
+void ModrinthApi::get(const QUrl &url, const QString &requestId,
                       const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler)
 {
     QNetworkRequest request(url);
@@ -354,7 +369,7 @@ void ModrinthApi::get(const QUrl &url,
 
     QNetworkReply *reply = m_network.get(request);
     m_replies.insert(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, handler] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, requestId, handler] {
         m_replies.remove(reply);
         reply->deleteLater();
 
@@ -371,7 +386,8 @@ void ModrinthApi::get(const QUrl &url,
             emit failed(networkError.isEmpty()
                             ? tr("Modrinth returned an invalid response: %1")
                                   .arg(parseError.errorString())
-                            : networkError);
+                            : networkError,
+                        requestId);
             return;
         }
 
@@ -383,6 +399,6 @@ void ModrinthApi::get(const QUrl &url,
             handler(status, QJsonObject(), document.array(), networkError);
             return;
         }
-        emit failed(tr("Modrinth returned an unexpected response."));
+        emit failed(tr("Modrinth returned an unexpected response."), requestId);
     });
 }

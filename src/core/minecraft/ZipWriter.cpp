@@ -1,6 +1,7 @@
 #include "core/minecraft/ZipWriter.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QtEndian>
@@ -81,6 +82,15 @@ bool write(const QString &archivePath, const QString &sourceDir,
     QByteArray central;
     quint32 offset = 0;
     qint64 written = 0;
+    quint32 entryCount = 0;
+    const auto writeBlock = [&archive, &archivePath, error](const QByteArray &block) -> bool {
+        if (archive.write(block) == block.size())
+            return true;
+        if (error)
+            *error = QStringLiteral("Cannot write %1: %2").arg(archivePath,
+                                                                archive.errorString());
+        return false;
+    };
 
     for (const QString &relative : relativePaths) {
         const QString absolute = QDir(sourceDir).filePath(relative);
@@ -126,7 +136,8 @@ bool write(const QString &archivePath, const QString &sourceDir,
         appendU16(&local, 0);                                    // extra length
         local.append(name);
         local.append(payload);
-        archive.write(local);
+        if (!writeBlock(local))
+            return false;
 
         central.append(QByteArray::fromHex("504b0102"));
         appendU16(&central, 20);                                 // version made by
@@ -149,6 +160,7 @@ bool write(const QString &archivePath, const QString &sourceDir,
 
         offset += static_cast<quint32>(local.size());
         written += data.size();
+        ++entryCount;
 
         if (progress && !progress(relative, written, totalBytes)) {
             if (error)
@@ -157,19 +169,32 @@ bool write(const QString &archivePath, const QString &sourceDir,
         }
     }
 
+    // The end of the central directory counts the entries that were actually
+    // written, not the entries that were requested.
+    if (entryCount > 0xFFFF) {
+        if (error)
+            *error = QStringLiteral("Too many files for a ZIP archive.");
+        return false;
+    }
+
     QByteArray eocd;
     eocd.append(QByteArray::fromHex("504b0506"));
     appendU16(&eocd, 0);
     appendU16(&eocd, 0);
-    appendU16(&eocd, static_cast<quint16>(relativePaths.size()));
-    appendU16(&eocd, static_cast<quint16>(relativePaths.size()));
+    appendU16(&eocd, static_cast<quint16>(entryCount));
+    appendU16(&eocd, static_cast<quint16>(entryCount));
     appendU32(&eocd, static_cast<quint32>(central.size()));
     appendU32(&eocd, offset);
     appendU16(&eocd, 0);
 
-    archive.write(central);
-    archive.write(eocd);
+    if (!writeBlock(central) || !writeBlock(eocd))
+        return false;
     archive.close();
+    if (archive.error() != QFileDevice::NoError) {
+        if (error)
+            *error = QStringLiteral("Cannot write %1: %2").arg(archivePath, archive.errorString());
+        return false;
+    }
     return true;
 }
 
@@ -183,22 +208,16 @@ bool writeDirectory(const QString &archivePath, const QString &sourceDir, QStrin
         return false;
     }
 
+    // Every file below the source directory, at any depth: the game data of
+    // an instance (worlds, nested configurations) lives in deep trees.
     QStringList files;
-    const QFileInfoList entries =
-        root.entryInfoList(QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
-    for (const QFileInfo &entry : entries)
-        files.append(entry.fileName());
-
-    // Include the files of the sub directories (mods, config, resourcepacks …).
-    const QFileInfoList directories =
-        root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
-    for (const QFileInfo &directory : directories) {
-        const QDir sub(directory.absoluteFilePath());
-        const QFileInfoList subEntries =
-            sub.entryInfoList(QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
-        for (const QFileInfo &entry : subEntries)
-            files.append(directory.fileName() + QLatin1Char('/') + entry.fileName());
+    QDirIterator it(sourceDir, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        files.append(root.relativeFilePath(it.filePath()));
     }
+    files.sort();
 
     return write(archivePath, sourceDir, files, error, progress);
 }

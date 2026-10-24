@@ -42,6 +42,11 @@ void ModManager::setApi(ModrinthApi *api)
                      &ModManager::onVersionFinished, Qt::UniqueConnection);
     QObject::connect(m_api, &ModrinthApi::projectVersionsFinished, this,
                      &ModManager::onProjectVersionsFinished, Qt::UniqueConnection);
+    // A failed lookup has to release its fetch counter as well, otherwise the
+    // installation would wait for a result that never comes (a dependency
+    // project that was removed from Modrinth answers with 404, for example).
+    QObject::connect(m_api, &ModrinthApi::failed, this, &ModManager::onApiFailed,
+                     Qt::UniqueConnection);
 }
 
 ModManager::~ModManager()
@@ -198,6 +203,8 @@ void ModManager::install(const QString &instanceId, const QString &gameDir,
     setProgress(-1.0, tr("Looking up the dependencies…"));
 
     enqueueVersion(version);
+    if (!m_busy)
+        return;
     // The dependencies of the root version have to be scanned as well.
     m_resolutionQueue.append(version);
     resolveDependencies();
@@ -214,14 +221,21 @@ bool ModManager::isSafeFileName(const QString &fileName) const
     return !fileName.startsWith(QLatin1Char('.'));
 }
 
-// Whether a project shows up in the installed index of the instance; such a
-// dependency is already satisfied and needs no download.
+// Whether a project shows up in the installed index of the instance and its
+// file is still on disk; such a dependency is already satisfied and needs no
+// download. A mod that was deleted by hand does not satisfy the dependency.
 bool ModManager::installedProject(const QString &projectId) const
 {
     const QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
+    const QString modsDir = modsDirectory(m_gameDir);
     for (const QJsonValue &value : mods) {
-        if (value.toObject().value(QStringLiteral("projectId")).toString() == projectId)
-            return true;
+        const QJsonObject object = value.toObject();
+        if (object.value(QStringLiteral("projectId")).toString() != projectId)
+            continue;
+        const QString fileName = object.value(QStringLiteral("fileName")).toString();
+        if (!fileName.isEmpty() && !QFileInfo::exists(QDir(modsDir).filePath(fileName)))
+            continue;
+        return true;
     }
     return false;
 }
@@ -233,11 +247,34 @@ void ModManager::enqueueVersion(const ModrinthVersion &version){
     if (!file)
         return;
     if (!isSafeFileName(file->filename)) {
-        setError(tr("The mod %1 has a file name that is not allowed.").arg(version.name));
+        // A file name outside the mods directory is not a warning: the mod
+        // cannot be installed, so the whole installation is aborted.
+        fail(tr("The mod %1 has a file name that is not allowed.").arg(version.name));
         return;
     }
     m_visited.insert(version.id);
     m_pending.append({*file, version});
+}
+
+void ModManager::onApiFailed(const QString &error, const QString &request)
+{
+    if (!m_busy)
+        return;
+    // Only the failures of this manager's own lookups matter; the api object
+    // is shared with the search and the project detail view.
+    if (request.startsWith(QLatin1String("version:"))) {
+        const QString versionId = request.mid(QStringLiteral("version:").size());
+        if (!m_requestedVersions.remove(versionId))
+            return;
+    } else if (request.startsWith(QLatin1String("projectVersions:"))) {
+        const QString projectId = request.mid(QStringLiteral("projectVersions:").size());
+        if (!m_pendingProjects.remove(projectId))
+            return;
+    } else {
+        return;
+    }
+    --m_outstandingFetches;
+    fail(tr("A dependency could not be resolved: %1").arg(error));
 }
 
 void ModManager::resolveDependencies()
@@ -246,24 +283,49 @@ void ModManager::resolveDependencies()
         fail(tr("Installation canceled."));
         return;
     }
+    // A failed enqueue aborts the whole installation.
+    if (!m_busy)
+        return;
 
     while (!m_resolutionQueue.isEmpty()) {
         const ModrinthVersion version = m_resolutionQueue.takeFirst();
         for (const ModrinthDependency &dependency : version.dependencies) {
             // A mod that is incompatible with an installed one is a warning:
-            // the game crashes with both of them.
+            // the game crashes with both of them. Mods of the same batch
+            // count as well; nothing is installed before the batch resolves.
             if (dependency.type == QLatin1String("incompatible")
                 && !dependency.projectId.isEmpty()) {
-                const QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
-                for (const QJsonValue &value : mods) {
-                    const QJsonObject object = value.toObject();
-                    if (object.value(QStringLiteral("projectId")).toString()
-                            == dependency.projectId
-                        && !m_incompatible.contains(dependency.projectId)) {
+                if (!m_incompatible.contains(dependency.projectId)) {
+                    const QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
+                    const QString modsDir = modsDirectory(m_gameDir);
+                    for (const QJsonValue &value : mods) {
+                        const QJsonObject object = value.toObject();
+                        if (object.value(QStringLiteral("projectId")).toString()
+                                != dependency.projectId)
+                            continue;
+                        const QString fileName =
+                            object.value(QStringLiteral("fileName")).toString();
+                        if (!fileName.isEmpty()
+                            && !QFileInfo::exists(QDir(modsDir).filePath(fileName)))
+                            continue;
                         m_incompatible.append(dependency.projectId);
-                        emit logMessage(tr("%1 is not compatible with the installed mod %2.")
-                                           .arg(version.name,
-                                                object.value(QStringLiteral("title")).toString()));
+                        emit logMessage(
+                            tr("%1 is not compatible with the installed mod %2.")
+                                .arg(version.name,
+                                      object.value(QStringLiteral("title")).toString()));
+                        break;
+                    }
+                    if (!m_incompatible.contains(dependency.projectId)) {
+                        for (const PendingMod &pending : m_pending) {
+                            if (pending.version.projectId != dependency.projectId)
+                                continue;
+                            m_incompatible.append(dependency.projectId);
+                            emit logMessage(
+                                tr("%1 is not compatible with %2, which is part of this "
+                                   "installation.")
+                                    .arg(version.name, pending.version.name));
+                            break;
+                        }
                     }
                 }
                 continue;
@@ -321,6 +383,8 @@ void ModManager::onProjectVersionsFinished(const QString &projectId,
         // dependency. Its own dependencies keep resolving recursively.
         const ModrinthVersion &version = versions.first();
         enqueueVersion(version);
+        if (!m_busy)
+            return;
         m_resolutionQueue.append(version);
     }
     resolveDependencies();
@@ -334,6 +398,8 @@ void ModManager::onVersionFinished(const ModrinthVersion &version)
     --m_outstandingFetches;
 
     enqueueVersion(version);
+    if (!m_busy)
+        return;
     m_resolutionQueue.append(version);
     resolveDependencies();
 }
@@ -398,29 +464,34 @@ void ModManager::onDownloadFinished()
         return;
     }
 
-    // Second verification pass with the SHA-512 hash Modrinth publishes.
     const QString modsDir = modsDirectory(m_gameDir);
+
+    // Verification pass with the SHA-512 hash Modrinth publishes. It runs
+    // over the whole batch before anything is committed: a failure in the
+    // middle must not leave half of the batch installed and the mods that
+    // were replaced already deleted.
+    for (const PendingMod &pending : m_pending) {
+        if (pending.file.sha512.isEmpty())
+            continue;
+        const QString path = QDir(modsDir).filePath(pending.file.filename);
+        const QString actual = sha512Of(path);
+        if (actual.compare(pending.file.sha512, Qt::CaseInsensitive) != 0) {
+            QFile::remove(path);
+            fail(tr("SHA-512 mismatch for %1.").arg(pending.file.filename));
+            return;
+        }
+    }
+
+    // Commit pass: replace the index entries of the same file or project and
+    // remove the files of the replaced versions.
     QJsonArray mods = m_index.value(QStringLiteral("mods")).toArray();
     const qint64 now = QDateTime::currentSecsSinceEpoch();
 
     for (const PendingMod &pending : m_pending) {
-        const QString path = QDir(modsDir).filePath(pending.file.filename);
-        if (!pending.file.sha512.isEmpty()) {
-            const QString actual = sha512Of(path);
-            if (actual.compare(pending.file.sha512, Qt::CaseInsensitive) != 0) {
-                QFile::remove(path);
-                fail(tr("SHA-512 mismatch for %1.").arg(pending.file.filename));
-                return;
-            }
-        }
-
         const QVariantMap entry = modToMap(pending.file.filename, pending.version.name,
                                            pending.version.projectId, pending.version.id,
                                            pending.version.versionNumber, pending.file.sha1,
                                            pending.file.size, now);
-        // Replace an entry for the same file or the same project. The file of
-        // the replaced version has to be removed as well, otherwise two
-        // versions of the same mod would be loaded by the game.
         for (int i = mods.size() - 1; i >= 0; --i) {
             const QJsonObject object = mods.at(i).toObject();
             const QString oldFile = object.value(QStringLiteral("fileName")).toString();

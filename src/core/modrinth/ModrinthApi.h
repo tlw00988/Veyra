@@ -66,10 +66,14 @@ signals:
     void versionsBulkFinished(const QVector<ModrinthVersion> &versions);
     void projectsBulkFinished(const QVector<ModrinthProject> &projects);
     void projectFinished(const ModrinthProject &project);
-    void failed(const QString &error);
+    // The request names the failed operation ("search", "version:<id>",
+    // "projectVersions:<id>", …) so that concurrent consumers can tell their
+    // own failures from the failures of somebody else's request.
+    void failed(const QString &error, const QString &request);
 
 private:
-    void get(const QUrl &url, const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler);
+    void get(const QUrl &url, const QString &requestId,
+             const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler);
     void abort();
 
     QNetworkAccessManager m_network;

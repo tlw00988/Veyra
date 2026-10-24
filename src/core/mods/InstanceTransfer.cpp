@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QThread>
 #include <QThreadPool>
 #include <QUuid>
 
@@ -179,13 +180,23 @@ void InstanceTransfer::importInstance(const QString &archivePath, const QString 
         if (manifestFile.open(QIODevice::ReadOnly)) {
             manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
         }
+        // The metadata files do not belong into the game directory: the mod
+        // index and the loader profile are read from the metadata directory
+        // of the new instance, nothing else knows about the copies.
+        QFile::remove(QDir(staging).filePath(QStringLiteral("instance.json")));
+        QDir().mkpath(Paths::instanceDir(id));
+        for (const QString &name : {QStringLiteral("mods.json"),
+                                    QStringLiteral("loader.json")}) {
+            const QString source = QDir(staging).filePath(name);
+            if (QFileInfo::exists(source))
+                QFile::rename(source, QDir(Paths::instanceDir(id)).filePath(name));
+        }
 
         const QString instanceName = name.trimmed().isEmpty()
             ? manifest.value(QStringLiteral("name")).toString()
             : name.trimmed();
         const QString gameDir =
             Paths::gameDirForName(Paths::uniqueGameDirName(instanceName));
-        QDir().mkpath(Paths::instanceDir(id));
         QDir().mkpath(gameDir);
         QString copyError;
         if (!copyDirectory(staging, gameDir, &copyError)) {
@@ -304,6 +315,13 @@ void InstanceTransfer::duplicateInstance(const QString &instanceId, const QStrin
 
 void InstanceTransfer::setStatus(const QString &status)
 {
+    // The export/import/copy runs on a pool thread; the state that the GUI
+    // thread reads is only ever touched on the object's own thread.
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, status] { setStatus(status); },
+                                  Qt::QueuedConnection);
+        return;
+    }
     if (m_status == status)
         return;
     m_status = status;
@@ -312,6 +330,11 @@ void InstanceTransfer::setStatus(const QString &status)
 
 void InstanceTransfer::setProgress(double value)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, value] { setProgress(value); },
+                                  Qt::QueuedConnection);
+        return;
+    }
     if (qFuzzyCompare(m_progress, value))
         return;
     m_progress = value;
@@ -320,6 +343,11 @@ void InstanceTransfer::setProgress(double value)
 
 void InstanceTransfer::setProgressText(const QString &text)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, text] { setProgressText(text); },
+                                  Qt::QueuedConnection);
+        return;
+    }
     if (m_progressText == text)
         return;
     m_progressText = text;
@@ -328,6 +356,11 @@ void InstanceTransfer::setProgressText(const QString &text)
 
 void InstanceTransfer::finish(const QString &instanceId)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, instanceId] { finish(instanceId); },
+                                  Qt::QueuedConnection);
+        return;
+    }
     m_running = false;
     setStatus(tr("Done."));
     emit runningChanged();
@@ -336,6 +369,11 @@ void InstanceTransfer::finish(const QString &instanceId)
 
 void InstanceTransfer::fail(const QString &error)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, error] { fail(error); },
+                                  Qt::QueuedConnection);
+        return;
+    }
     m_running = false;
     setStatus({});
     emit runningChanged();

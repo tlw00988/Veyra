@@ -100,7 +100,6 @@ private:
     void loadProfile(const QString &minecraftToken, const QDateTime &expiresAt,
                      const QString &xuid);
     void finishWithError(const QString &error);
-    void finishWithCancel();
 
     QNetworkReply *postForm(const QUrl &url, const QByteArray &body,
                             const std::function<void(int, const QJsonObject &, const QString &)> &handler);

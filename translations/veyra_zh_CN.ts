@@ -24,6 +24,10 @@
         <translation>离线玩家名无效。</translation>
     </message>
     <message>
+        <source>The sign in without a password only works with LittleSkin; use the user name and the password for %1.</source>
+        <translation>免密码登录只支持 LittleSkin；%1 请使用用户名和密码登录。</translation>
+    </message>
+    <message>
         <source>Playing offline as %1.</source>
         <translation>正在以 %1 的身份离线游玩。</translation>
     </message>
@@ -668,6 +672,10 @@
     <message>
         <source>The modpack needs Minecraft %1, which is not in the version list.</source>
         <translation>该整合包需要 Minecraft %1，但它不在版本列表中。</translation>
+    </message>
+    <message>
+        <source>Another installation is running. Wait for it to finish before importing a modpack.</source>
+        <translation>另一个安装正在进行中，请等待其完成后再导入整合包。</translation>
     </message>
     <message>
         <source>Importing %1…</source>
@@ -1586,6 +1594,10 @@
         <translation>无法启动 %1 安装器：%2</translation>
     </message>
     <message>
+        <source>Note: some libraries could not be moved into the shared store; they stay in the game directory.</source>
+        <translation>注意：部分库文件无法移入共享存储，它们将保留在游戏目录中。</translation>
+    </message>
+    <message>
         <source>The %1 installer did not create a version for Minecraft %2.</source>
         <translation>%1 安装器没有为 Minecraft %2 创建版本。</translation>
     </message>
@@ -1931,8 +1943,16 @@
         <translation>正在安装 %1…</translation>
     </message>
     <message>
+        <source>A dependency could not be resolved: %1</source>
+        <translation>无法解析依赖：%1</translation>
+    </message>
+    <message>
         <source>Installation canceled.</source>
         <translation>安装已取消。</translation>
+    </message>
+    <message>
+        <source>%1 is not compatible with %2, which is part of this installation.</source>
+        <translation>%1 与本次安装中的 %2 不兼容。</translation>
     </message>
     <message>
         <source>No compatible version of the dependency %1 was found.</source>
@@ -2158,6 +2178,10 @@
     <message>
         <source>The download contains the following mods:</source>
         <translation>下载将包含以下模组:</translation>
+    </message>
+    <message>
+        <source>(unnamed dependency)</source>
+        <translation>（未命名的依赖）</translation>
     </message>
     <message>
         <source>optional</source>
@@ -2926,6 +2950,10 @@
     <message>
         <source>The callback address %1 could not be opened: %2</source>
         <translation>无法监听回调地址 %1：%2</translation>
+    </message>
+    <message>
+        <source>The authorisation was not completed in time. Please start again.</source>
+        <translation>授权未在规定时间内完成，请重新开始。</translation>
     </message>
     <message>
         <source>Waiting for the authorisation in the browser…</source>

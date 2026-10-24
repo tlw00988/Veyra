@@ -196,6 +196,8 @@ void ModpackInstaller::startDownloads()
 
     QVector<DownloadRequest> requests;
     requests.reserve(m_info.files.size());
+    m_fileDestinations.clear();
+    m_preexistingFiles.clear();
     for (const ModpackFile &file : m_info.files) {
         if (!file.appliesToClient())
             continue;
@@ -204,6 +206,11 @@ void ModpackInstaller::startDownloads()
         request.destination = QDir(m_gameDir).filePath(file.path);
         request.sha1 = file.sha1;
         request.size = file.size > 0 ? file.size : -1;
+        m_fileDestinations.append(request.destination);
+        // A file that was already there before this import is left alone when
+        // the import fails; only the files of this import are cleaned up.
+        if (QFileInfo::exists(request.destination))
+            m_preexistingFiles.insert(request.destination);
         requests.append(request);
     }
 
@@ -300,6 +307,15 @@ void ModpackInstaller::finish()
 
 void ModpackInstaller::fail(const QString &error)
 {
+    // Files that were downloaded but never made it into the index would be
+    // loaded by the game without the launcher knowing about them.
+    for (const QString &destination : m_fileDestinations) {
+        if (!m_preexistingFiles.contains(destination))
+            QFile::remove(destination);
+    }
+    m_fileDestinations.clear();
+    m_preexistingFiles.clear();
+
     m_running = false;
     setError(error);
     setStatus({});

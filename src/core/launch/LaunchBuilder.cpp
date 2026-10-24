@@ -177,7 +177,12 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
     values.insert(QStringLiteral("auth_access_token"), auth.minecraftAccessToken);
     values.insert(QStringLiteral("clientid"), auth.clientId);
     values.insert(QStringLiteral("auth_xuid"), auth.xuid);
-    values.insert(QStringLiteral("user_type"), QStringLiteral("msa"));
+    // The old session service distinguishes the account types; the launcher
+    // picks the same values the official clients use.
+    values.insert(QStringLiteral("user_type"),
+                  auth.offline      ? QStringLiteral("legacy")
+                  : auth.thirdParty ? QStringLiteral("mojang")
+                                    : QStringLiteral("msa"));
     values.insert(QStringLiteral("version_type"), meta.type);
     values.insert(QStringLiteral("natives_directory"), options.nativesDir);
     values.insert(QStringLiteral("launcher_name"), options.launcherName);

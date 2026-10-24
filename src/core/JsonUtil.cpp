@@ -51,14 +51,25 @@ bool writeObject(const QString &path, const QJsonObject &object, QString *error,
         return false;
     }
 
+    if (ownerOnly) {
+        // The permissions are set on the temporary file before it is
+        // committed: the content must never be readable by others, not even
+        // during the write.
+        if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+            if (error)
+                *error = QStringLiteral("Cannot restrict the permissions of %1: %2")
+                             .arg(path, file.errorString());
+            file.cancelWriting();
+            return false;
+        }
+    }
+
     if (!file.commit()) {
         if (error)
             *error = QStringLiteral("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
 
-    if (ownerOnly)
-        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     return true;
 }
 

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 
@@ -96,6 +97,10 @@ private:
     ModpackInfo m_info;
     QString m_instanceId;
     QString m_gameDir;
+    // The destinations of this import and the ones that already existed
+    // before it; a failed import removes only the files it downloaded.
+    QStringList m_fileDestinations;
+    QSet<QString> m_preexistingFiles;
     bool m_running = false;
     bool m_cancelRequested = false;
     QString m_status;

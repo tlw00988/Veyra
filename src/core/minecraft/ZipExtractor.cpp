@@ -38,6 +38,12 @@ bool safeEntryPath(const QString &name, QString *clean)
     normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
     if (normalized.startsWith(QLatin1Char('/')) || normalized.startsWith(QLatin1String("../")))
         return false;
+    // A Windows drive letter makes the cleaned path absolute on Windows;
+    // QDir::filePath() would return it unchanged instead of placing it below
+    // the destination directory.
+    if (normalized.size() >= 2 && normalized.at(1) == QLatin1Char(':')
+        && normalized.at(0).isLetter())
+        return false;
     const QString result = QDir::cleanPath(normalized);
     if (result == QLatin1String("..") || result.startsWith(QLatin1String("../"))
         || result.contains(QLatin1String("/../"))) {
