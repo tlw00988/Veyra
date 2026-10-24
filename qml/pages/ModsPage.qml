@@ -14,6 +14,16 @@ ScrollView {
 
     property string loaderType: "fabric"
 
+    // Compact count: JavaScript would print 250000000 as "2.5e+8".
+    function compactCount(value) {
+        var n = Number(value) || 0;
+        if (n >= 100000000)
+            return (n / 100000000).toFixed(1) + "亿";
+        if (n >= 10000)
+            return (n / 10000).toFixed(1) + "万";
+        return n.toLocaleString();
+    }
+
     // The loader types are only shown when the instance has no loader yet or
     // when the user wants to change it.
     property bool loaderPickerOpen: false
@@ -373,7 +383,7 @@ ScrollView {
                             Label {
                                 Layout.fillWidth: true
                                 text: qsTr("by %1 · %2 downloads").arg(modelData.author)
-                                                            .arg(modelData.downloads)
+                                                            .arg(page.compactCount(modelData.downloads))
                                 font.pointSize: theme.fontSizeSmall
                                 color: theme.textFaint
                             }
@@ -700,8 +710,8 @@ ScrollView {
 
                         Label {
                             text: qsTr("%1 downloads · %2 followers")
-                                .arg(app.modDetails.downloads || 0)
-                                .arg(app.modDetails.follows || 0)
+                                .arg(page.compactCount(app.modDetails.downloads))
+                                .arg(page.compactCount(app.modDetails.follows))
                             font.pointSize: theme.fontSizeSmall
                             color: theme.textFaint
                         }

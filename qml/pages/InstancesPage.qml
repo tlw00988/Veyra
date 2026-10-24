@@ -476,7 +476,10 @@ Item {
                                 }
                             }
 
-                            RowLayout {
+                            // Flows onto a second line at the minimum window
+                            // width; a RowLayout would push the trailing
+                            // buttons out of the window.
+                            Flow {
                                 Layout.fillWidth: true
                                 spacing: theme.spaceS
 
@@ -516,7 +519,6 @@ Item {
                                         exportDialog.open();
                                     }
                                 }
-                                Item { Layout.fillWidth: true }
                                 AppButton {
                                     label: qsTr("Remove")
                                     iconName: "edit-delete"
@@ -1237,8 +1239,10 @@ Item {
 
                 TextField {
                     id: modpackPath
-                    Layout.preferredWidth: 260
-                    placeholderText: qsTr("/path/to/pack.mrpack")
+                    Layout.preferredWidth: 320
+                    // Short placeholder: a long one gets elided in the
+                    // fixed-width field.
+                    placeholderText: qsTr(".mrpack path")
                     font.pointSize: theme.fontSize
                 }
             }

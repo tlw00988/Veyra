@@ -255,8 +255,11 @@ ScrollView {
 
                     TextField {
                         id: proxyField
-                        Layout.preferredWidth: 260
-                        placeholderText: qsTr("http://127.0.0.1:7890")
+                        Layout.preferredWidth: 320
+                        Layout.maximumWidth: 320
+                        // The placeholder is short: a long one is elided in
+                        // the fixed-width field and reads like a real value.
+                        placeholderText: "http://…"
                         font.pointSize: theme.fontSize
                         text: app.settings.proxyUrl
                         onEditingFinished: app.settings.proxyUrl = text

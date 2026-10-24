@@ -1360,8 +1360,8 @@
         <translation>也可以把 .mrpack 文件拖到本页面上。</translation>
     </message>
     <message>
-        <source>/path/to/pack.mrpack</source>
-        <translation>/path/to/pack.mrpack</translation>
+        <source>.mrpack path</source>
+        <translation>.mrpack 路径</translation>
     </message>
     <message>
         <source>Browse…</source>
@@ -2683,10 +2683,6 @@
     <message>
         <source>Used for every download, including the Java installer of the mod loaders. Leave empty to use the proxy of the environment.</source>
         <translation>所有下载都走这个代理，模组加载器的 Java 安装器也会用。留空则使用环境变量里的代理。</translation>
-    </message>
-    <message>
-        <source>http://127.0.0.1:7890</source>
-        <translation>http://127.0.0.1:7890</translation>
     </message>
     <message>
         <source>Every instance keeps its own game directory in the versions folder.</source>
