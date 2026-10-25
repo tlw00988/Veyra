@@ -356,8 +356,7 @@ ScrollView {
                                         id: recoIcon
 
                                         anchors.fill: parent
-                                        visible: modelData.iconUrl
-                                                 && modelData.iconUrl.length > 0
+                                        visible: (modelData.iconUrl || "").length > 0
                                         source: visible ? modelData.iconUrl : ""
                                         asynchronous: true
                                         fillMode: Image.PreserveAspectCrop
@@ -615,8 +614,7 @@ ScrollView {
                                     id: installedIcon
 
                                     anchors.fill: parent
-                                    visible: modelData.iconUrl
-                                             && modelData.iconUrl.length > 0
+                                    visible: (modelData.iconUrl || "").length > 0
                                     source: visible ? modelData.iconUrl : ""
                                     asynchronous: true
                                     fillMode: Image.PreserveAspectCrop

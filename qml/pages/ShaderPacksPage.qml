@@ -181,7 +181,7 @@ ScrollView {
                                 id: projectIcon1
 
                                 anchors.fill: parent
-                                visible: modelData.iconUrl && modelData.iconUrl.length > 0
+                                visible: (modelData.iconUrl || "").length > 0
                                 source: visible ? modelData.iconUrl : ""
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
@@ -305,7 +305,7 @@ ScrollView {
                                 id: projectIcon2
 
                                 anchors.fill: parent
-                                visible: modelData.iconUrl && modelData.iconUrl.length > 0
+                                visible: (modelData.iconUrl || "").length > 0
                                 source: visible ? modelData.iconUrl : ""
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop

@@ -95,6 +95,8 @@ ScrollView {
                         spacing: theme.spaceS
 
                         CheckBox {
+                            id: enableCheck
+
                             checked: modelData.enabled
                             onToggled: app.setResourcePackEnabled(modelData.file, checked)
 
@@ -102,13 +104,13 @@ ScrollView {
                                 implicitWidth: 18
                                 implicitHeight: 18
                                 radius: 2
-                                color: parent.checked ? theme.accent : "transparent"
+                                color: enableCheck.checked ? theme.accent : "transparent"
                                 border.width: 1
-                                border.color: parent.checked ? theme.accent : theme.border
+                                border.color: enableCheck.checked ? theme.accent : theme.border
 
                                 Icon {
                                     anchors.centerIn: parent
-                                    visible: parent.checked
+                                    visible: enableCheck.checked
                                     name: "dialog-ok-apply"
                                     iconSize: 12
                                     color: theme.onAccent
