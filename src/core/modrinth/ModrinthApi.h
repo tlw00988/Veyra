@@ -25,7 +25,9 @@ public:
     // loaders restrict the result (both may be empty).
     void search(const QString &query, const QString &gameVersion,
                 const QStringList &loaders, int limit = 25, int offset = 0,
-                const QString &projectType = QString());
+                const QString &projectType = QString(),
+                // "relevance", "downloads", "follows", "newest", "updated".
+                const QString &orderBy = QStringLiteral("relevance"));
 
     // Lists the published versions of a project for a game version / loader.
     void versions(const QString &projectId, const QString &gameVersion,
