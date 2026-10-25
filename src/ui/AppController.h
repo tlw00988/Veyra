@@ -66,6 +66,7 @@ class AppController : public QObject
     // The rows of the dependency confirmation dialog: the version itself plus
     // every dependency of the selected version.
     Q_PROPERTY(QVariantList installPlan READ installPlan NOTIFY installPlanChanged)
+    Q_PROPERTY(QVariantList modUpdates READ modUpdates NOTIFY modUpdatesChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
     Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
@@ -121,6 +122,7 @@ public:
     QVariantMap modDetails() const { return m_modDetails; }
     QVariantList modInstallVersions() const { return m_modInstallVersions; }
     QVariantList installPlan() const { return m_installPlan; }
+    QVariantList modUpdates() const { return m_modUpdates; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
@@ -139,7 +141,17 @@ public:
     Q_INVOKABLE void cancelInstall();
     Q_INVOKABLE void selectInstance(const QString &id);
     Q_INVOKABLE bool removeInstance(const QString &id);
+    Q_INVOKABLE void checkModUpdates();
+    Q_INVOKABLE void updateMod(const QString &projectId);
+
+    void handleUpdateCheckResponse(const QString &projectId,
+                                   const QVector<ModrinthVersion> &versions);
+    void finishUpdateCheck();
     Q_INVOKABLE void playInstance(const QString &id);
+    // Quick Play: jump straight into a world (the folder name below saves/)
+    // or a server address. An empty server address means singleplayer.
+    Q_INVOKABLE void playInstanceQuickPlay(const QString &id, const QString &world,
+                                           const QString &server);
     Q_INVOKABLE void stopGame();
 
     Q_INVOKABLE void ensureVersions();
@@ -220,6 +232,7 @@ signals:
     void modDetailsChanged();
     void modInstallVersionsChanged();
     void installPlanChanged();
+    void modUpdatesChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -305,6 +318,13 @@ private:
     // picked plus the names of its dependencies. The unfinished lookups stay
     // in the pending lists until their answers arrive.
     QVariantList m_installPlan;
+    // The result of "check for updates": one row per installed mod whose
+    // newest Modrinth version differs from the installed one.
+    QVariantList m_modUpdates;
+    QHash<QString, QVariantMap> m_updateCheckInstalled;
+    QHash<QString, ModrinthVersion> m_updateCheckNewest;
+    int m_updateCheckPending = 0;
+    bool m_updateCheckActive = false;
     ModrinthVersion m_planVersion;
     QString m_planVersionId;
     bool m_planAwaitingVersion = false;
@@ -355,6 +375,10 @@ private:
     QString m_installFlowRequestId;
 
     QString m_pendingLaunchId;
+    // Quick Play targets of the launch that is being prepared; consumed
+    // (and cleared) when the launch options are built.
+    QString m_quickPlaySingleplayer;
+    QString m_quickPlayMultiplayer;
     // The instance whose game process is running; it is known until the game
     // exits, long after the pending launch id is cleared.
     QString m_runningInstanceId;

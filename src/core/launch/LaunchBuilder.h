@@ -31,6 +31,15 @@ struct LaunchOptions
     // used and the loader arguments are added to the command line.
     LoaderProfile loader;
     bool hasLoader = false;
+
+    // Quick Play (1.20+): jump straight into a world (the folder name below
+    // saves/), a server address or a realm instead of the title screen.
+    // Empty on a normal launch; metadata that does not know the placeholders
+    // simply ignores them.
+    QString quickPlayPath;
+    QString quickPlaySingleplayer;
+    QString quickPlayMultiplayer;
+    QString quickPlayRealms;
 };
 
 struct LaunchPlan

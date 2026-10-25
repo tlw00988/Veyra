@@ -305,6 +305,10 @@ The **Mods** page works on the selected instance:
 3. Install a project: the newest compatible version is downloaded, its **required dependencies**
    are resolved through the Modrinth API and installed as well, and every file is verified against
    the published SHA-1/SHA-512 hashes.
+4. **Check for updates**: one click asks Modrinth for the newest compatible version of every
+   installed mod; outdated ones are listed (current → newest) with an Update button that runs the
+   normal install path (which replaces the old file). Projects that were removed from Modrinth are
+   skipped silently.
 4. Installed mods are listed with their version and can be removed again. Installing a newer
    version of the same project removes the old file, so the game never loads two versions of one
    mod. A failed installation removes the files it downloaded, so that the game never loads a mod
@@ -359,6 +363,9 @@ directories of the instance and create them when they do not exist yet.
   required by the selected Minecraft version, and supports a per-instance override.
 * Launching: the game process was started with the correct Java 25, LWJGL 3.4.3+4 and OpenGL 4.6
   (Mesa / Intel Arc) and reached the main menu.
+* **Quick Play**: an instance can be launched straight into a world or a server
+  (`--quickPlaySingleplayer` / `--quickPlayMultiplayer`, Minecraft 1.20 and newer). Empty targets
+  omit the arguments entirely.
 * **Fabric loader 0.20.1 for Minecraft 26.3** was installed from the official loader metadata and
   the game was started with it: the log shows
   `Loading Minecraft 26.3 with Fabric Loader 0.20.1`.

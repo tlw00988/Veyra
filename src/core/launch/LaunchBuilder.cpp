@@ -197,10 +197,10 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
                   QStringLiteral("token:") + auth.minecraftAccessToken + QLatin1Char(':') + uuid);
     values.insert(QStringLiteral("resolution_width"), QStringLiteral("854"));
     values.insert(QStringLiteral("resolution_height"), QStringLiteral("480"));
-    values.insert(QStringLiteral("quickPlayPath"), QString());
-    values.insert(QStringLiteral("quickPlaySingleplayer"), QString());
-    values.insert(QStringLiteral("quickPlayMultiplayer"), QString());
-    values.insert(QStringLiteral("quickPlayRealms"), QString());
+    values.insert(QStringLiteral("quickPlayPath"), options.quickPlayPath);
+    values.insert(QStringLiteral("quickPlaySingleplayer"), options.quickPlaySingleplayer);
+    values.insert(QStringLiteral("quickPlayMultiplayer"), options.quickPlayMultiplayer);
+    values.insert(QStringLiteral("quickPlayRealms"), options.quickPlayRealms);
 
     QStringList jvmArguments;
     if (!auth.injectorPath.isEmpty()) {
@@ -265,6 +265,16 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
     if (options.hasLoader && options.loader.isValid()
         && !options.loader.gameArguments.isEmpty()) {
         gameArguments.append(expandArguments(options.loader.gameArguments, platform, values));
+    }
+
+    // An empty Quick Play target omits the whole "--quickPlayX <value>" pair
+    // instead of handing an empty string to the game; versions whose
+    // metadata does not know the placeholders never see them at all.
+    for (int i = gameArguments.size() - 2; i >= 0; --i) {
+        if (!gameArguments.at(i).startsWith(QLatin1String("--quickPlay")))
+            continue;
+        if (i + 1 < gameArguments.size() && gameArguments.at(i + 1).isEmpty())
+            gameArguments.remove(i, 2);
     }
 
     const QString unresolved = firstUnresolvedPlaceholder(jvmArguments + gameArguments);

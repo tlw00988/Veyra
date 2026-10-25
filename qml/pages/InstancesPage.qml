@@ -49,6 +49,11 @@ Item {
         installDialog.open();
     }
 
+    // Opens the Quick Play dialog (development aid for screenshots).
+    function openQuickPlayDialog() {
+        quickPlayDialog.open();
+    }
+
     // Opens the install dialog with a loader type — or with a version
     // category key (release/snapshot/old/april), which the screenshot aid
     // uses (development aid).
@@ -487,6 +492,17 @@ Item {
                                     enabled: !app.launching && app.accounts.canPlay
                                              && page.activeJava.ready
                                     onClicked: app.playInstance(page.active.instanceId)
+                                }
+
+                                AppButton {
+                                    label: qsTr("Jump into…")
+                                    enabled: !app.launching && app.accounts.canPlay
+                                             && page.activeJava.ready
+                                    onClicked: {
+                                        quickPlayWorld.text = "";
+                                        quickPlayServer.text = "";
+                                        quickPlayDialog.open();
+                                    }
                                 }
                             }
 
@@ -1148,6 +1164,116 @@ Item {
         }
     }
 
+
+    Dialog {
+        id: quickPlayDialog
+
+        modal: true
+        width: 480
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Jump straight in")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Skip the Minecraft title screen (1.20 and newer). Fill in one of the two fields; leave both empty for a normal launch.")
+                font.pointSize: theme.fontSize
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("World")
+                description: qsTr("The folder name of the save below saves/, for example \"New World\".")
+
+                TextField {
+                    id: quickPlayWorld
+                    Layout.preferredWidth: 270
+                    placeholderText: qsTr("Save folder name")
+                    font.pointSize: theme.fontSize
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: quickPlayWorld.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Server address")
+                description: qsTr("Jump into a multiplayer server instead, for example mc.example.com.")
+
+                TextField {
+                    id: quickPlayServer
+                    Layout.preferredWidth: 270
+                    placeholderText: qsTr("mc.example.com")
+                    font.pointSize: theme.fontSize
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: quickPlayServer.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+            }
+        }
+
+        footer: Item {
+            implicitHeight: quickPlayFooter.implicitHeight
+                            + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: quickPlayFooter
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: quickPlayDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Start")
+                    variant: "primary"
+                    enabled: !app.launching && app.accounts.canPlay && page.activeJava.ready
+                    onClicked: {
+                        quickPlayDialog.close();
+                        app.playInstanceQuickPlay(page.active.instanceId,
+                                                  quickPlayWorld.text.trim(),
+                                                  quickPlayServer.text.trim());
+                    }
+                }
+            }
+        }
+    }
     Dialog {
         id: removeDialog
 

@@ -284,6 +284,11 @@ int main(int argc, char *argv[])
                 });
         }
 
+        // Optionally run the mod update check before the screenshot is taken.
+        if (qEnvironmentVariableIsSet("VEYRA_SCREENSHOT_CHECK_UPDATES")) {
+            QTimer::singleShot(300, &app, [&controller] { controller.checkModUpdates(); });
+        }
+
         // Optionally run a Modrinth search before the screenshot is taken.
         const QString search = qEnvironmentVariable("VEYRA_SCREENSHOT_SEARCH");
         if (!search.isEmpty()) {

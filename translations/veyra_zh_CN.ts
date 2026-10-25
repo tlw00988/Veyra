@@ -702,6 +702,26 @@
         <translation>安装模组前请先选择实例。</translation>
     </message>
     <message>
+        <source>Select an instance before checking for updates.</source>
+        <translation>请先选择一个实例再检查更新。</translation>
+    </message>
+    <message>
+        <source>Every installed mod is up to date.</source>
+        <translation>所有已安装的模组均为最新。</translation>
+    </message>
+    <message>
+        <source>Checking %1 mod(s) for updates…</source>
+        <translation>正在检查 %1 个模组的更新…</translation>
+    </message>
+    <message>
+        <source>%1 update(s) available.</source>
+        <translation>有 %1 个可用更新。</translation>
+    </message>
+    <message>
+        <source>Another mod operation is already running.</source>
+        <translation>另一个模组操作正在进行中。</translation>
+    </message>
+    <message>
         <source>Installing %1…</source>
         <translation>正在安装 %1…</translation>
     </message>
@@ -1168,6 +1188,10 @@
         <translation>开始游戏</translation>
     </message>
     <message>
+        <source>Jump into…</source>
+        <translation>直接进入…</translation>
+    </message>
+    <message>
         <source>Open folder</source>
         <translation>打开目录</translation>
     </message>
@@ -1358,6 +1382,42 @@
     <message>
         <source>Install</source>
         <translation>安装</translation>
+    </message>
+    <message>
+        <source>Jump straight in</source>
+        <translation>直接进入</translation>
+    </message>
+    <message>
+        <source>Skip the Minecraft title screen (1.20 and newer). Fill in one of the two fields; leave both empty for a normal launch.</source>
+        <translation>跳过 Minecraft 标题界面（1.20 及以上）。填写任意一项；两项都留空则为正常启动。</translation>
+    </message>
+    <message>
+        <source>World</source>
+        <translation>世界</translation>
+    </message>
+    <message>
+        <source>The folder name of the save below saves/, for example &quot;New World&quot;.</source>
+        <translation>saves/ 下存档的文件夹名，例如 &quot;New World&quot;。</translation>
+    </message>
+    <message>
+        <source>Save folder name</source>
+        <translation>存档文件夹名</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>服务器地址</translation>
+    </message>
+    <message>
+        <source>Jump into a multiplayer server instead, for example mc.example.com.</source>
+        <translation>也可以直接进入多人服务器，例如 mc.example.com。</translation>
+    </message>
+    <message>
+        <source>mc.example.com</source>
+        <translation>mc.example.com</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>启动</translation>
     </message>
     <message>
         <source>Remove instance?</source>
@@ -2174,6 +2234,18 @@
     <message>
         <source>Installed mods</source>
         <translation>已安装的模组</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>%1 → %2</source>
+        <translation>%1 → %2</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
     </message>
     <message>
         <source>Remove</source>

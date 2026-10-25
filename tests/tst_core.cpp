@@ -107,6 +107,11 @@ QJsonObject makeVersion(const QString &id, bool splitNatives = false)
          }}},
         {QStringLiteral("value"), QStringLiteral("--demo")},
     });
+    // Quick Play, as the 1.20+ metadata declares it.
+    game.append(QStringLiteral("--quickPlaySingleplayer"));
+    game.append(QStringLiteral("${quickPlaySingleplayer}"));
+    game.append(QStringLiteral("--quickPlayMultiplayer"));
+    game.append(QStringLiteral("${quickPlayMultiplayer}"));
 
     QJsonArray libraries;
     libraries.append(QJsonObject{
@@ -622,11 +627,25 @@ void TestCore::launchBuilderModern()
     QVERIFY(!plan.arguments.contains(QStringLiteral("--demo")));
     QVERIFY(plan.arguments.indexOf(QStringLiteral("net.minecraft.client.main.Main"))
             < plan.arguments.indexOf(QStringLiteral("--username")));
+
+    // Quick Play values reach the command line when they are set.
+    options.quickPlaySingleplayer = QStringLiteral("My World");
+    options.quickPlayMultiplayer = QStringLiteral("mc.example.com:25565");
+    const LaunchPlan quickPlayPlan =
+        LaunchBuilder::build(meta, testAuth(), options, linuxPlatform());
+    QVERIFY2(quickPlayPlan.valid, qPrintable(quickPlayPlan.error));
+    QVERIFY(quickPlayPlan.arguments.contains(QStringLiteral("--quickPlaySingleplayer")));
+    QVERIFY(quickPlayPlan.arguments.contains(QStringLiteral("My World")));
+    QVERIFY(quickPlayPlan.arguments.contains(QStringLiteral("mc.example.com:25565")));
     QVERIFY(plan.classpathEntries.contains(
         QStringLiteral("/tmp/veyra-test/game/libraries/org/example/example/1.0/example-1.0.jar")));
 
     for (const QString &argument : plan.arguments)
         QVERIFY2(!argument.contains(QStringLiteral("${")), qPrintable(argument));
+    // An empty Quick Play target omits the whole pair instead of passing an
+    // empty string to the game.
+    QVERIFY(!plan.arguments.contains(QStringLiteral("--quickPlaySingleplayer")));
+    QVERIFY(!plan.arguments.contains(QStringLiteral("--quickPlayMultiplayer")));
 }
 
 void TestCore::launchBuilderLegacy()

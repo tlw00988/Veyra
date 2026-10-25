@@ -397,11 +397,74 @@ ScrollView {
                 visible: app.activeInstanceId.length > 0
                          && app.installedMods.length > 0
 
-                Label {
-                    text: qsTr("Installed mods")
-                    font.pointSize: theme.fontSizeHeading
-                    font.weight: Font.DemiBold
-                    color: theme.text
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: theme.spaceS
+
+                    Label {
+                        text: qsTr("Installed mods")
+                        font.pointSize: theme.fontSizeHeading
+                        font.weight: Font.DemiBold
+                        color: theme.text
+                        Layout.fillWidth: true
+                    }
+
+                    AppButton {
+                        label: qsTr("Check for updates")
+                        iconName: "view-refresh"
+                        onClicked: app.checkModUpdates()
+                    }
+                }
+
+                // Updates found by the check: one row per outdated mod.
+                Repeater {
+                    model: app.modUpdates
+
+                    delegate: Rectangle {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        implicitHeight: updateRow.implicitHeight + theme.spaceM * 2
+                        color: theme.selection
+                        radius: theme.radius
+
+                        RowLayout {
+                            id: updateRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.spaceM
+                            spacing: theme.spaceS
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Label {
+                                    text: modelData.title
+                                    font.pointSize: theme.fontSize
+                                    font.weight: Font.DemiBold
+                                    color: theme.text
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                Label {
+                                    text: qsTr("%1 → %2").arg(modelData.from).arg(modelData.to)
+                                    font.pointSize: theme.fontSizeSmall
+                                    color: theme.textMuted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            AppButton {
+                                label: qsTr("Update")
+                                variant: "primary"
+                                onClicked: app.updateMod(modelData.projectId)
+                            }
+                        }
+                    }
                 }
 
                 Repeater {

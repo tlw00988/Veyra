@@ -134,8 +134,23 @@ AppController::AppController(QObject *parent)
                                 m_activeInstance.value(QStringLiteral("versionId")).toString(),
                                 {activeInstanceLoader()});
             });
+    // The update check asks with projectVersions(); its answers are routed
+    // here (the mod manager consumes the same signal for its dependency
+    // resolution — the two never run at the same time).
+    connect(m_modrinth, &ModrinthApi::projectVersionsFinished, this,
+            [this](const QString &projectId, const QVector<ModrinthVersion> &versions) {
+                if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId))
+                    handleUpdateCheckResponse(projectId, versions);
+            });
     connect(m_modrinth, &ModrinthApi::versionsFinished, this,
             [this](const QString &projectId, const QVector<ModrinthVersion> &versions) {
+                // Responses of the update check are routed by the project
+                // id they were asked for; anything else (a late answer of
+                // another feature) falls through to the normal routing.
+                if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId)) {
+                    handleUpdateCheckResponse(projectId, versions);
+                    return;
+                }
                 if (versions.isEmpty()) {
                     m_versionsForDetails = false;
                     m_quickInstallProjectId.clear();
@@ -226,7 +241,18 @@ AppController::AppController(QObject *parent)
                 m_modDetails = details;
                 emit modDetailsChanged();
             });
-    connect(m_modrinth, &ModrinthApi::failed, this, [this](const QString &error) {
+    connect(m_modrinth, &ModrinthApi::failed, this,
+            [this](const QString &error, const QString &request) {
+        // One project of the update check that could not be resolved (a
+        // removed project answers 404, for example) is skipped; the check
+        // continues with the rest.
+        if (m_updateCheckActive && request.startsWith(
+                QStringLiteral("projectVersions:"))) {
+            if (m_updateCheckPending > 0)
+                --m_updateCheckPending;
+            finishUpdateCheck();
+            return;
+        }
         m_modSearchRunning = false;
         emit modSearchRunningChanged();
         setModStatus({}, error);
@@ -1064,6 +1090,12 @@ bool AppController::loadMetaForInstance(const QVariantMap &instance, VersionMeta
 
 void AppController::playInstance(const QString &id)
 {
+    playInstanceQuickPlay(id, QString(), QString());
+}
+
+void AppController::playInstanceQuickPlay(const QString &id, const QString &world,
+                                          const QString &server)
+{
     if (m_game->isRunning()) {
         setLaunchError(tr("Minecraft is already running."));
         return;
@@ -1076,6 +1108,8 @@ void AppController::playInstance(const QString &id)
         setLaunchError(tr("The selected instance does not exist."));
         return;
     }
+    m_quickPlaySingleplayer = world.trimmed();
+    m_quickPlayMultiplayer = server.trimmed();
     selectInstance(id);
     setLaunchError({});
     // A new run shows its own log again, even after a manual clear.
@@ -1235,6 +1269,12 @@ void AppController::continueLaunch(const AuthResult &result)
     const int configuredMemoryMb = m_settings->memoryMb();
     options.memoryMb = Settings::clampMemoryToAvailable(configuredMemoryMb,
                                                         Settings::availableRamBytes());
+    // Quick Play: the placeholders stay empty on a normal launch; metadata
+    // of versions that do not know them simply ignores the values.
+    options.quickPlaySingleplayer = m_quickPlaySingleplayer;
+    options.quickPlayMultiplayer = m_quickPlayMultiplayer;
+    m_quickPlaySingleplayer.clear();
+    m_quickPlayMultiplayer.clear();
     if (options.memoryMb < configuredMemoryMb) {
         m_game->logSystem(tr("Only %1 MB of memory is available; the heap size was reduced "
                              "from %2 MB to %3 MB.")
@@ -1294,7 +1334,9 @@ void AppController::continuePlayInstance()
     disconnect(m_java, &JavaDetector::detectionFinished, this, &AppController::continuePlayInstance);
     if (id.isEmpty())
         return;
-    playInstance(id);
+    // Re-enter with the pending Quick Play targets: clearing them here
+    // would silently turn a "jump into a world" launch into a normal one.
+    playInstanceQuickPlay(id, m_quickPlaySingleplayer, m_quickPlayMultiplayer);
 }
 
 void AppController::stopGame()
@@ -1559,6 +1601,108 @@ void AppController::planInstallVersion(const QString &versionId)
     m_planAwaitingVersion = true;
     emit installPlanChanged();
     m_modrinth->version(versionId);
+}
+
+// Asks Modrinth for the newest compatible version of every installed mod
+// and collects the ones whose newest version differs from the installed one.
+void AppController::checkModUpdates()
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before checking for updates."));
+        return;
+    }
+    if (m_updateCheckActive)
+        return;
+
+    m_modUpdates.clear();
+    emit modUpdatesChanged();
+    m_updateCheckInstalled.clear();
+    m_updateCheckNewest.clear();
+
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    const QString loader = activeInstanceLoader();
+    for (const QVariant &value : m_installedMods) {
+        const QVariantMap mod = value.toMap();
+        const QString projectId = mod.value(QStringLiteral("projectId")).toString();
+        if (projectId.isEmpty())
+            continue; // installed from a modpack: no Modrinth project to ask
+        m_updateCheckInstalled.insert(projectId, mod);
+    }
+
+    m_updateCheckPending = m_updateCheckInstalled.size();
+    if (m_updateCheckPending == 0) {
+        setModStatus(tr("Every installed mod is up to date."));
+        emit modUpdatesChanged();
+        return;
+    }
+    m_updateCheckActive = true;
+    setModStatus(tr("Checking %1 mod(s) for updates…").arg(m_updateCheckPending));
+    for (const QString &projectId : m_updateCheckInstalled.keys())
+        m_modrinth->projectVersions(projectId, gameVersion, {loader});
+}
+
+void AppController::handleUpdateCheckResponse(const QString &projectId,
+                                              const QVector<ModrinthVersion> &versions)
+{
+    if (m_updateCheckPending > 0)
+        --m_updateCheckPending;
+    if (!versions.isEmpty())
+        m_updateCheckNewest.insert(projectId, versions.first());
+    finishUpdateCheck();
+}
+
+void AppController::finishUpdateCheck()
+{
+    if (m_updateCheckPending > 0)
+        return;
+    m_updateCheckActive = false;
+
+    m_modUpdates.clear();
+    for (auto it = m_updateCheckNewest.constBegin(); it != m_updateCheckNewest.constEnd(); ++it) {
+        const ModrinthVersion &newest = it.value();
+        const QVariantMap installed = m_updateCheckInstalled.value(it.key());
+        if (newest.id == installed.value(QStringLiteral("versionId")).toString())
+            continue;
+        m_modUpdates.append(QVariantMap {
+            { QStringLiteral("projectId"), it.key() },
+            { QStringLiteral("fileName"), installed.value(QStringLiteral("fileName")) },
+            { QStringLiteral("title"), installed.value(QStringLiteral("title")) },
+            { QStringLiteral("from"), installed.value(QStringLiteral("versionNumber")) },
+            { QStringLiteral("to"), newest.versionNumber },
+        });
+    }
+    emit modUpdatesChanged();
+    setModStatus(m_modUpdates.isEmpty() ? tr("Every installed mod is up to date.")
+                                        : tr("%1 update(s) available.").arg(m_modUpdates.size()));
+}
+
+// Installs the newest version found by the update check; ModManager already
+// replaces the files and the index entry of the same project.
+void AppController::updateMod(const QString &projectId)
+{
+    if (!m_updateCheckNewest.contains(projectId))
+        return;
+    if (m_mods->isBusy()) {
+        setModStatus({}, tr("Another mod operation is already running."));
+        return;
+    }
+    const QString gameDir = m_activeInstance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance has no game directory."));
+        return;
+    }
+    const QString gameDirSafe = gameDir;
+    m_mods->install(m_activeInstanceId, gameDirSafe, m_updateCheckNewest.value(projectId),
+                    m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                    {activeInstanceLoader()});
+    // The row is dropped as soon as the install starts; a failed install
+    // leaves the user with the check button.
+    for (int i = m_modUpdates.size() - 1; i >= 0; --i) {
+        if (m_modUpdates.at(i).toMap().value(QStringLiteral("projectId")) == projectId) {
+            m_modUpdates.removeAt(i);
+            emit modUpdatesChanged();
+        }
+    }
 }
 
 void AppController::confirmInstallPlan()

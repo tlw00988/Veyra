@@ -29,6 +29,8 @@ ApplicationWindow {
             modsPage.openLoaderLog();
         else if (dialogName === "moddetails")
             modsPage.openDetailsDialog();
+        else if (dialogName === "quickplay")
+            instancesPage.openQuickPlayDialog();
     }
 
     // Opens the install dialog with a loader type (development aid).
