@@ -197,6 +197,8 @@ QString Settings::lastPage() const
     const QString page = m_store.value(QStringLiteral("state/lastPage"), QStringLiteral("overview")).toString();
     static const QStringList allowed = {
         QStringLiteral("overview"), QStringLiteral("instances"), QStringLiteral("mods"),
+        QStringLiteral("resourcepacks"), QStringLiteral("datapacks"),
+        QStringLiteral("shaderpacks"),
         QStringLiteral("accounts"), QStringLiteral("settings")
     };
     return allowed.contains(page) ? page : QStringLiteral("overview");

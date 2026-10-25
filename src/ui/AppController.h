@@ -70,6 +70,9 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList instanceResourcePacks READ instanceResourcePacks NOTIFY instanceResourcePacksChanged)
     Q_PROPERTY(QStringList instanceWorlds READ instanceWorlds NOTIFY instanceWorldsChanged)
     Q_PROPERTY(QVariantList instanceDatapacks READ instanceDatapacks NOTIFY instanceDatapacksChanged)
+    Q_PROPERTY(QVariantList instanceShaderPacks READ instanceShaderPacks NOTIFY instanceShaderPacksChanged)
+    Q_PROPERTY(QVariantList shaderResults READ shaderResults NOTIFY shaderResultsChanged)
+    Q_PROPERTY(bool shaderSearchRunning READ shaderSearchRunning NOTIFY shaderResultsChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
     Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
@@ -129,6 +132,9 @@ public:
     QVariantList instanceResourcePacks() const { return m_instanceResourcePacks; }
     QStringList instanceWorlds() const { return m_instanceWorlds; }
     QVariantList instanceDatapacks() const { return m_instanceDatapacks; }
+    QVariantList instanceShaderPacks() const { return m_instanceShaderPacks; }
+    QVariantList shaderResults() const { return m_shaderResults; }
+    bool shaderSearchRunning() const { return m_shaderSearchRunning; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
@@ -160,9 +166,16 @@ public:
     Q_INVOKABLE void selectDatapackWorld(const QString &world);
     Q_INVOKABLE bool importDatapack(const QUrl &file);
     Q_INVOKABLE bool removeDatapack(const QString &name);
+    Q_INVOKABLE void refreshShaderPacks();
+    Q_INVOKABLE bool importShaderPack(const QUrl &file);
+    Q_INVOKABLE bool removeShaderPack(const QString &file);
+    Q_INVOKABLE void searchShaderPacks(const QString &query);
+    Q_INVOKABLE void installShaderPack(const QString &projectId);
     Q_INVOKABLE void openDatapackFolder();
 
     QString activeGameDir() const;
+    void startShaderDownload();
+    void cancelShaderInstall();
 
     void handleUpdateCheckResponse(const QString &projectId,
                                    const QVector<ModrinthVersion> &versions);
@@ -256,6 +269,8 @@ signals:
     void instanceResourcePacksChanged();
     void instanceWorldsChanged();
     void instanceDatapacksChanged();
+    void instanceShaderPacksChanged();
+    void shaderResultsChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -353,6 +368,16 @@ private:
     QStringList m_instanceWorlds;
     QString m_datapackWorld;
     QVariantList m_instanceDatapacks;
+    QVariantList m_instanceShaderPacks;
+    QVariantList m_shaderResults;
+    bool m_shaderSearchActive = false;
+    bool m_shaderSearchRunning = false;
+    // The shader pack install that is waiting for / downloading its file.
+    QString m_shaderInstallProjectId;
+    QString m_shaderInstallInstanceId;
+    QString m_shaderInstallGameDir;
+    ModrinthVersion m_shaderInstallVersion;
+    DownloadManager *m_shaderDownloads = nullptr;
     ModrinthVersion m_planVersion;
     QString m_planVersionId;
     bool m_planAwaitingVersion = false;

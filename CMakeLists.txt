@@ -151,6 +151,9 @@ set(VEYRA_QML_FILES
     qml/pages/OverviewPage.qml
     qml/pages/InstancesPage.qml
     qml/pages/ModsPage.qml
+    qml/pages/ResourcePacksPage.qml
+    qml/pages/DatapacksPage.qml
+    qml/pages/ShaderPacksPage.qml
     qml/pages/AccountsPage.qml
     qml/pages/SettingsPage.qml
 )

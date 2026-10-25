@@ -15,7 +15,8 @@ ApplicationWindow {
     title: qsTr("Veyra Launcher")
     color: theme.background
 
-    property var pageOrder: ["overview", "instances", "mods", "accounts", "settings"]
+    property var pageOrder: ["overview", "instances", "mods", "resourcepacks",
+                             "datapacks", "shaderpacks", "accounts", "settings"]
     property string currentPage: "overview"
     property bool allowClose: false
 
@@ -31,10 +32,6 @@ ApplicationWindow {
             modsPage.openDetailsDialog();
         else if (dialogName === "quickplay")
             instancesPage.openQuickPlayDialog();
-        else if (dialogName === "resourcepacks")
-            instancesPage.openResourcePacksDialog();
-        else if (dialogName === "datapacks")
-            instancesPage.openDatapacksDialog();
     }
 
     // Opens the install dialog with a loader type (development aid).
@@ -141,6 +138,27 @@ ApplicationWindow {
                     iconName: "system-search"
                     selected: window.currentPage === "mods"
                     onClicked: window.navigate("mods")
+                }
+                NavButton {
+                    Layout.fillWidth: true
+                    label: qsTr("Resource packs")
+                    iconName: "document-import"
+                    selected: window.currentPage === "resourcepacks"
+                    onClicked: window.navigate("resourcepacks")
+                }
+                NavButton {
+                    Layout.fillWidth: true
+                    label: qsTr("Data packs")
+                    iconName: "drive-harddisk"
+                    selected: window.currentPage === "datapacks"
+                    onClicked: window.navigate("datapacks")
+                }
+                NavButton {
+                    Layout.fillWidth: true
+                    label: qsTr("Shader packs")
+                    iconName: "preferences-desktop-theme"
+                    selected: window.currentPage === "shaderpacks"
+                    onClicked: window.navigate("shaderpacks")
                 }
                 NavButton {
                     Layout.fillWidth: true
@@ -303,6 +321,21 @@ ApplicationWindow {
 
                 ModsPage {
                     id: modsPage
+                    onNavigateRequested: function(pageName) { window.navigate(pageName); }
+                }
+
+                ResourcePacksPage {
+                    id: resourcePacksPage
+                    onNavigateRequested: function(pageName) { window.navigate(pageName); }
+                }
+
+                DatapacksPage {
+                    id: datapacksPage
+                    onNavigateRequested: function(pageName) { window.navigate(pageName); }
+                }
+
+                ShaderPacksPage {
+                    id: shaderPacksPage
                     onNavigateRequested: function(pageName) { window.navigate(pageName); }
                 }
 

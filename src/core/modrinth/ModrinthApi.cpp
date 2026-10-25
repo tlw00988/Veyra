@@ -63,7 +63,8 @@ void ModrinthApi::project(const QString &projectId)
     });
 }
 
-QJsonArray ModrinthApi::buildFacets(const QString &gameVersion, const QStringList &loaders)
+QJsonArray ModrinthApi::buildFacets(const QString &gameVersion, const QStringList &loaders,
+                                    const QString &projectType)
 {
     QJsonArray facets;
     if (!gameVersion.trimmed().isEmpty()) {
@@ -74,17 +75,20 @@ QJsonArray ModrinthApi::buildFacets(const QString &gameVersion, const QStringLis
         if (!trimmed.isEmpty())
             facets.append(QJsonArray{QStringLiteral("categories:%1").arg(trimmed)});
     }
+    if (!projectType.trimmed().isEmpty())
+        facets.append(QJsonArray{QStringLiteral("project_type:%1").arg(projectType.trimmed())});
     return facets;
 }
 
 QUrl ModrinthApi::searchUrl(const QString &query, const QString &gameVersion,
-                             const QStringList &loaders, int limit, int offset)
+                             const QStringList &loaders, int limit, int offset,
+                            const QString &projectType)
 {
     QUrl url(kApiBase + QStringLiteral("/search"));
     QUrlQuery query_;
     if (!query.trimmed().isEmpty())
         query_.addQueryItem(QStringLiteral("query"), query.trimmed());
-    const QJsonArray facets = buildFacets(gameVersion, loaders);
+    const QJsonArray facets = buildFacets(gameVersion, loaders, projectType);
     if (!facets.isEmpty()) {
         query_.addQueryItem(QStringLiteral("facets"),
                             QString::fromUtf8(QJsonDocument(facets).toJson(QJsonDocument::Compact)));
@@ -122,9 +126,10 @@ QUrl ModrinthApi::versionUrl(const QString &versionId)
 }
 
 void ModrinthApi::search(const QString &query, const QString &gameVersion,
-                         const QStringList &loaders, int limit, int offset)
+                         const QStringList &loaders, int limit, int offset,
+                         const QString &projectType)
 {
-    const QUrl url = searchUrl(query, gameVersion, loaders, limit, offset);
+    const QUrl url = searchUrl(query, gameVersion, loaders, limit, offset, projectType);
     get(url, QStringLiteral("search"),
         [this](int status, const QJsonObject &object, const QJsonArray &, const QString &error) {
         if (status < 200 || status >= 300) {

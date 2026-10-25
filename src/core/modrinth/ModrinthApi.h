@@ -24,7 +24,8 @@ public:
     // Searches projects. An empty query lists all projects; gameVersion and
     // loaders restrict the result (both may be empty).
     void search(const QString &query, const QString &gameVersion,
-                const QStringList &loaders, int limit = 25, int offset = 0);
+                const QStringList &loaders, int limit = 25, int offset = 0,
+                const QString &projectType = QString());
 
     // Lists the published versions of a project for a game version / loader.
     void versions(const QString &projectId, const QString &gameVersion,
@@ -49,11 +50,13 @@ public:
     void project(const QString &projectId);
 
     static QUrl searchUrl(const QString &query, const QString &gameVersion,
-                          const QStringList &loaders, int limit, int offset);
+                          const QStringList &loaders, int limit, int offset,
+                          const QString &projectType = QString());
     static QUrl versionsUrl(const QString &projectId, const QString &gameVersion,
                             const QStringList &loaders);
     static QUrl versionUrl(const QString &versionId);
-    static QJsonArray buildFacets(const QString &gameVersion, const QStringList &loaders);
+    static QJsonArray buildFacets(const QString &gameVersion, const QStringList &loaders,
+                                  const QString &projectType = QString());
     static QVector<ModrinthProject> parseSearch(const QJsonObject &object);
     static QVector<ModrinthVersion> parseVersions(const QJsonArray &array);
     static ModrinthVersion parseVersion(const QJsonObject &object);

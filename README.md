@@ -340,8 +340,16 @@ The instance page can rename, duplicate, export and import instances:
   (`.veyra-instance.zip`).
 * **Import** restores such an archive as a new instance.
 
-The **Resource packs** and **Shader packs** buttons open the `resourcepacks` and `shaderpacks`
-directories of the instance and create them when they do not exist yet.
+The instance page buttons open the `resourcepacks`, `shaderpacks` and `datapacks` directories and
+create them when they do not exist yet. Three pages manage this content on the selected instance:
+
+* **Resource packs** — list, import, remove, and enable/disable with ordering. The enabled packs
+  and their order are the `resourcePacks` entry of `options.txt`; the file is written back with
+  every other line preserved, and a malformed line is never overwritten.
+* **Data packs** — per world: list (including the packs the game has disabled), import, remove.
+  The enabled state is managed in the game with `/datapack`.
+* **Shader packs** — list, import, remove, and search Modrinth (project type `shaders`) to install
+  a pack straight into `shaderpacks/` with hash verification and the shared download progress bar.
 
 ---
 

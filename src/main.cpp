@@ -284,6 +284,14 @@ int main(int argc, char *argv[])
                 });
         }
 
+        // Optionally run the shader pack search before the screenshot is taken.
+        const QString shaderSearch = qEnvironmentVariable("VEYRA_SCREENSHOT_SHADER_SEARCH");
+        if (!shaderSearch.isEmpty()) {
+            QTimer::singleShot(300, &app, [&controller, shaderSearch] {
+                controller.searchShaderPacks(shaderSearch);
+            });
+        }
+
         // Optionally run the mod update check before the screenshot is taken.
         if (qEnvironmentVariableIsSet("VEYRA_SCREENSHOT_CHECK_UPDATES")) {
             QTimer::singleShot(300, &app, [&controller] { controller.checkModUpdates(); });

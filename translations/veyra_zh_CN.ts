@@ -382,6 +382,18 @@
         <translation>有 %1 个加载器版本可用。</translation>
     </message>
     <message>
+        <source>No shader packs matched the search.</source>
+        <translation>没有匹配的光影包。</translation>
+    </message>
+    <message>
+        <source>%1 shader pack(s) found.</source>
+        <translation>找到 %1 个光影包。</translation>
+    </message>
+    <message>
+        <source>No version of this shader pack is compatible with the instance.</source>
+        <translation>该光影包没有与实例兼容的版本。</translation>
+    </message>
+    <message>
         <source>%1 %2 installed.</source>
         <translation>%1 %2 安装完成。</translation>
     </message>
@@ -734,6 +746,46 @@
         <translation>数据包导入失败（可能已存在同名包）。</translation>
     </message>
     <message>
+        <source>The shader pack could not be imported (it may already exist).</source>
+        <translation>光影包导入失败（可能已存在同名包）。</translation>
+    </message>
+    <message>
+        <source>Select an instance before searching for shader packs.</source>
+        <translation>请先选择一个实例再搜索光影包。</translation>
+    </message>
+    <message>
+        <source>Searching Modrinth for shader packs…</source>
+        <translation>正在 Modrinth 搜索光影包…</translation>
+    </message>
+    <message>
+        <source>Looking up the shader pack versions…</source>
+        <translation>正在查询光影包版本…</translation>
+    </message>
+    <message>
+        <source>The shader pack has no downloadable file.</source>
+        <translation>该光影包没有可下载的文件。</translation>
+    </message>
+    <message>
+        <source>Shader pack installed.</source>
+        <translation>光影包已安装。</translation>
+    </message>
+    <message>
+        <source>Shader download failed: %1</source>
+        <translation>光影包下载失败：%1</translation>
+    </message>
+    <message>
+        <source>Shader download canceled.</source>
+        <translation>光影包下载已取消。</translation>
+    </message>
+    <message>
+        <source>Downloading the shader pack… %1/%2</source>
+        <translation>正在下载光影包… %1/%2</translation>
+    </message>
+    <message>
+        <source>Downloading the shader pack…</source>
+        <translation>正在下载光影包…</translation>
+    </message>
+    <message>
         <source>Installing %1…</source>
         <translation>正在安装 %1…</translation>
     </message>
@@ -772,6 +824,10 @@
     <message>
         <source>The loader was removed.</source>
         <translation>加载器已移除。</translation>
+    </message>
+    <message>
+        <source>Downloading the shader pack</source>
+        <translation>正在下载光影包</translation>
     </message>
     <message>
         <source>Could not open the data directory.</source>
@@ -879,6 +935,85 @@
     <message>
         <source>The authlib-injector could not be stored: %1</source>
         <translation>无法保存 authlib-injector：%1</translation>
+    </message>
+</context>
+<context>
+    <name>DatapacksPage</name>
+    <message>
+        <source>Data packs</source>
+        <translation>数据包</translation>
+    </message>
+    <message>
+        <source>Manage the data packs of the worlds of the selected instance. Their enabled state is managed in the game with /datapack.</source>
+        <translation>管理所选实例各世界的数据包。其启用状态由游戏内的 /datapack 命令管理。</translation>
+    </message>
+    <message>
+        <source>Minecraft is running: it will overwrite these changes when it exits.</source>
+        <translation>Minecraft 正在运行：退出时会覆盖这些修改。</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>导入…</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>World</source>
+        <translation>世界</translation>
+    </message>
+    <message>
+        <source>Data packs live inside a world.</source>
+        <translation>数据包存放在世界内部。</translation>
+    </message>
+    <message>
+        <source>enabled</source>
+        <translation>已启用</translation>
+    </message>
+    <message>
+        <source>disabled by the game</source>
+        <translation>已被游戏禁用</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Select an instance</source>
+        <translation>选择一个实例</translation>
+    </message>
+    <message>
+        <source>No worlds</source>
+        <translation>还没有世界</translation>
+    </message>
+    <message>
+        <source>No data packs</source>
+        <translation>还没有数据包</translation>
+    </message>
+    <message>
+        <source>Select an instance to manage its data packs.</source>
+        <translation>选择一个实例以管理其数据包。</translation>
+    </message>
+    <message>
+        <source>The worlds of the instance appear here once it has been started once.</source>
+        <translation>实例启动过一次后，其世界会显示在这里。</translation>
+    </message>
+    <message>
+        <source>Import a data pack or drop it into the datapacks folder of the world.</source>
+        <translation>导入一个数据包，或将其放入世界的 datapacks 文件夹。</translation>
+    </message>
+    <message>
+        <source>Select a data pack</source>
+        <translation>选择数据包</translation>
+    </message>
+    <message>
+        <source>Data pack (*.zip)</source>
+        <translation>数据包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
     </message>
 </context>
 <context>
@@ -1236,14 +1371,6 @@
         <translation>光影包</translation>
     </message>
     <message>
-        <source>Manage resource packs</source>
-        <translation>管理资源包</translation>
-    </message>
-    <message>
-        <source>Manage data packs</source>
-        <translation>管理数据包</translation>
-    </message>
-    <message>
         <source>Launch prerequisites</source>
         <translation>启动前提条件</translation>
     </message>
@@ -1438,90 +1565,6 @@
     <message>
         <source>Start</source>
         <translation>启动</translation>
-    </message>
-    <message>
-        <source>Import…</source>
-        <translation>导入…</translation>
-    </message>
-    <message>
-        <source>Enabled packs override the ones below them. Changes are picked up by the game on its next start.</source>
-        <translation>列表上方的资源包会覆盖下方的。修改将在游戏下次启动时生效。</translation>
-    </message>
-    <message>
-        <source>Minecraft is running: it will overwrite these changes when it exits.</source>
-        <translation>Minecraft 正在运行：退出时会覆盖这些修改。</translation>
-    </message>
-    <message>
-        <source>Format %1 · %2</source>
-        <translation>格式 %1 · %2</translation>
-    </message>
-    <message>
-        <source>Format %1</source>
-        <translation>格式 %1</translation>
-    </message>
-    <message>
-        <source>No pack.mcmeta</source>
-        <translation>无 pack.mcmeta</translation>
-    </message>
-    <message>
-        <source>Up</source>
-        <translation>上移</translation>
-    </message>
-    <message>
-        <source>Down</source>
-        <translation>下移</translation>
-    </message>
-    <message>
-        <source>No resource packs</source>
-        <translation>还没有资源包</translation>
-    </message>
-    <message>
-        <source>Import a pack or put it into the resourcepacks folder.</source>
-        <translation>导入一个资源包，或将其放入 resourcepacks 文件夹。</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
-        <source>Select a resource pack</source>
-        <translation>选择资源包</translation>
-    </message>
-    <message>
-        <source>Resource pack (*.zip)</source>
-        <translation>资源包 (*.zip)</translation>
-    </message>
-    <message>
-        <source>Data packs</source>
-        <translation>数据包</translation>
-    </message>
-    <message>
-        <source>Data packs live inside a world. Their enabled state is managed in the game with /datapack.</source>
-        <translation>数据包存放在世界内部。其启用状态由游戏内的 /datapack 命令管理。</translation>
-    </message>
-    <message>
-        <source>enabled</source>
-        <translation>已启用</translation>
-    </message>
-    <message>
-        <source>disabled by the game</source>
-        <translation>已被游戏禁用</translation>
-    </message>
-    <message>
-        <source>No data packs</source>
-        <translation>还没有数据包</translation>
-    </message>
-    <message>
-        <source>Import a data pack or drop it into the datapacks folder of the world.</source>
-        <translation>导入一个数据包，或将其放入世界的 datapacks 文件夹。</translation>
-    </message>
-    <message>
-        <source>Select a data pack</source>
-        <translation>选择数据包</translation>
-    </message>
-    <message>
-        <source>Data pack (*.zip)</source>
-        <translation>数据包 (*.zip)</translation>
     </message>
     <message>
         <source>Remove instance?</source>
@@ -1843,6 +1886,18 @@
     <message>
         <source>Mods</source>
         <translation>模组</translation>
+    </message>
+    <message>
+        <source>Resource packs</source>
+        <translation>资源包</translation>
+    </message>
+    <message>
+        <source>Data packs</source>
+        <translation>数据包</translation>
+    </message>
+    <message>
+        <source>Shader packs</source>
+        <translation>光影包</translation>
     </message>
     <message>
         <source>Accounts</source>
@@ -2659,6 +2714,81 @@
     </message>
 </context>
 <context>
+    <name>ResourcePacksPage</name>
+    <message>
+        <source>Resource packs</source>
+        <translation>资源包</translation>
+    </message>
+    <message>
+        <source>Manage the resource packs of the selected instance: enable, order and remove. Enabled packs override the ones below them.</source>
+        <translation>管理所选实例的资源包：启用、排序与删除。列表上方的资源包会覆盖下方的。</translation>
+    </message>
+    <message>
+        <source>Minecraft is running: it will overwrite these changes when it exits.</source>
+        <translation>Minecraft 正在运行：退出时会覆盖这些修改。</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>导入…</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>Format %1 · %2</source>
+        <translation>格式 %1 · %2</translation>
+    </message>
+    <message>
+        <source>Format %1</source>
+        <translation>格式 %1</translation>
+    </message>
+    <message>
+        <source>No pack.mcmeta</source>
+        <translation>无 pack.mcmeta</translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation>上移</translation>
+    </message>
+    <message>
+        <source>Down</source>
+        <translation>下移</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Select an instance</source>
+        <translation>选择一个实例</translation>
+    </message>
+    <message>
+        <source>No resource packs</source>
+        <translation>还没有资源包</translation>
+    </message>
+    <message>
+        <source>Select an instance to manage its resource packs.</source>
+        <translation>选择一个实例以管理其资源包。</translation>
+    </message>
+    <message>
+        <source>Import a pack or put it into the resourcepacks folder of the instance.</source>
+        <translation>导入一个资源包，或将其放入实例的 resourcepacks 文件夹。</translation>
+    </message>
+    <message>
+        <source>Select a resource pack</source>
+        <translation>选择资源包</translation>
+    </message>
+    <message>
+        <source>Resource pack (*.zip)</source>
+        <translation>资源包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <source>Select Java executable</source>
@@ -2883,6 +3013,77 @@
     <message>
         <source>Passed to Java as -Xmx. Unless set by hand, the heap is three quarters of the currently available memory (1024-8192 MB), so it follows the machine state at launch. Restart Minecraft for changes to take effect.</source>
         <translation>以 -Xmx 传给 Java。未手动设置时，堆大小为当前可用内存的四分之三（1024-8192 MB），随启动时的机器状态变化。需要重启 Minecraft 才会生效。</translation>
+    </message>
+</context>
+<context>
+    <name>ShaderPacksPage</name>
+    <message>
+        <source>Shader packs</source>
+        <translation>光影包</translation>
+    </message>
+    <message>
+        <source>Manage the shader packs of the selected instance and install new ones from Modrinth. Shaders need a loader such as Iris or OptiFine.</source>
+        <translation>管理所选实例的光影包，并可从 Modrinth 安装新光影包。光影需要 Iris 或 OptiFine 之类的加载器。</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>导入…</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>Installed shader packs</source>
+        <translation>已安装的光影包</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>No shader packs installed.</source>
+        <translation>尚未安装光影包。</translation>
+    </message>
+    <message>
+        <source>Search Modrinth for shader packs…</source>
+        <translation>在 Modrinth 上搜索光影包…</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>搜索</translation>
+    </message>
+    <message>
+        <source>Search results</source>
+        <translation>搜索结果</translation>
+    </message>
+    <message>
+        <source>by %1 · %2 downloads</source>
+        <translation>作者 %1 · %2 次下载</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>安装</translation>
+    </message>
+    <message>
+        <source>Select an instance</source>
+        <translation>选择一个实例</translation>
+    </message>
+    <message>
+        <source>Select an instance to manage its shader packs.</source>
+        <translation>选择一个实例以管理其光影包。</translation>
+    </message>
+    <message>
+        <source>Select a shader pack</source>
+        <translation>选择光影包</translation>
+    </message>
+    <message>
+        <source>Shader pack (*.zip)</source>
+        <translation>光影包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
     </message>
 </context>
 <context>

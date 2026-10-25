@@ -38,6 +38,18 @@ bool writeEnabledPackList(const QString &gameDir, const QJsonArray &packs);
 
 QVector<ResourcePackInfo> resourcePacks(const QString &gameDir);
 
+// A generic listing of a pack folder (shaderpacks for example) without any
+// enabled state: name, whether it is a folder, and the pack.mcmeta contents.
+struct PlainPackInfo
+{
+    QString file;
+    bool directory = false;
+    QString description;
+    int packFormat = 0;
+};
+
+QVector<PlainPackInfo> plainPacks(const QString &gameDir, const QString &subdir);
+
 bool setResourcePackEnabled(const QString &gameDir, const QString &file, bool enabled);
 
 // offset +1 moves the pack one entry towards the end of the array (higher

@@ -5,6 +5,7 @@
 #include "core/Settings.h"
 #include "core/Format.h"
 #include "core/InstanceContent.h"
+#include "core/minecraft/DownloadManager.h"
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
@@ -91,6 +92,28 @@ AppController::AppController(QObject *parent)
 
     connect(m_modrinth, &ModrinthApi::searchFinished, this,
             [this](const QVector<ModrinthProject> &projects) {
+                // The shader pack page has its own search; its responses are
+                // consumed here and never reach the mod results.
+                if (m_shaderSearchActive) {
+                    m_shaderSearchActive = false;
+                    m_shaderSearchRunning = false;
+                    QVariantList results;
+                    for (const ModrinthProject &project : projects) {
+                        results.append(QVariantMap {
+                            { QStringLiteral("id"), project.id },
+                            { QStringLiteral("title"), project.title },
+                            { QStringLiteral("description"), project.description },
+                            { QStringLiteral("author"), project.author },
+                            { QStringLiteral("downloads"), project.downloads },
+                        });
+                    }
+                    m_shaderResults = results;
+                    emit shaderResultsChanged();
+                    setModStatus(results.isEmpty()
+                                     ? tr("No shader packs matched the search.")
+                                     : tr("%1 shader pack(s) found.").arg(results.size()));
+                    return;
+                }
                 QVariantList results;
                 for (const ModrinthProject &project : projects) {
                     QVariantMap map;
@@ -150,6 +173,19 @@ AppController::AppController(QObject *parent)
                 // another feature) falls through to the normal routing.
                 if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId)) {
                     handleUpdateCheckResponse(projectId, versions);
+                    return;
+                }
+                // The shader pack install waits for its version list.
+                if (!m_shaderInstallProjectId.isEmpty()
+                    && projectId == m_shaderInstallProjectId) {
+                    if (versions.isEmpty()) {
+                        setModStatus({}, tr("No version of this shader pack is compatible "
+                                            "with the instance."));
+                        cancelShaderInstall();
+                        return;
+                    }
+                    m_shaderInstallVersion = versions.first();
+                    startShaderDownload();
                     return;
                 }
                 if (versions.isEmpty()) {
@@ -252,6 +288,13 @@ AppController::AppController(QObject *parent)
             if (m_updateCheckPending > 0)
                 --m_updateCheckPending;
             finishUpdateCheck();
+            return;
+        }
+        if (m_shaderSearchActive && request == QLatin1String("search")) {
+            m_shaderSearchActive = false;
+            m_shaderSearchRunning = false;
+            emit shaderResultsChanged();
+            setModStatus({}, error);
             return;
         }
         m_modSearchRunning = false;
@@ -1729,6 +1772,8 @@ QString AppController::activeGameDir() const
 void AppController::refreshResourcePacks()
 {
     const QString gameDir = activeGameDir();
+    qInfo().noquote() << "DBG packs dir=" << gameDir << "count="
+                      << InstanceContent::resourcePacks(gameDir).size();
     m_instanceResourcePacks.clear();
     if (!gameDir.isEmpty()) {
         for (const InstanceContent::ResourcePackInfo &info :
@@ -1828,6 +1873,135 @@ void AppController::openDatapackFolder()
                                                      + QStringLiteral("/datapacks"));
     QDir().mkpath(path);
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+
+void AppController::refreshShaderPacks()
+{
+    const QString gameDir = activeGameDir();
+    m_instanceShaderPacks.clear();
+    if (!gameDir.isEmpty()) {
+        for (const InstanceContent::PlainPackInfo &info :
+             InstanceContent::plainPacks(gameDir, QStringLiteral("shaderpacks"))) {
+            m_instanceShaderPacks.append(QVariantMap {
+                { QStringLiteral("file"), info.file },
+                { QStringLiteral("description"), info.description },
+                { QStringLiteral("format"), info.packFormat },
+            });
+        }
+    }
+    emit instanceShaderPacksChanged();
+}
+
+bool AppController::importShaderPack(const QUrl &file)
+{
+    const bool ok = InstanceContent::importPack(activeGameDir(), QStringLiteral("shaderpacks"),
+                                                localFile(file));
+    refreshShaderPacks();
+    if (!ok)
+        setModStatus({}, tr("The shader pack could not be imported (it may already exist)."));
+    return ok;
+}
+
+bool AppController::removeShaderPack(const QString &file)
+{
+    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("shaderpacks"),
+                                                file);
+    refreshShaderPacks();
+    return ok;
+}
+
+void AppController::searchShaderPacks(const QString &query)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before searching for shader packs."));
+        return;
+    }
+    m_shaderResults.clear();
+    emit shaderResultsChanged();
+    m_shaderSearchActive = true;
+    m_shaderSearchRunning = true;
+    emit shaderResultsChanged();
+    setModStatus(tr("Searching Modrinth for shader packs…"));
+    m_modrinth->search(query, m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                       {}, 25, 0, QStringLiteral("shader"));
+}
+
+void AppController::installShaderPack(const QString &projectId)
+{
+    if (m_shaderInstallProjectId.isEmpty() == false)
+        return; // an install is already on its way
+    for (const QVariant &value : m_shaderResults) {
+        if (value.toMap().value(QStringLiteral("id")) == projectId) {
+            if (m_mods->isBusy()) {
+                setModStatus({}, tr("Another mod operation is already running."));
+                return;
+            }
+            m_shaderInstallProjectId = projectId;
+            m_shaderInstallInstanceId = m_activeInstanceId;
+            m_shaderInstallGameDir = activeGameDir();
+            setModStatus(tr("Looking up the shader pack versions…"));
+            m_modrinth->versions(projectId,
+                                 m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                                 {});
+            return;
+        }
+    }
+}
+
+void AppController::startShaderDownload()
+{
+    const ModrinthFile *file = m_shaderInstallVersion.primaryFile();
+    const QString gameDir = m_shaderInstallGameDir;
+    if (!file || file->url.isEmpty() || file->filename.isEmpty() || gameDir.isEmpty()) {
+        setModStatus({}, tr("The shader pack has no downloadable file."));
+        cancelShaderInstall();
+        return;
+    }
+
+    if (m_shaderDownloads) {
+        m_shaderDownloads->disconnect(this);
+        m_shaderDownloads->deleteLater();
+    }
+    m_shaderDownloads = new DownloadManager(this);
+    connect(m_shaderDownloads, &DownloadManager::finished, this, [this] {
+        refreshShaderPacks();
+        setModStatus(tr("Shader pack installed."));
+        cancelShaderInstall();
+    });
+    connect(m_shaderDownloads, &DownloadManager::failed, this, [this](const QString &error) {
+        setModStatus({}, tr("Shader download failed: %1").arg(error));
+        cancelShaderInstall();
+    });
+    connect(m_shaderDownloads, &DownloadManager::canceled, this, [this] {
+        setModStatus({}, tr("Shader download canceled."));
+        cancelShaderInstall();
+    });
+    connect(m_shaderDownloads, &DownloadManager::progress, this,
+            [this](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setStatusMessage(tr("Downloading the shader pack… %1/%2")
+                                     .arg(completed)
+                                     .arg(total));
+            }, Qt::UniqueConnection);
+    setStatusMessage(tr("Downloading the shader pack…"));
+    QVector<DownloadRequest> requests;
+    DownloadRequest request;
+    request.url = file->url;
+    request.destination = QDir(m_shaderInstallGameDir).filePath(
+        QStringLiteral("shaderpacks/") + file->filename);
+    request.sha1 = file->sha1;
+    request.size = file->size > 0 ? file->size : -1;
+    requests.append(request);
+    m_shaderDownloads->enqueue(requests);
+    m_shaderDownloads->start();
+}
+
+void AppController::cancelShaderInstall()
+{
+    m_shaderInstallProjectId.clear();
+    m_shaderInstallInstanceId.clear();
+    m_shaderInstallGameDir.clear();
+    m_shaderInstallVersion = {};
 }
 
 void AppController::confirmInstallPlan()
@@ -2172,6 +2346,9 @@ void AppController::updateDownloadState()
         progress = m_transfers->progress();
         title = m_transfers->status();
         detail = m_transfers->progressText();
+    } else if (m_shaderDownloads && m_shaderDownloads->isRunning()) {
+        active = true;
+        title = tr("Downloading the shader pack");
     } else if (m_accounts->injectorDownloading()) {
         active = true;
         progress = m_accounts->injectorProgress();

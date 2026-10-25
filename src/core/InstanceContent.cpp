@@ -187,6 +187,24 @@ QVector<ResourcePackInfo> resourcePacks(const QString &gameDir)
     return result;
 }
 
+QVector<PlainPackInfo> plainPacks(const QString &gameDir, const QString &subdir)
+{
+    QVector<PlainPackInfo> result;
+    const QDir dir(packsPath(gameDir, subdir));
+    const QFileInfoList entries =
+        dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
+                          QDir::Name | QDir::DirsFirst);
+    for (const QFileInfo &entry : entries) {
+        PlainPackInfo info;
+        info.file = entry.fileName();
+        info.directory = entry.isDir();
+        readPackMeta(entry.absoluteFilePath(), info.directory, &info.description,
+                     &info.packFormat);
+        result.append(info);
+    }
+    return result;
+}
+
 bool setResourcePackEnabled(const QString &gameDir, const QString &file, bool enabled)
 {
     const QVector<ResourcePackInfo> packs = resourcePacks(gameDir);
