@@ -54,6 +54,14 @@ Item {
         quickPlayDialog.open();
     }
 
+    // Opens the modpack export dialog (development aid for screenshots).
+    function openMrpackDialog() {
+        mrpackNameField.text = page.active.name || "";
+        mrpackVersionField.text = "1.0.0";
+        mrpackField.text = (page.active.name || "pack") + ".mrpack";
+        mrpackDialog.open();
+    }
+
     // Opens the install dialog with a loader type — or with a version
     // category key (release/snapshot/old/april), which the screenshot aid
     // uses (development aid).
@@ -547,6 +555,17 @@ Item {
                                     onClicked: {
                                         exportField.text = (page.active.name || "instance") + ".veyra-instance.zip";
                                         exportDialog.open();
+                                    }
+                                }
+
+                                AppButton {
+                                    label: qsTr("Export modpack…")
+                                    iconName: "document-save"
+                                    onClicked: {
+                                        mrpackNameField.text = page.active.name || "";
+                                        mrpackVersionField.text = "1.0.0";
+                                        mrpackField.text = (page.active.name || "pack") + ".mrpack";
+                                        mrpackDialog.open();
                                     }
                                 }
                                 AppButton {
@@ -1274,6 +1293,154 @@ Item {
                 }
             }
         }
+    }
+
+
+    Dialog {
+        id: mrpackDialog
+
+        modal: true
+        width: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            Label {
+                text: qsTr("Export as Modrinth modpack")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The mods that Modrinth knows are stored as downloads: the pack stays small and the files are hash-verified on import. Only the configuration and unknown mods are packed in. Worlds and logs never travel.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Pack name")
+                description: qsTr("Shown in the Modrinth launcher and on import.")
+
+                TextField {
+                    id: mrpackNameField
+                    Layout.preferredWidth: 270
+                    font.pointSize: theme.fontSize
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: mrpackNameField.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("Pack version")
+                description: qsTr("The version of the pack itself, not of Minecraft.")
+
+                TextField {
+                    id: mrpackVersionField
+                    Layout.preferredWidth: 270
+                    font.pointSize: theme.fontSize
+                    background: Rectangle {
+                        implicitHeight: theme.controlHeight
+                        color: theme.surfaceAlt
+                        border.width: 1
+                        border.color: mrpackVersionField.activeFocus ? theme.accent : theme.border
+                        radius: theme.radius
+                    }
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("File")
+                description: qsTr("Where the .mrpack is written.")
+
+                RowLayout {
+                    spacing: theme.spaceS
+
+                    TextField {
+                        id: mrpackField
+                        Layout.preferredWidth: 320
+                        font.pointSize: theme.fontSize
+                        background: Rectangle {
+                            implicitHeight: theme.controlHeight
+                            color: theme.surfaceAlt
+                            border.width: 1
+                            border.color: mrpackField.activeFocus ? theme.accent : theme.border
+                            radius: theme.radius
+                        }
+                    }
+
+                    AppButton {
+                        label: qsTr("Browse…")
+                        iconName: "document-open"
+                        onClicked: mrpackFileDialog.open()
+                    }
+                }
+            }
+        }
+
+        footer: Item {
+            implicitHeight: mrpackFooter.implicitHeight
+                            + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: mrpackFooter
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Cancel")
+                    onClicked: mrpackDialog.close()
+                }
+
+                AppButton {
+                    label: qsTr("Export")
+                    variant: "primary"
+                    enabled: mrpackField.text.trim().length > 0
+                    onClicked: {
+                        mrpackDialog.close();
+                        app.exportMrpack(page.active.instanceId,
+                                         mrpackNameField.text.trim(),
+                                         mrpackVersionField.text.trim(),
+                                         app.localFile(mrpackField.text.trim()));
+                    }
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: mrpackFileDialog
+
+        title: qsTr("Save the modpack")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Modrinth modpack (*.mrpack)"), qsTr("All files (*)")]
+        onAccepted: mrpackField.text = app.localFile(selectedFile)
     }
 
     Dialog {

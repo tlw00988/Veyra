@@ -5,6 +5,7 @@
 #include "core/Settings.h"
 #include "core/Format.h"
 #include "core/InstanceContent.h"
+#include "core/mods/MrpackExport.h"
 #include "core/minecraft/DownloadManager.h"
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
@@ -262,7 +263,11 @@ AppController::AppController(QObject *parent)
                                 {m_quickInstallTarget.value(QStringLiteral("loader")).toString()});
             });
     connect(m_modrinth, &ModrinthApi::versionsBulkFinished, this,
-            [this](const QVector<ModrinthVersion> &versions) {
+            [this](const QString &requestTag, const QVector<ModrinthVersion> &versions) {
+                if (requestTag == QLatin1String("mrpackExport")) {
+                    finishMrpackExport(versions);
+                    return;
+                }
                 if (m_planVersionsPending.isEmpty())
                     return;
                 for (const ModrinthVersion &version : versions)
@@ -2116,6 +2121,127 @@ void AppController::loadRecommendedShaders()
     m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
                        {}, 8, 0, QStringLiteral("shader"), QStringLiteral("downloads"),
                        QStringLiteral("shaderRecommendations"));
+}
+
+void AppController::exportMrpack(const QString &instanceId, const QString &name,
+                                 const QString &versionId, const QString &archivePath)
+{
+    if (m_mrpackExport)
+        return; // an export is already waiting for its metadata
+    const QVariantMap instance = m_instances->findById(instanceId);
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    if (instance.isEmpty() || gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance does not exist."));
+        return;
+    }
+
+    MrpackExportState state;
+    state.instanceId = instanceId;
+    state.name = name.trimmed().isEmpty()
+        ? instance.value(QStringLiteral("name")).toString() : name.trimmed();
+    state.versionId = versionId.trimmed().isEmpty() ? QStringLiteral("1.0.0")
+                                                    : versionId.trimmed();
+    state.archivePath = archivePath;
+    state.gameDir = gameDir;
+    state.loaderType = instance.value(QStringLiteral("loaderType")).toString();
+    state.loaderVersion = instance.value(QStringLiteral("loaderVersion")).toString();
+    state.mods = m_mods->installedMods(instanceId, gameDir);
+
+    // The mods with a Modrinth version are asked for their download files
+    // in one bulk request; the rest waits.
+    QStringList versionIds;
+    for (const QVariant &value : std::as_const(state.mods)) {
+        const QString versionId2 =
+            value.toMap().value(QStringLiteral("versionId")).toString();
+        if (!versionId2.isEmpty() && !versionIds.contains(versionId2))
+            versionIds.append(versionId2);
+    }
+
+    if (versionIds.isEmpty()) {
+        // Nothing to resolve online: straight to the archive.
+        m_mrpackExport = state;
+        finishMrpackExport({});
+        return;
+    }
+    state.pendingBulkIds = versionIds.size();
+    m_mrpackExport = state;
+    setStatusMessage(tr("Reading the mod metadata from Modrinth…"));
+    m_modrinth->versionsBulk(versionIds, QStringLiteral("mrpackExport"));
+}
+
+void AppController::finishMrpackExport(const QVector<ModrinthVersion> &versions)
+{
+    if (!m_mrpackExport)
+        return;
+    const MrpackExportState state = *m_mrpackExport;
+    m_mrpackExport.reset();
+
+    // Resolve every installed mod that has a Modrinth version to its
+    // download file; a file that cannot be resolved (the version is gone,
+    // the file was renamed by hand) travels below overrides/ instead.
+    QHash<QString, const ModrinthVersion *> versionById;
+    for (const ModrinthVersion &version : versions)
+        versionById.insert(version.id, &version);
+
+    QVector<MrpackExport::FileEntry> entries;
+    QStringList downloadedModFiles;
+    QStringList overrideModFiles;
+    for (const QVariant &value : std::as_const(state.mods)) {
+        const QVariantMap mod = value.toMap();
+        const QString fileName = mod.value(QStringLiteral("fileName")).toString();
+        const ModrinthVersion *version =
+            versionById.value(mod.value(QStringLiteral("versionId")).toString());
+        const ModrinthFile *file = nullptr;
+        if (version) {
+            for (const ModrinthFile &candidate : version->files) {
+                if (candidate.filename == fileName) {
+                    file = &candidate;
+                    break;
+                }
+            }
+        }
+        // The downloaded file must match the recorded hash — a file that
+        // was modified by hand cannot be replaced by the CDN copy.
+        if (file && (mod.value(QStringLiteral("sha1")).toString().isEmpty()
+                     || file->sha1.isEmpty()
+                     || mod.value(QStringLiteral("sha1")).toString()
+                            == file->sha1)) {
+            MrpackExport::FileEntry entry;
+            entry.path = QStringLiteral("mods/") + fileName;
+            entry.url = file->url;
+            entry.sha1 = file->sha1;
+            entry.sha512 = file->sha512;
+            entry.size = file->size;
+            entries.append(entry);
+            downloadedModFiles.append(QStringLiteral("mods/") + fileName);
+        } else {
+            overrideModFiles.append(QStringLiteral("mods/") + fileName);
+        }
+    }
+
+    const QByteArray indexJson = MrpackExport::buildIndexJson(
+        state.name, state.versionId,
+        m_instances->findById(state.instanceId)
+            .value(QStringLiteral("versionId")).toString(),
+        state.loaderType, state.loaderVersion, entries);
+
+    QStringList overrides = MrpackExport::collectOverridePaths(state.gameDir,
+                                                               downloadedModFiles);
+
+    QString error;
+    if (!MrpackExport::write(state.archivePath, indexJson, state.gameDir, overrides,
+                             &error)) {
+        setStatusMessage(tr("The modpack could not be exported: %1").arg(error));
+        setModStatus({}, error);
+        return;
+    }
+    const int downloaded = entries.size();
+    const int packed = overrides.size();
+    setStatusMessage(tr("Modpack exported: %1 downloaded on import, %2 packed "
+                        "into overrides.")
+                         .arg(downloaded)
+                         .arg(packed));
+    setModStatus(tr("Modpack exported to %1.").arg(state.archivePath));
 }
 
 void AppController::confirmInstallPlan()

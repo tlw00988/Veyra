@@ -14,6 +14,7 @@
 #include "core/modrinth/ModrinthApi.h"
 
 #include <QHash>
+#include <optional>
 #include <QObject>
 #include <QTranslator>
 #include <QUrl>
@@ -176,11 +177,17 @@ public:
     Q_INVOKABLE void searchShaderPacks(const QString &query);
     Q_INVOKABLE void loadRecommendedShaders();
     Q_INVOKABLE void loadRecommendedMods();
+    // Exports the instance as a Modrinth modpack: the mods with a known
+    // Modrinth version become download references (fetched asynchronously),
+    // everything else travels below overrides/.
+    Q_INVOKABLE void exportMrpack(const QString &instanceId, const QString &name,
+                                  const QString &versionId, const QString &archivePath);
     Q_INVOKABLE void installShaderPack(const QString &projectId);
     Q_INVOKABLE void openDatapackFolder();
 
     QString activeGameDir() const;
     void mergeInstalledModsMeta();
+    void finishMrpackExport(const QVector<ModrinthVersion> &versions);
     void startShaderDownload();
     void cancelShaderInstall();
 
@@ -387,6 +394,20 @@ private:
     QHash<QString, ModrinthProject> m_shaderProjectsById;
     // Modrinth metadata of installed mods, by project id (session cache).
     QHash<QString, ModrinthProject> m_modProjectsById;
+    // The .mrpack export that waits for its version metadata.
+    struct MrpackExportState
+    {
+        QString instanceId;
+        QString name;
+        QString versionId;
+        QString archivePath;
+        QString gameDir;
+        QString loaderType;
+        QString loaderVersion;
+        QVariantList mods;
+        int pendingBulkIds = 0;
+    };
+    std::optional<MrpackExportState> m_mrpackExport;
     bool m_recommendedShadersActive = false;
     bool m_shaderSearchActive = false;
     bool m_shaderSearchRunning = false;

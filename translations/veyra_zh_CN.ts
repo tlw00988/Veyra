@@ -786,6 +786,22 @@
         <translation>正在下载光影包…</translation>
     </message>
     <message>
+        <source>Reading the mod metadata from Modrinth…</source>
+        <translation>正在从 Modrinth 读取模组元数据…</translation>
+    </message>
+    <message>
+        <source>The modpack could not be exported: %1</source>
+        <translation>整合包导出失败：%1</translation>
+    </message>
+    <message>
+        <source>Modpack exported: %1 downloaded on import, %2 packed into overrides.</source>
+        <translation>整合包已导出：%1 个文件导入时下载，%2 个打包进 overrides。</translation>
+    </message>
+    <message>
+        <source>Modpack exported to %1.</source>
+        <translation>整合包已导出到 %1。</translation>
+    </message>
+    <message>
         <source>Installing %1…</source>
         <translation>正在安装 %1…</translation>
     </message>
@@ -1359,6 +1375,10 @@
         <translation>导出</translation>
     </message>
     <message>
+        <source>Export modpack…</source>
+        <translation>导出整合包…</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>删除</translation>
     </message>
@@ -1565,6 +1585,42 @@
     <message>
         <source>Start</source>
         <translation>启动</translation>
+    </message>
+    <message>
+        <source>Export as Modrinth modpack</source>
+        <translation>导出为 Modrinth 整合包</translation>
+    </message>
+    <message>
+        <source>The mods that Modrinth knows are stored as downloads: the pack stays small and the files are hash-verified on import. Only the configuration and unknown mods are packed in. Worlds and logs never travel.</source>
+        <translation>Modrinth 认识的模组以下载引用保存：整合包保持小巧，导入时逐文件哈希校验。只有配置和不认识的模组会被打包。存档与日志不会带上。</translation>
+    </message>
+    <message>
+        <source>Pack name</source>
+        <translation>整合包名称</translation>
+    </message>
+    <message>
+        <source>Shown in the Modrinth launcher and on import.</source>
+        <translation>显示在 Modrinth 启动器和导入时。</translation>
+    </message>
+    <message>
+        <source>Pack version</source>
+        <translation>整合包版本</translation>
+    </message>
+    <message>
+        <source>The version of the pack itself, not of Minecraft.</source>
+        <translation>整合包自身的版本号，不是 Minecraft 版本。</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>Where the .mrpack is written.</source>
+        <translation>.mrpack 写入的位置。</translation>
+    </message>
+    <message>
+        <source>Save the modpack</source>
+        <translation>保存整合包</translation>
     </message>
     <message>
         <source>Remove instance?</source>

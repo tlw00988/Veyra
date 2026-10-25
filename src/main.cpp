@@ -284,6 +284,17 @@ int main(int argc, char *argv[])
                 });
         }
 
+        // Optionally export an instance as a Modrinth modpack before the
+        // screenshot is taken ("instanceId:archivePath").
+        const QString exportMrpack = qEnvironmentVariable("VEYRA_EXPORT_MRPACK");
+        if (!exportMrpack.isEmpty() && exportMrpack.contains(QLatin1Char(':'))) {
+            const QStringList parts = exportMrpack.split(QLatin1Char(':'));
+            QTimer::singleShot(800, &app, [&controller, parts] {
+                controller.exportMrpack(parts.first(), QStringLiteral("E2E Pack"),
+                                        QStringLiteral("1.0.0"), parts.last());
+            });
+        }
+
         // Optionally run the shader pack search before the screenshot is taken.
         const QString shaderSearch = qEnvironmentVariable("VEYRA_SCREENSHOT_SHADER_SEARCH");
         if (!shaderSearch.isEmpty()) {

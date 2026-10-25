@@ -32,6 +32,8 @@ ApplicationWindow {
             modsPage.openDetailsDialog();
         else if (dialogName === "quickplay")
             instancesPage.openQuickPlayDialog();
+        else if (dialogName === "mrpack")
+            instancesPage.openMrpackDialog();
     }
 
     // Opens the install dialog with a loader type (development aid).

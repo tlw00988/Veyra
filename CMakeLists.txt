@@ -110,6 +110,8 @@ add_library(veyra_core STATIC
     src/core/mods/LoaderManager.cpp
     src/core/mods/ModpackInstaller.h
     src/core/mods/ModpackInstaller.cpp
+    src/core/mods/MrpackExport.h
+    src/core/mods/MrpackExport.cpp
     src/core/mods/InstanceTransfer.h
     src/core/mods/InstanceTransfer.cpp
     src/core/mods/AuthlibInjector.h

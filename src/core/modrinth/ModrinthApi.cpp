@@ -190,7 +190,7 @@ void ModrinthApi::projectVersions(const QString &projectId, const QString &gameV
 
 // A list of versions by their ids; the pinned dependencies of the
 // installation plan resolve into exact version numbers this way.
-void ModrinthApi::versionsBulk(const QStringList &versionIds)
+void ModrinthApi::versionsBulk(const QStringList &versionIds, const QString &requestTag)
 {
     if (versionIds.isEmpty())
         return;
@@ -199,9 +199,9 @@ void ModrinthApi::versionsBulk(const QStringList &versionIds)
         quoted.append(QStringLiteral("\"%1\"").arg(versionId));
     const QUrl url(kApiBase + QStringLiteral("/versions?ids=[%1]")
                        .arg(quoted.join(QLatin1Char(','))));
-    get(url, QStringLiteral("versionsBulk"),
-        [this](int status, const QJsonObject &, const QJsonArray &array,
-               const QString &error) {
+    get(url, requestTag,
+        [this, requestTag](int status, const QJsonObject &, const QJsonArray &array,
+                           const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
@@ -209,7 +209,7 @@ void ModrinthApi::versionsBulk(const QStringList &versionIds)
                         QStringLiteral("versionsBulk"));
             return;
         }
-        emit versionsBulkFinished(parseVersions(array));
+        emit versionsBulkFinished(requestTag, parseVersions(array));
     });
 }
 

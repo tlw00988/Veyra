@@ -43,7 +43,8 @@ public:
 
     // Fetches several versions at once for the installation plan of the
     // detail view (the pinned dependencies of a version).
-    void versionsBulk(const QStringList &versionIds);
+    void versionsBulk(const QStringList &versionIds,
+                      const QString &requestTag = QStringLiteral("versionsBulk"));
 
     // Fetches several project summaries at once for the installation plan.
     void projectsBulk(const QStringList &projectIds,
@@ -75,7 +76,8 @@ signals:
     void versionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void projectVersionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void versionFinished(const ModrinthVersion &version);
-    void versionsBulkFinished(const QVector<ModrinthVersion> &versions);
+    void versionsBulkFinished(const QString &requestTag,
+                              const QVector<ModrinthVersion> &versions);
     void projectsBulkFinished(const QString &requestTag,
                               const QVector<ModrinthProject> &projects);
     void projectFinished(const ModrinthProject &project);

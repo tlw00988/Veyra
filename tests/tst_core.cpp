@@ -15,6 +15,7 @@
 #include "core/Paths.h"
 #include "core/Settings.h"
 #include "core/InstanceContent.h"
+#include "core/mods/MrpackExport.h"
 #include "core/mods/LoaderManager.h"
 #include "core/mods/ModManager.h"
 #include "core/mods/LoaderProfile.h"
@@ -442,6 +443,7 @@ private slots:
     void multipleAccounts();
     void settingsAutoMemory();
     void instanceContentManagement();
+    void mrpackExportRoundTrip();
     void nativeClassifierArchParameter();
     void legacyAccountStore();
     void versionMetaMerge();
@@ -1788,6 +1790,105 @@ void TestCore::instanceContentManagement()
     QVERIFY(InstanceContent::removePack(gameDir, QStringLiteral("resourcepacks"),
                                         QStringLiteral("Unicode 包")));
     QVERIFY(!QFileInfo::exists(gameDir + QStringLiteral("/resourcepacks/Unicode 包")));
+}
+
+void TestCore::mrpackExportRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString gameDir = dir.filePath(QStringLiteral("instance"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/mods")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/config/some-mod")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/saves/world")));
+    {
+        QFile file(gameDir + QStringLiteral("/mods/sodium-fabric.jar"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("sodium bytes");
+    }
+    {
+        QFile file(gameDir + QStringLiteral("/mods/unknown-local.jar"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("local bytes");
+    }
+    {
+        QFile file(gameDir + QStringLiteral("/config/some-mod/deep.toml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("key=\"value\"\n");
+    }
+    {
+        QFile file(gameDir + QStringLiteral("/saves/world/level.dat"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("personal data");
+    }
+
+    // One mod resolves on Modrinth (it becomes a download reference), the
+    // other travels below overrides/.
+    QVector<MrpackExport::FileEntry> entries;
+    MrpackExport::FileEntry sodium;
+    sodium.path = QStringLiteral("mods/sodium-fabric.jar");
+    sodium.url = QStringLiteral("https://cdn.modrinth.com/data/AANobbMI/versions/x/sodium.jar");
+    sodium.sha1 = QStringLiteral("aa11");
+    sodium.sha512 = QStringLiteral("bb22");
+    sodium.size = 12;
+    entries.append(sodium);
+
+    const QByteArray index = MrpackExport::buildIndexJson(
+        QStringLiteral("Test Pack"), QStringLiteral("1.2.3"), QStringLiteral("26.3"),
+        QStringLiteral("fabric"), QStringLiteral("0.20.1"), entries);
+
+    // The index itself is valid json with the documented shape.
+    const QJsonObject indexObject = QJsonDocument::fromJson(index).object();
+    QCOMPARE(indexObject.value(QStringLiteral("formatVersion")).toInt(), 1);
+    QCOMPARE(indexObject.value(QStringLiteral("game")).toString(),
+             QStringLiteral("minecraft"));
+    const QJsonObject dependencies = indexObject.value(QStringLiteral("dependencies")).toObject();
+    QCOMPARE(dependencies.value(QStringLiteral("minecraft")).toString(),
+             QStringLiteral("26.3"));
+    QCOMPARE(dependencies.value(QStringLiteral("fabric-loader")).toString(),
+             QStringLiteral("0.20.1"));
+    const QJsonArray files = indexObject.value(QStringLiteral("files")).toArray();
+    QCOMPARE(files.size(), 1);
+    QCOMPARE(files.at(0).toObject().value(QStringLiteral("downloads")).toArray().at(0).toString(),
+             sodium.url);
+
+    const QStringList overrides = MrpackExport::collectOverridePaths(
+        gameDir, { QStringLiteral("mods/sodium-fabric.jar") });
+    QVERIFY(overrides.contains(QStringLiteral("mods/unknown-local.jar")));
+    QVERIFY(overrides.contains(QStringLiteral("config/some-mod/deep.toml")));
+    QVERIFY(!overrides.contains(QStringLiteral("saves/world/level.dat")));
+    QVERIFY(!overrides.contains(QStringLiteral("mods/sodium-fabric.jar")));
+
+    const QString archive = dir.filePath(QStringLiteral("pack.mrpack"));
+    QString error;
+    QVERIFY2(MrpackExport::write(archive, index, gameDir, overrides, &error),
+             qPrintable(error));
+
+    // The Modrinth importer reads the pack back: the download reference
+    // and the overrides both survive.
+    ModpackInfo info;
+    QVERIFY2(ModpackInstaller::inspect(archive, &info, &error), qPrintable(error));
+    QCOMPARE(info.name, QStringLiteral("Test Pack"));
+    QCOMPARE(info.minecraftVersion, QStringLiteral("26.3"));
+    QCOMPARE(info.loaderType, QStringLiteral("fabric"));
+    QCOMPARE(info.loaderVersion, QStringLiteral("0.20.1"));
+    QCOMPARE(info.files.size(), 1);
+    QCOMPARE(info.files.first().downloads.first(), sodium.url);
+    QCOMPARE(info.files.first().sha1, QStringLiteral("aa11"));
+    QCOMPARE(info.files.first().sha512, QStringLiteral("bb22"));
+    QVERIFY(info.hasOverrides);
+    // The override file is in the archive.
+    QByteArray content;
+    QVERIFY(ZipExtractor::readEntry(archive,
+                                    QStringLiteral("overrides/config/some-mod/deep.toml"),
+                                    &content, &error));
+    QCOMPARE(content, QByteArrayLiteral("key=\"value\"\n"));
+    QVERIFY(ZipExtractor::readEntry(archive,
+                                    QStringLiteral("overrides/mods/unknown-local.jar"),
+                                    &content, &error));
+    QCOMPARE(content, QByteArrayLiteral("local bytes"));
+    // Personal data never entered the pack.
+    QVERIFY(!ZipExtractor::readEntry(archive, QStringLiteral("overrides/saves/world/level.dat"),
+                                     &content, &error));
 }
 
 void TestCore::multipleAccounts()
