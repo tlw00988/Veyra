@@ -127,23 +127,25 @@ QUrl ModrinthApi::versionUrl(const QString &versionId)
 
 void ModrinthApi::search(const QString &query, const QString &gameVersion,
                          const QStringList &loaders, int limit, int offset,
-                         const QString &projectType, const QString &orderBy)
+                         const QString &projectType, const QString &orderBy,
+                         const QString &requestTag)
 {
     const QUrl url = searchUrl(query, gameVersion, loaders, limit, offset, projectType);
     QUrlQuery parameters(url.query(QUrl::FullyEncoded));
     parameters.addQueryItem(QStringLiteral("order_by"), orderBy);
     QUrl ordered(url);
     ordered.setQuery(parameters);
-    get(ordered, QStringLiteral("search"),
-        [this](int status, const QJsonObject &object, const QJsonArray &, const QString &error) {
+    get(ordered, requestTag,
+        [this, requestTag](int status, const QJsonObject &object, const QJsonArray &,
+                           const QString &error) {
         if (status < 200 || status >= 300) {
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
                             : error,
-                        QStringLiteral("search"));
+                        requestTag);
             return;
         }
-        emit searchFinished(parseSearch(object));
+        emit searchFinished(requestTag, parseSearch(object));
     });
 }
 

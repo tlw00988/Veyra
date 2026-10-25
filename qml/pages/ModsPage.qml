@@ -54,7 +54,13 @@ ScrollView {
             if (app.modDetails && app.modDetails.id)
                 detailsDialog.open();
         }
+
+        function onActiveInstanceChanged() {
+            app.loadRecommendedMods();
+        }
     }
+
+    Component.onCompleted: app.loadRecommendedMods()
 
     Item {
         width: page.availableWidth
@@ -282,6 +288,112 @@ ScrollView {
                         variant: "primary"
                         enabled: !app.modSearchRunning
                         onClicked: app.searchMods(searchField.text)
+                    }
+                }
+            }
+
+            // Curated by nobody: Modrinth's own popularity ranking for the
+            // game version and loader of the instance.
+            AppCard {
+                Layout.fillWidth: true
+                visible: app.activeInstanceId.length > 0
+                         && (app.activeInstance.loaderType || "").length > 0
+                         && app.recommendedMods.length > 0
+
+                Label {
+                    text: qsTr("Recommended mods")
+                    font.pointSize: theme.fontSizeHeading
+                    font.weight: Font.DemiBold
+                    color: theme.text
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("The most downloaded mods that fit this instance, straight from Modrinth.")
+                    font.pointSize: theme.fontSizeSmall
+                    color: theme.textMuted
+                    wrapMode: Text.Wrap
+                }
+
+                Repeater {
+                    model: app.recommendedMods
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+
+                        Layout.fillWidth: true
+                        implicitHeight: recoColumn.implicitHeight + theme.spaceM * 2
+                        color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                        radius: theme.radius
+
+                        ColumnLayout {
+                            id: recoColumn
+
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: theme.spaceM
+                            spacing: theme.spaceXs
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: theme.spaceS
+
+                                Item {
+                                    Layout.preferredWidth: 40
+                                    Layout.preferredHeight: 40
+
+                                    Icon {
+                                        anchors.fill: parent
+                                        visible: !recoIcon.visible
+                                        name: "system-search"
+                                        iconSize: 32
+                                        color: theme.textFaint
+                                    }
+
+                                    Image {
+                                        id: recoIcon
+
+                                        anchors.fill: parent
+                                        visible: modelData.iconUrl
+                                                 && modelData.iconUrl.length > 0
+                                        source: visible ? modelData.iconUrl : ""
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectCrop
+                                        mipmap: true
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Label {
+                                        text: modelData.title
+                                        font.pointSize: theme.fontSize
+                                        font.weight: Font.DemiBold
+                                        color: theme.text
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Label {
+                                        text: qsTr("by %1 · %2 downloads")
+                                            .arg(modelData.author)
+                                            .arg(page.compactCount(modelData.downloads))
+                                        font.pointSize: theme.fontSizeSmall
+                                        color: theme.textFaint
+                                    }
+                                }
+
+                                AppButton {
+                                    label: qsTr("Install")
+                                    variant: "primary"
+                                    onClicked: app.installMod(modelData.id)
+                                }
+                            }
+                        }
                     }
                 }
             }

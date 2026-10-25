@@ -2375,6 +2375,14 @@
         <translation>搜索</translation>
     </message>
     <message>
+        <source>Recommended mods</source>
+        <translation>推荐模组</translation>
+    </message>
+    <message>
+        <source>The most downloaded mods that fit this instance, straight from Modrinth.</source>
+        <translation>Modrinth 上适配该实例下载量最高的模组。</translation>
+    </message>
+    <message>
         <source>Search results</source>
         <translation>搜索结果</translation>
     </message>

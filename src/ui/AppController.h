@@ -73,6 +73,7 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList instanceShaderPacks READ instanceShaderPacks NOTIFY instanceShaderPacksChanged)
     Q_PROPERTY(QVariantList shaderResults READ shaderResults NOTIFY shaderResultsChanged)
     Q_PROPERTY(QVariantList recommendedShaders READ recommendedShaders NOTIFY recommendedShadersChanged)
+    Q_PROPERTY(QVariantList recommendedMods READ recommendedMods NOTIFY recommendedModsChanged)
     Q_PROPERTY(bool shaderSearchRunning READ shaderSearchRunning NOTIFY shaderResultsChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
@@ -136,6 +137,7 @@ public:
     QVariantList instanceShaderPacks() const { return m_instanceShaderPacks; }
     QVariantList shaderResults() const { return m_shaderResults; }
     QVariantList recommendedShaders() const { return m_recommendedShaders; }
+    QVariantList recommendedMods() const { return m_recommendedMods; }
     bool shaderSearchRunning() const { return m_shaderSearchRunning; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
@@ -173,6 +175,7 @@ public:
     Q_INVOKABLE bool removeShaderPack(const QString &file);
     Q_INVOKABLE void searchShaderPacks(const QString &query);
     Q_INVOKABLE void loadRecommendedShaders();
+    Q_INVOKABLE void loadRecommendedMods();
     Q_INVOKABLE void installShaderPack(const QString &projectId);
     Q_INVOKABLE void openDatapackFolder();
 
@@ -275,6 +278,7 @@ signals:
     void instanceShaderPacksChanged();
     void shaderResultsChanged();
     void recommendedShadersChanged();
+    void recommendedModsChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -375,6 +379,8 @@ private:
     QVariantList m_instanceShaderPacks;
     QVariantList m_shaderResults;
     QVariantList m_recommendedShaders;
+    QVariantList m_recommendedMods;
+    bool m_recommendedModsActive = false;
     // Projects seen this session (search + recommendations), by id: the
     // install button resolves the project it belongs to here.
     QHash<QString, ModrinthProject> m_shaderProjectsById;

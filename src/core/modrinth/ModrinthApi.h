@@ -27,7 +27,10 @@ public:
                 const QStringList &loaders, int limit = 25, int offset = 0,
                 const QString &projectType = QString(),
                 // "relevance", "downloads", "follows", "newest", "updated".
-                const QString &orderBy = QStringLiteral("relevance"));
+                const QString &orderBy = QStringLiteral("relevance"),
+                // Distinguishes the responses of concurrent searches (the
+                // mod search, the shader search, the recommendations).
+                const QString &requestTag = QStringLiteral("search"));
 
     // Lists the published versions of a project for a game version / loader.
     void versions(const QString &projectId, const QString &gameVersion,
@@ -64,7 +67,8 @@ public:
     static ModrinthVersion parseVersion(const QJsonObject &object);
 
 signals:
-    void searchFinished(const QVector<ModrinthProject> &projects);
+    void searchFinished(const QString &requestTag,
+                        const QVector<ModrinthProject> &projects);
     void versionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void projectVersionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void versionFinished(const ModrinthVersion &version);

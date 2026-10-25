@@ -45,6 +45,7 @@ QVariantList projectsToRows(const QVector<ModrinthProject> &projects)
             { QStringLiteral("description"), project.description },
             { QStringLiteral("author"), project.author },
             { QStringLiteral("iconUrl"), project.iconUrl },
+            { QStringLiteral("categories"), project.categories },
             { QStringLiteral("downloads"), project.downloads },
         });
     }
@@ -110,10 +111,17 @@ AppController::AppController(QObject *parent)
     applyProxy();
 
     connect(m_modrinth, &ModrinthApi::searchFinished, this,
-            [this](const QVector<ModrinthProject> &projects) {
-                // Modrinth's own popularity ranking feeds the shader
-                // recommendations; the user search below stays separate.
-                if (m_recommendedShadersActive && !m_shaderSearchActive) {
+            [this](const QString &requestTag, const QVector<ModrinthProject> &projects) {
+                // Every search names its purpose; concurrent searches (a
+                // user typing while the recommendations load) can never
+                // eat each other's responses.
+                if (requestTag == QLatin1String("modRecommendations")) {
+                    m_recommendedModsActive = false;
+                    m_recommendedMods = projectsToRows(projects);
+                    emit recommendedModsChanged();
+                    return;
+                }
+                if (requestTag == QLatin1String("shaderRecommendations")) {
                     m_recommendedShadersActive = false;
                     m_recommendedShaders = projectsToRows(projects);
                     for (const ModrinthProject &project : projects)
@@ -121,9 +129,7 @@ AppController::AppController(QObject *parent)
                     emit recommendedShadersChanged();
                     return;
                 }
-                // The shader pack page has its own search; its responses are
-                // consumed here and never reach the mod results.
-                if (m_shaderSearchActive) {
+                if (requestTag == QLatin1String("shaderSearch")) {
                     m_shaderSearchActive = false;
                     m_shaderSearchRunning = false;
                     m_shaderResults = projectsToRows(projects);
@@ -312,13 +318,17 @@ AppController::AppController(QObject *parent)
             finishUpdateCheck();
             return;
         }
-        if (m_recommendedShadersActive && request == QLatin1String("search")) {
-            // Recommendations are passive; a failed fetch simply leaves the
-            // card empty instead of showing an error.
+        // Recommendations are passive; a failed fetch simply leaves the
+        // card empty instead of showing an error.
+        if (request == QLatin1String("modRecommendations")) {
+            m_recommendedModsActive = false;
+            return;
+        }
+        if (request == QLatin1String("shaderRecommendations")) {
             m_recommendedShadersActive = false;
             return;
         }
-        if (m_shaderSearchActive && request == QLatin1String("search")) {
+        if (request == QLatin1String("shaderSearch")) {
             m_shaderSearchActive = false;
             m_shaderSearchRunning = false;
             emit shaderResultsChanged();
@@ -1952,7 +1962,8 @@ void AppController::searchShaderPacks(const QString &query)
     emit shaderResultsChanged();
     setModStatus(tr("Searching Modrinth for shader packs…"));
     m_modrinth->search(query, m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                       {}, 25, 0, QStringLiteral("shader"));
+                       {}, 25, 0, QStringLiteral("shader"), QStringLiteral("relevance"),
+                       QStringLiteral("shaderSearch"));
 }
 
 void AppController::installShaderPack(const QString &projectId)
@@ -2029,6 +2040,22 @@ void AppController::cancelShaderInstall()
     m_shaderInstallVersion = {};
 }
 
+// The mod recommendations follow the same idea, but for the loader of the
+// instance: the most downloaded mods that fit its game version and loader
+// — usually exactly what a fresh loader installation still needs.
+void AppController::loadRecommendedMods()
+{
+    if (m_recommendedModsActive || m_activeInstanceId.isEmpty())
+        return;
+    const QString loader = activeInstanceLoader();
+    if (loader.isEmpty())
+        return; // mods need a loader; without one there is nothing to recommend
+    m_recommendedModsActive = true;
+    m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                       {loader}, 8, 0, QStringLiteral("mod"), QStringLiteral("downloads"),
+                       QStringLiteral("modRecommendations"));
+}
+
 // The shader recommendations are Modrinth's own popularity ranking: the
 // shader projects with the most downloads that support the instance's
 // game version — live, without a curated list.
@@ -2038,7 +2065,8 @@ void AppController::loadRecommendedShaders()
         return;
     m_recommendedShadersActive = true;
     m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                       {}, 8, 0, QStringLiteral("shader"), QStringLiteral("downloads"));
+                       {}, 8, 0, QStringLiteral("shader"), QStringLiteral("downloads"),
+                       QStringLiteral("shaderRecommendations"));
 }
 
 void AppController::confirmInstallPlan()
@@ -2176,7 +2204,8 @@ void AppController::searchMods(const QString &query)
     m_modSearchRunning = true;
     emit modSearchRunningChanged();
     setModStatus(tr("Searching Modrinth…"));
-    m_modrinth->search(query, gameVersion, {loader}, 25, 0);
+    m_modrinth->search(query, gameVersion, {loader}, 25, 0, QString(),
+                      QStringLiteral("relevance"), QStringLiteral("modSearch"));
 }
 
 void AppController::installMod(const QString &projectId)
