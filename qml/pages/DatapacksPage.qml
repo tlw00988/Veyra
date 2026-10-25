@@ -145,6 +145,238 @@ ScrollView {
             }
         }
 
+        // Modrinth recommendations and search; installing goes into the
+        // world selected above.
+        AppCard {
+            Layout.fillWidth: true
+            visible: app.activeInstanceId.length > 0
+                     && app.instanceWorlds.length > 0
+                     && app.recommendedDatapacks.length > 0
+
+            Label {
+                text: qsTr("Recommended data packs")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The most downloaded data packs that fit this instance, straight from Modrinth.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            Repeater {
+                model: app.recommendedDatapacks
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+
+                    Layout.fillWidth: true
+                    implicitHeight: searchRow.implicitHeight + theme.spaceM * 2
+                    color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                    radius: theme.radius
+
+                    RowLayout {
+                        id: searchRow
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        Item {
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+
+                            Icon {
+                                anchors.fill: parent
+                                visible: !packIcon.visible
+                                name: "drive-harddisk"
+                                iconSize: 32
+                                color: theme.textFaint
+                            }
+
+                            Image {
+                                id: packIcon
+
+                                anchors.fill: parent
+                                visible: (modelData.iconUrl || "").length > 0
+                                source: visible ? modelData.iconUrl : ""
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectCrop
+                                mipmap: true
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                text: modelData.title
+                                font.pointSize: theme.fontSize
+                                font.weight: Font.DemiBold
+                                color: theme.text
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.description
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                text: qsTr("by %1 · %2 downloads")
+                                    .arg(modelData.author)
+                                    .arg(page.compactCount(modelData.downloads))
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                            }
+                        }
+
+                        AppButton {
+                            label: qsTr("Install")
+                            variant: "primary"
+                            onClicked: app.installDatapack(modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+
+        AppCard {
+            Layout.fillWidth: true
+            visible: app.activeInstanceId.length > 0
+                     && app.instanceWorlds.length > 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: theme.spaceS
+
+                TextField {
+                    id: searchField
+
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Search Modrinth for data packs…")
+                    font.pointSize: theme.fontSize
+                    onAccepted: app.searchDatapacks(searchField.text)
+                }
+
+                AppButton {
+                    label: qsTr("Search")
+                    iconName: "edit-find"
+                    variant: "primary"
+                    enabled: !app.datapackSearchRunning
+                    onClicked: app.searchDatapacks(searchField.text)
+                }
+            }
+        }
+
+        AppCard {
+            Layout.fillWidth: true
+            visible: app.datapackResults.length > 0
+
+            Label {
+                text: qsTr("Search results")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Repeater {
+                model: app.datapackResults
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+
+                    Layout.fillWidth: true
+                    implicitHeight: resultRow.implicitHeight + theme.spaceM * 2
+                    color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                    radius: theme.radius
+
+                    RowLayout {
+                        id: resultRow
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        Item {
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+
+                            Icon {
+                                anchors.fill: parent
+                                visible: !resultIcon.visible
+                                name: "drive-harddisk"
+                                iconSize: 32
+                                color: theme.textFaint
+                            }
+
+                            Image {
+                                id: resultIcon
+
+                                anchors.fill: parent
+                                visible: (modelData.iconUrl || "").length > 0
+                                source: visible ? modelData.iconUrl : ""
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectCrop
+                                mipmap: true
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                text: modelData.title
+                                font.pointSize: theme.fontSize
+                                font.weight: Font.DemiBold
+                                color: theme.text
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.description
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                text: qsTr("by %1 · %2 downloads")
+                                    .arg(modelData.author)
+                                    .arg(page.compactCount(modelData.downloads))
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                            }
+                        }
+
+                        AppButton {
+                            label: qsTr("Install")
+                            variant: "primary"
+                            onClicked: app.installDatapack(modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+
         EmptyState {
             Layout.fillWidth: true
             visible: app.activeInstanceId.length === 0
@@ -170,12 +402,25 @@ ScrollView {
         onAccepted: app.importDatapack(selectedFile)
     }
 
-    Component.onCompleted: app.refreshDatapacks()
+    Component.onCompleted: {
+        app.refreshDatapacks();
+        app.loadRecommendedDatapacks();
+    }
+
+    function compactCount(value) {
+        var n = Number(value) || 0;
+        if (n >= 100000000)
+            return (n / 100000000).toFixed(1) + "亿";
+        if (n >= 10000)
+            return (n / 10000).toFixed(1) + "万";
+        return n.toLocaleString();
+    }
 
     Connections {
         target: app
         function onActiveInstanceChanged() {
             app.refreshDatapacks();
+            app.loadRecommendedDatapacks();
         }
     }
 }

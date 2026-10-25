@@ -116,6 +116,27 @@ AppController::AppController(QObject *parent)
                 // Every search names its purpose; concurrent searches (a
                 // user typing while the recommendations load) can never
                 // eat each other's responses.
+                if (requestTag == QLatin1String("datapackRecommendations")) {
+                    m_recommendedDatapacksActive = false;
+                    m_recommendedDatapacks = projectsToRows(projects);
+                    for (const ModrinthProject &project : projects)
+                        m_datapackProjectsById.insert(project.id, project);
+                    emit recommendedDatapacksChanged();
+                    return;
+                }
+                if (requestTag == QLatin1String("datapackSearch")) {
+                    m_datapackSearchActive = false;
+                    m_datapackSearchRunning = false;
+                    m_datapackResults = projectsToRows(projects);
+                    for (const ModrinthProject &project : projects)
+                        m_datapackProjectsById.insert(project.id, project);
+                    emit datapackResultsChanged();
+                    setModStatus(m_datapackResults.isEmpty()
+                                     ? tr("No data packs matched the search.")
+                                     : tr("%1 data pack(s) found.")
+                                           .arg(m_datapackResults.size()));
+                    return;
+                }
                 if (requestTag == QLatin1String("modRecommendations")) {
                     m_recommendedModsActive = false;
                     m_recommendedMods = projectsToRows(projects);
@@ -202,6 +223,19 @@ AppController::AppController(QObject *parent)
                 // another feature) falls through to the normal routing.
                 if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId)) {
                     handleUpdateCheckResponse(projectId, versions);
+                    return;
+                }
+                // The data pack install waits for its version list.
+                if (!m_datapackInstallProjectId.isEmpty()
+                    && projectId == m_datapackInstallProjectId) {
+                    if (versions.isEmpty()) {
+                        setModStatus({}, tr("No version of this data pack is compatible "
+                                            "with the instance."));
+                        cancelDatapackInstall();
+                        return;
+                    }
+                    m_datapackInstallVersion = versions.first();
+                    startDatapackDownload();
                     return;
                 }
                 // The shader pack install waits for its version list.
@@ -336,6 +370,17 @@ AppController::AppController(QObject *parent)
             return;
         // Recommendations are passive; a failed fetch simply leaves the
         // card empty instead of showing an error.
+        if (request == QLatin1String("datapackRecommendations")) {
+            m_recommendedDatapacksActive = false;
+            return;
+        }
+        if (request == QLatin1String("datapackSearch")) {
+            m_datapackSearchActive = false;
+            m_datapackSearchRunning = false;
+            emit datapackResultsChanged();
+            setModStatus({}, error);
+            return;
+        }
         if (request == QLatin1String("modRecommendations")) {
             m_recommendedModsActive = false;
             return;
@@ -373,9 +418,28 @@ AppController::AppController(QObject *parent)
     connect(m_mods, &ModManager::finished, this, [this](const QString &) {
         refreshModsForActiveInstance();
         setModStatus(tr("Mods installed."));
+        // The "update all" run continues with the next outdated mod.
+        if (m_updateAllRunning) {
+            if (!m_updateQueue.isEmpty()) {
+                updateMod(m_updateQueue.takeFirst());
+            } else {
+                m_updateAllRunning = false;
+                setStatusMessage(tr("All mods are up to date."));
+                checkModUpdates();
+            }
+        }
     });
     connect(m_mods, &ModManager::failed, this, [this](const QString &error) {
         setModStatus({}, error);
+        // A failed install must not stall the "update all" run either.
+        if (m_updateAllRunning) {
+            if (!m_updateQueue.isEmpty()) {
+                updateMod(m_updateQueue.takeFirst());
+            } else {
+                m_updateAllRunning = false;
+                checkModUpdates();
+            }
+        }
     });
 
     connect(m_loaders, &LoaderManager::logMessage, this, &AppController::setStatusMessage);
@@ -1812,6 +1876,23 @@ void AppController::finishUpdateCheck()
                                         : tr("%1 update(s) available.").arg(m_modUpdates.size()));
 }
 
+// Updates every outdated mod of the last check, one after another: the
+// mod manager installs one mod at a time, the finished signal of each
+// install starts the next one.
+void AppController::updateAllMods()
+{
+    if (m_updateAllRunning || m_mods->isBusy())
+        return;
+    m_updateQueue.clear();
+    for (const QVariant &value : std::as_const(m_modUpdates))
+        m_updateQueue.append(value.toMap().value(QStringLiteral("projectId")).toString());
+    if (m_updateQueue.isEmpty())
+        return;
+    m_updateAllRunning = true;
+    setStatusMessage(tr("Updating %1 mod(s)…").arg(m_updateQueue.size()));
+    updateMod(m_updateQueue.takeFirst());
+}
+
 // Installs the newest version found by the update check; ModManager already
 // replaces the files and the index entry of the same project.
 void AppController::updateMod(const QString &projectId)
@@ -2121,6 +2202,105 @@ void AppController::loadRecommendedShaders()
     m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
                        {}, 8, 0, QStringLiteral("shader"), QStringLiteral("downloads"),
                        QStringLiteral("shaderRecommendations"));
+}
+
+// ---- Data packs on Modrinth (categories:datapack) ----
+
+void AppController::loadRecommendedDatapacks()
+{
+    if (m_recommendedDatapacksActive || m_activeInstanceId.isEmpty())
+        return;
+    m_recommendedDatapacksActive = true;
+    m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                       {QStringLiteral("datapack")}, 8, 0, QString(),
+                       QStringLiteral("downloads"),
+                       QStringLiteral("datapackRecommendations"));
+}
+
+void AppController::searchDatapacks(const QString &query)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before searching for data packs."));
+        return;
+    }
+    m_datapackResults.clear();
+    emit datapackResultsChanged();
+    m_datapackSearchActive = true;
+    m_datapackSearchRunning = true;
+    emit datapackResultsChanged();
+    setModStatus(tr("Searching Modrinth for data packs…"));
+    m_modrinth->search(query, m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                       {QStringLiteral("datapack")}, 25, 0, QString(),
+                       QStringLiteral("relevance"), QStringLiteral("datapackSearch"));
+}
+
+void AppController::installDatapack(const QString &projectId)
+{
+    if (!m_datapackInstallProjectId.isEmpty())
+        return; // an install is already on its way
+    if (!m_datapackProjectsById.contains(projectId))
+        return;
+    if (m_datapackWorld.isEmpty()) {
+        setModStatus({}, tr("Select a world before installing a data pack."));
+        return;
+    }
+    m_datapackInstallProjectId = projectId;
+    m_datapackInstallWorld = m_datapackWorld;
+    m_datapackInstallGameDir = activeGameDir();
+    setModStatus(tr("Looking up the data pack versions…"));
+    m_modrinth->versions(projectId,
+                         m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                         {});
+}
+
+void AppController::startDatapackDownload()
+{
+    const ModrinthFile *file = m_datapackInstallVersion.primaryFile();
+    const QString gameDir = m_datapackInstallGameDir;
+    if (!file || file->url.isEmpty() || file->filename.isEmpty() || gameDir.isEmpty()) {
+        setModStatus({}, tr("The data pack has no downloadable file."));
+        cancelDatapackInstall();
+        return;
+    }
+
+    if (m_datapackDownloads) {
+        m_datapackDownloads->disconnect(this);
+        m_datapackDownloads->deleteLater();
+    }
+    m_datapackDownloads = new DownloadManager(this);
+    connect(m_datapackDownloads, &DownloadManager::finished, this, [this] {
+        refreshDatapacks();
+        setModStatus(tr("Data pack installed."));
+        cancelDatapackInstall();
+    });
+    connect(m_datapackDownloads, &DownloadManager::failed, this, [this](const QString &error) {
+        setModStatus({}, tr("Data pack download failed: %1").arg(error));
+        cancelDatapackInstall();
+    });
+    connect(m_datapackDownloads, &DownloadManager::canceled, this, [this] {
+        setModStatus({}, tr("Data pack download canceled."));
+        cancelDatapackInstall();
+    });
+    setStatusMessage(tr("Downloading the data pack…"));
+    QVector<DownloadRequest> requests;
+    DownloadRequest request;
+    request.url = file->url;
+    request.destination = QDir(gameDir).filePath(QStringLiteral("saves/") + m_datapackInstallWorld
+                                                      + QStringLiteral("/datapacks/")
+                                                      + file->filename);
+    request.sha1 = file->sha1;
+    request.size = file->size > 0 ? file->size : -1;
+    requests.append(request);
+    m_datapackDownloads->enqueue(requests);
+    m_datapackDownloads->start();
+}
+
+void AppController::cancelDatapackInstall()
+{
+    m_datapackInstallProjectId.clear();
+    m_datapackInstallWorld.clear();
+    m_datapackInstallGameDir.clear();
+    m_datapackInstallVersion = {};
 }
 
 void AppController::exportMrpack(const QString &instanceId, const QString &name,
@@ -2590,6 +2770,9 @@ void AppController::updateDownloadState()
     } else if (m_shaderDownloads && m_shaderDownloads->isRunning()) {
         active = true;
         title = tr("Downloading the shader pack");
+    } else if (m_datapackDownloads && m_datapackDownloads->isRunning()) {
+        active = true;
+        title = tr("Downloading the data pack");
     } else if (m_accounts->injectorDownloading()) {
         active = true;
         progress = m_accounts->injectorProgress();

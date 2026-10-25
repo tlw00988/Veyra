@@ -75,6 +75,9 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList shaderResults READ shaderResults NOTIFY shaderResultsChanged)
     Q_PROPERTY(QVariantList recommendedShaders READ recommendedShaders NOTIFY recommendedShadersChanged)
     Q_PROPERTY(QVariantList recommendedMods READ recommendedMods NOTIFY recommendedModsChanged)
+    Q_PROPERTY(QVariantList datapackResults READ datapackResults NOTIFY datapackResultsChanged)
+    Q_PROPERTY(bool datapackSearchRunning READ datapackSearchRunning NOTIFY datapackResultsChanged)
+    Q_PROPERTY(QVariantList recommendedDatapacks READ recommendedDatapacks NOTIFY recommendedDatapacksChanged)
     Q_PROPERTY(bool shaderSearchRunning READ shaderSearchRunning NOTIFY shaderResultsChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
@@ -139,6 +142,9 @@ public:
     QVariantList shaderResults() const { return m_shaderResults; }
     QVariantList recommendedShaders() const { return m_recommendedShaders; }
     QVariantList recommendedMods() const { return m_recommendedMods; }
+    QVariantList datapackResults() const { return m_datapackResults; }
+    bool datapackSearchRunning() const { return m_datapackSearchRunning; }
+    QVariantList recommendedDatapacks() const { return m_recommendedDatapacks; }
     bool shaderSearchRunning() const { return m_shaderSearchRunning; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
@@ -160,6 +166,8 @@ public:
     Q_INVOKABLE bool removeInstance(const QString &id);
     Q_INVOKABLE void checkModUpdates();
     Q_INVOKABLE void updateMod(const QString &projectId);
+    // Updates every outdated mod of the last check, one after another.
+    Q_INVOKABLE void updateAllMods();
 
     // Resource pack / data pack management of the active instance.
     Q_INVOKABLE void refreshResourcePacks();
@@ -177,6 +185,9 @@ public:
     Q_INVOKABLE void searchShaderPacks(const QString &query);
     Q_INVOKABLE void loadRecommendedShaders();
     Q_INVOKABLE void loadRecommendedMods();
+    Q_INVOKABLE void searchDatapacks(const QString &query);
+    Q_INVOKABLE void installDatapack(const QString &projectId);
+    Q_INVOKABLE void loadRecommendedDatapacks();
     // Exports the instance as a Modrinth modpack: the mods with a known
     // Modrinth version become download references (fetched asynchronously),
     // everything else travels below overrides/.
@@ -188,6 +199,8 @@ public:
     QString activeGameDir() const;
     void mergeInstalledModsMeta();
     void finishMrpackExport(const QVector<ModrinthVersion> &versions);
+    void startDatapackDownload();
+    void cancelDatapackInstall();
     void startShaderDownload();
     void cancelShaderInstall();
 
@@ -287,6 +300,8 @@ signals:
     void shaderResultsChanged();
     void recommendedShadersChanged();
     void recommendedModsChanged();
+    void datapackResultsChanged();
+    void recommendedDatapacksChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -389,11 +404,28 @@ private:
     QVariantList m_recommendedShaders;
     QVariantList m_recommendedMods;
     bool m_recommendedModsActive = false;
+    // The data pack page on Modrinth (categories:datapack).
+    QVariantList m_datapackResults;
+    bool m_datapackSearchActive = false;
+    bool m_datapackSearchRunning = false;
+    QVariantList m_recommendedDatapacks;
+    bool m_recommendedDatapacksActive = false;
+    QHash<QString, ModrinthProject> m_datapackProjectsById;
+    QString m_datapackInstallProjectId;
+    QString m_datapackInstallWorld;
+    QString m_datapackInstallGameDir;
+    ModrinthVersion m_datapackInstallVersion;
+    DownloadManager *m_datapackDownloads = nullptr;
     // Projects seen this session (search + recommendations), by id: the
     // install button resolves the project it belongs to here.
     QHash<QString, ModrinthProject> m_shaderProjectsById;
     // Modrinth metadata of installed mods, by project id (session cache).
     QHash<QString, ModrinthProject> m_modProjectsById;
+    // The queue of the "update all" run; ModManager installs one mod at a
+    // time, the next one starts when the previous finished.
+    QStringList m_updateQueue;
+    bool m_updateAllRunning = false;
+
     // The .mrpack export that waits for its version metadata.
     struct MrpackExportState
     {

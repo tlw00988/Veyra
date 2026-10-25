@@ -382,6 +382,14 @@
         <translation>有 %1 个加载器版本可用。</translation>
     </message>
     <message>
+        <source>No data packs matched the search.</source>
+        <translation>没有匹配的数据包。</translation>
+    </message>
+    <message>
+        <source>%1 data pack(s) found.</source>
+        <translation>找到 %1 个数据包。</translation>
+    </message>
+    <message>
         <source>No shader packs matched the search.</source>
         <translation>没有匹配的光影包。</translation>
     </message>
@@ -390,8 +398,16 @@
         <translation>找到 %1 个光影包。</translation>
     </message>
     <message>
+        <source>No version of this data pack is compatible with the instance.</source>
+        <translation>该数据包没有与实例兼容的版本。</translation>
+    </message>
+    <message>
         <source>No version of this shader pack is compatible with the instance.</source>
         <translation>该光影包没有与实例兼容的版本。</translation>
+    </message>
+    <message>
+        <source>All mods are up to date.</source>
+        <translation>所有模组均为最新。</translation>
     </message>
     <message>
         <source>%1 %2 installed.</source>
@@ -730,6 +746,10 @@
         <translation>有 %1 个可用更新。</translation>
     </message>
     <message>
+        <source>Updating %1 mod(s)…</source>
+        <translation>正在更新 %1 个模组…</translation>
+    </message>
+    <message>
         <source>Another mod operation is already running.</source>
         <translation>另一个模组操作正在进行中。</translation>
     </message>
@@ -784,6 +804,42 @@
     <message>
         <source>Downloading the shader pack…</source>
         <translation>正在下载光影包…</translation>
+    </message>
+    <message>
+        <source>Select an instance before searching for data packs.</source>
+        <translation>请先选择一个实例再搜索数据包。</translation>
+    </message>
+    <message>
+        <source>Searching Modrinth for data packs…</source>
+        <translation>正在 Modrinth 搜索数据包…</translation>
+    </message>
+    <message>
+        <source>Select a world before installing a data pack.</source>
+        <translation>请先选择一个世界再安装数据包。</translation>
+    </message>
+    <message>
+        <source>Looking up the data pack versions…</source>
+        <translation>正在查询数据包版本…</translation>
+    </message>
+    <message>
+        <source>The data pack has no downloadable file.</source>
+        <translation>该数据包没有可下载的文件。</translation>
+    </message>
+    <message>
+        <source>Data pack installed.</source>
+        <translation>数据包已安装。</translation>
+    </message>
+    <message>
+        <source>Data pack download failed: %1</source>
+        <translation>数据包下载失败：%1</translation>
+    </message>
+    <message>
+        <source>Data pack download canceled.</source>
+        <translation>数据包下载已取消。</translation>
+    </message>
+    <message>
+        <source>Downloading the data pack…</source>
+        <translation>正在下载数据包…</translation>
     </message>
     <message>
         <source>Reading the mod metadata from Modrinth…</source>
@@ -844,6 +900,10 @@
     <message>
         <source>Downloading the shader pack</source>
         <translation>正在下载光影包</translation>
+    </message>
+    <message>
+        <source>Downloading the data pack</source>
+        <translation>正在下载数据包</translation>
     </message>
     <message>
         <source>Could not open the data directory.</source>
@@ -994,6 +1054,34 @@
     <message>
         <source>Remove</source>
         <translation>删除</translation>
+    </message>
+    <message>
+        <source>Recommended data packs</source>
+        <translation>推荐数据包</translation>
+    </message>
+    <message>
+        <source>The most downloaded data packs that fit this instance, straight from Modrinth.</source>
+        <translation>Modrinth 上适配该实例下载量最高的数据包。</translation>
+    </message>
+    <message>
+        <source>by %1 · %2 downloads</source>
+        <translation>作者 %1 · %2 次下载</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>安装</translation>
+    </message>
+    <message>
+        <source>Search Modrinth for data packs…</source>
+        <translation>在 Modrinth 上搜索数据包…</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>搜索</translation>
+    </message>
+    <message>
+        <source>Search results</source>
+        <translation>搜索结果</translation>
     </message>
     <message>
         <source>Select an instance</source>
@@ -2461,6 +2549,10 @@
     <message>
         <source>Check for updates</source>
         <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>全部更新</translation>
     </message>
     <message>
         <source>%1 → %2</source>

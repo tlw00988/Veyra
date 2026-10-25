@@ -525,6 +525,14 @@ ScrollView {
                         iconName: "view-refresh"
                         onClicked: app.checkModUpdates()
                     }
+
+                    AppButton {
+                        label: qsTr("Update all")
+                        variant: "primary"
+                        visible: app.modUpdates.length > 0
+                        enabled: !app.mods.busy
+                        onClicked: app.updateAllMods()
+                    }
                 }
 
                 // Updates found by the check: one row per outdated mod.
