@@ -123,6 +123,82 @@ ScrollView {
             }
         }
 
+        // Curated recommendations (live metadata from Modrinth)
+        AppCard {
+            Layout.fillWidth: true
+            visible: app.activeInstanceId.length > 0
+                     && app.recommendedShaders.length > 0
+
+            Label {
+                text: qsTr("Recommended shader packs")
+                font.pointSize: theme.fontSizeHeading
+                font.weight: Font.DemiBold
+                color: theme.text
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Popular packs from Modrinth, one click to install.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            Repeater {
+                model: app.recommendedShaders
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+
+                    Layout.fillWidth: true
+                    implicitHeight: recoRow.implicitHeight + theme.spaceM * 2
+                    color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
+                    radius: theme.radius
+
+                    RowLayout {
+                        id: recoRow
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                text: modelData.title
+                                font.pointSize: theme.fontSize
+                                font.weight: Font.DemiBold
+                                color: theme.text
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.description
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textMuted
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                text: qsTr("by %1 · %2 downloads")
+                                    .arg(modelData.author)
+                                    .arg(page.compactCount(modelData.downloads))
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                            }
+                        }
+
+                        AppButton {
+                            label: qsTr("Install")
+                            variant: "primary"
+                            onClicked: app.installShaderPack(modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+
         // Modrinth search
         AppCard {
             Layout.fillWidth: true
@@ -243,7 +319,10 @@ ScrollView {
         return n.toLocaleString();
     }
 
-    Component.onCompleted: app.refreshShaderPacks()
+    Component.onCompleted: {
+        app.refreshShaderPacks();
+        app.loadRecommendedShaders();
+    }
 
     Connections {
         target: app

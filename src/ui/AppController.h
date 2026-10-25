@@ -72,6 +72,7 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList instanceDatapacks READ instanceDatapacks NOTIFY instanceDatapacksChanged)
     Q_PROPERTY(QVariantList instanceShaderPacks READ instanceShaderPacks NOTIFY instanceShaderPacksChanged)
     Q_PROPERTY(QVariantList shaderResults READ shaderResults NOTIFY shaderResultsChanged)
+    Q_PROPERTY(QVariantList recommendedShaders READ recommendedShaders NOTIFY recommendedShadersChanged)
     Q_PROPERTY(bool shaderSearchRunning READ shaderSearchRunning NOTIFY shaderResultsChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
@@ -134,6 +135,7 @@ public:
     QVariantList instanceDatapacks() const { return m_instanceDatapacks; }
     QVariantList instanceShaderPacks() const { return m_instanceShaderPacks; }
     QVariantList shaderResults() const { return m_shaderResults; }
+    QVariantList recommendedShaders() const { return m_recommendedShaders; }
     bool shaderSearchRunning() const { return m_shaderSearchRunning; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
@@ -170,6 +172,7 @@ public:
     Q_INVOKABLE bool importShaderPack(const QUrl &file);
     Q_INVOKABLE bool removeShaderPack(const QString &file);
     Q_INVOKABLE void searchShaderPacks(const QString &query);
+    Q_INVOKABLE void loadRecommendedShaders();
     Q_INVOKABLE void installShaderPack(const QString &projectId);
     Q_INVOKABLE void openDatapackFolder();
 
@@ -271,6 +274,7 @@ signals:
     void instanceDatapacksChanged();
     void instanceShaderPacksChanged();
     void shaderResultsChanged();
+    void recommendedShadersChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -370,6 +374,11 @@ private:
     QVariantList m_instanceDatapacks;
     QVariantList m_instanceShaderPacks;
     QVariantList m_shaderResults;
+    QVariantList m_recommendedShaders;
+    // Projects seen this session (search + recommendations), by id: the
+    // install button resolves the project it belongs to here.
+    QHash<QString, ModrinthProject> m_shaderProjectsById;
+    bool m_recommendedShadersActive = false;
     bool m_shaderSearchActive = false;
     bool m_shaderSearchRunning = false;
     // The shader pack install that is waiting for / downloading its file.

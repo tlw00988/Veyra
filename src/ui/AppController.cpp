@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QNetworkProxy>
 #include <QSet>
+#include <algorithm>
 #include <QTimer>
 #include <QUuid>
 #include <QUrl>
@@ -32,6 +33,23 @@
 // core/Format (the rich text of QML cannot draw tables, Format keeps them
 // readable as plain rows).
 
+
+namespace {
+QVariantList projectsToRows(const QVector<ModrinthProject> &projects)
+{
+    QVariantList rows;
+    for (const ModrinthProject &project : projects) {
+        rows.append(QVariantMap {
+            { QStringLiteral("id"), project.id },
+            { QStringLiteral("title"), project.title },
+            { QStringLiteral("description"), project.description },
+            { QStringLiteral("author"), project.author },
+            { QStringLiteral("downloads"), project.downloads },
+        });
+    }
+    return rows;
+}
+} // namespace
 
 AppController::AppController(QObject *parent)
     : QObject(parent)
@@ -108,6 +126,8 @@ AppController::AppController(QObject *parent)
                         });
                     }
                     m_shaderResults = results;
+                    for (const ModrinthProject &project : projects)
+                        m_shaderProjectsById.insert(project.id, project);
                     emit shaderResultsChanged();
                     setModStatus(results.isEmpty()
                                      ? tr("No shader packs matched the search.")
@@ -245,6 +265,20 @@ AppController::AppController(QObject *parent)
             });
     connect(m_modrinth, &ModrinthApi::projectsBulkFinished, this,
             [this](const QVector<ModrinthProject> &projects) {
+                if (m_recommendedShadersActive) {
+                    m_recommendedShadersActive = false;
+                    QVariantList rows = projectsToRows(projects);
+                    std::sort(rows.begin(), rows.end(),
+                              [](const QVariant &a, const QVariant &b) {
+                                  return a.toMap().value(QStringLiteral("downloads")).toLongLong()
+                                         > b.toMap().value(QStringLiteral("downloads")).toLongLong();
+                              });
+                    m_recommendedShaders = rows;
+                    for (const ModrinthProject &project : projects)
+                        m_shaderProjectsById.insert(project.id, project);
+                    emit recommendedShadersChanged();
+                    return;
+                }
                 if (m_planProjectsPending.isEmpty())
                     return;
                 for (const ModrinthProject &project : projects)
@@ -1929,24 +1963,21 @@ void AppController::searchShaderPacks(const QString &query)
 
 void AppController::installShaderPack(const QString &projectId)
 {
-    if (m_shaderInstallProjectId.isEmpty() == false)
+    if (!m_shaderInstallProjectId.isEmpty())
         return; // an install is already on its way
-    for (const QVariant &value : m_shaderResults) {
-        if (value.toMap().value(QStringLiteral("id")) == projectId) {
-            if (m_mods->isBusy()) {
-                setModStatus({}, tr("Another mod operation is already running."));
-                return;
-            }
-            m_shaderInstallProjectId = projectId;
-            m_shaderInstallInstanceId = m_activeInstanceId;
-            m_shaderInstallGameDir = activeGameDir();
-            setModStatus(tr("Looking up the shader pack versions…"));
-            m_modrinth->versions(projectId,
-                                 m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                                 {});
-            return;
-        }
+    if (!m_shaderProjectsById.contains(projectId))
+        return;
+    if (m_mods->isBusy()) {
+        setModStatus({}, tr("Another mod operation is already running."));
+        return;
     }
+    m_shaderInstallProjectId = projectId;
+    m_shaderInstallInstanceId = m_activeInstanceId;
+    m_shaderInstallGameDir = activeGameDir();
+    setModStatus(tr("Looking up the shader pack versions…"));
+    m_modrinth->versions(projectId,
+                         m_activeInstance.value(QStringLiteral("versionId")).toString(),
+                         {});
 }
 
 void AppController::startShaderDownload()
@@ -2002,6 +2033,26 @@ void AppController::cancelShaderInstall()
     m_shaderInstallInstanceId.clear();
     m_shaderInstallGameDir.clear();
     m_shaderInstallVersion = {};
+}
+
+// The curated shader recommendations (PCL/HMCL style): well-known packs
+// that are fetched with their live metadata from Modrinth. Slugs resolve
+// in the bulk projects endpoint as well as ids do.
+void AppController::loadRecommendedShaders()
+{
+    if (m_recommendedShadersActive)
+        return;
+    m_recommendedShadersActive = true;
+    m_modrinth->projectsBulk(QStringList {
+        QStringLiteral("complementary-reimagined"),
+        QStringLiteral("bsl-shaders"),
+        QStringLiteral("photon-shader"),
+        QStringLiteral("bliss-shader"),
+        QStringLiteral("rethinking-voxels"),
+        QStringLiteral("makeup-ultra-fast-shaders"),
+        QStringLiteral("sildurs-vibrant-shaders"),
+        QStringLiteral("super-duper-vanilla"),
+    });
 }
 
 void AppController::confirmInstallPlan()

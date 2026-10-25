@@ -3046,6 +3046,14 @@
         <translation>尚未安装光影包。</translation>
     </message>
     <message>
+        <source>Recommended shader packs</source>
+        <translation>推荐光影包</translation>
+    </message>
+    <message>
+        <source>Popular packs from Modrinth, one click to install.</source>
+        <translation>Modrinth 上的热门光影包，一键安装。</translation>
+    </message>
+    <message>
         <source>Search Modrinth for shader packs…</source>
         <translation>在 Modrinth 上搜索光影包…</translation>
     </message>
