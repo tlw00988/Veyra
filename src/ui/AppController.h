@@ -67,6 +67,9 @@ class AppController : public QObject
     // every dependency of the selected version.
     Q_PROPERTY(QVariantList installPlan READ installPlan NOTIFY installPlanChanged)
     Q_PROPERTY(QVariantList modUpdates READ modUpdates NOTIFY modUpdatesChanged)
+    Q_PROPERTY(QVariantList instanceResourcePacks READ instanceResourcePacks NOTIFY instanceResourcePacksChanged)
+    Q_PROPERTY(QStringList instanceWorlds READ instanceWorlds NOTIFY instanceWorldsChanged)
+    Q_PROPERTY(QVariantList instanceDatapacks READ instanceDatapacks NOTIFY instanceDatapacksChanged)
     Q_PROPERTY(bool modSearchRunning READ modSearchRunning NOTIFY modSearchRunningChanged)
     Q_PROPERTY(QString modStatus READ modStatus NOTIFY modStatusChanged)
     Q_PROPERTY(QString modError READ modError NOTIFY modStatusChanged)
@@ -123,6 +126,9 @@ public:
     QVariantList modInstallVersions() const { return m_modInstallVersions; }
     QVariantList installPlan() const { return m_installPlan; }
     QVariantList modUpdates() const { return m_modUpdates; }
+    QVariantList instanceResourcePacks() const { return m_instanceResourcePacks; }
+    QStringList instanceWorlds() const { return m_instanceWorlds; }
+    QVariantList instanceDatapacks() const { return m_instanceDatapacks; }
     bool modSearchRunning() const { return m_modSearchRunning; }
     QString modStatus() const { return m_modStatus; }
     QString modError() const { return m_modError; }
@@ -143,6 +149,20 @@ public:
     Q_INVOKABLE bool removeInstance(const QString &id);
     Q_INVOKABLE void checkModUpdates();
     Q_INVOKABLE void updateMod(const QString &projectId);
+
+    // Resource pack / data pack management of the active instance.
+    Q_INVOKABLE void refreshResourcePacks();
+    Q_INVOKABLE bool setResourcePackEnabled(const QString &file, bool enabled);
+    Q_INVOKABLE bool moveResourcePack(const QString &file, int offset);
+    Q_INVOKABLE bool importResourcePack(const QUrl &file);
+    Q_INVOKABLE bool removeResourcePack(const QString &file);
+    Q_INVOKABLE void refreshDatapacks();
+    Q_INVOKABLE void selectDatapackWorld(const QString &world);
+    Q_INVOKABLE bool importDatapack(const QUrl &file);
+    Q_INVOKABLE bool removeDatapack(const QString &name);
+    Q_INVOKABLE void openDatapackFolder();
+
+    QString activeGameDir() const;
 
     void handleUpdateCheckResponse(const QString &projectId,
                                    const QVector<ModrinthVersion> &versions);
@@ -233,6 +253,9 @@ signals:
     void modInstallVersionsChanged();
     void installPlanChanged();
     void modUpdatesChanged();
+    void instanceResourcePacksChanged();
+    void instanceWorldsChanged();
+    void instanceDatapacksChanged();
     void modSearchRunningChanged();
     void modStatusChanged();
     void uiLanguageChanged();
@@ -325,6 +348,11 @@ private:
     QHash<QString, ModrinthVersion> m_updateCheckNewest;
     int m_updateCheckPending = 0;
     bool m_updateCheckActive = false;
+    // The resource packs and the data packs of the active instance.
+    QVariantList m_instanceResourcePacks;
+    QStringList m_instanceWorlds;
+    QString m_datapackWorld;
+    QVariantList m_instanceDatapacks;
     ModrinthVersion m_planVersion;
     QString m_planVersionId;
     bool m_planAwaitingVersion = false;

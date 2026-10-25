@@ -31,6 +31,10 @@ ApplicationWindow {
             modsPage.openDetailsDialog();
         else if (dialogName === "quickplay")
             instancesPage.openQuickPlayDialog();
+        else if (dialogName === "resourcepacks")
+            instancesPage.openResourcePacksDialog();
+        else if (dialogName === "datapacks")
+            instancesPage.openDatapacksDialog();
     }
 
     // Opens the install dialog with a loader type (development aid).

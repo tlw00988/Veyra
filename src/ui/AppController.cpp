@@ -4,6 +4,7 @@
 #include "core/Paths.h"
 #include "core/Settings.h"
 #include "core/Format.h"
+#include "core/InstanceContent.h"
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
@@ -1703,6 +1704,130 @@ void AppController::updateMod(const QString &projectId)
             emit modUpdatesChanged();
         }
     }
+}
+
+
+// ---- Resource pack / data pack management of the active instance ----
+
+QVariantMap instanceContentToRow(const InstanceContent::ResourcePackInfo &info)
+{
+    return QVariantMap {
+        { QStringLiteral("file"), info.file },
+        { QStringLiteral("entry"), info.entry },
+        { QStringLiteral("enabled"), info.enabled },
+        { QStringLiteral("directory"), info.directory },
+        { QStringLiteral("description"), info.description },
+        { QStringLiteral("format"), info.packFormat },
+    };
+}
+
+QString AppController::activeGameDir() const
+{
+    return m_activeInstance.value(QStringLiteral("gameDir")).toString();
+}
+
+void AppController::refreshResourcePacks()
+{
+    const QString gameDir = activeGameDir();
+    m_instanceResourcePacks.clear();
+    if (!gameDir.isEmpty()) {
+        for (const InstanceContent::ResourcePackInfo &info :
+             InstanceContent::resourcePacks(gameDir))
+            m_instanceResourcePacks.append(instanceContentToRow(info));
+    }
+    emit instanceResourcePacksChanged();
+}
+
+bool AppController::setResourcePackEnabled(const QString &file, bool enabled)
+{
+    const bool ok = InstanceContent::setResourcePackEnabled(activeGameDir(), file, enabled);
+    refreshResourcePacks();
+    if (!ok)
+        setModStatus({}, tr("The change could not be written to options.txt."));
+    return ok;
+}
+
+bool AppController::moveResourcePack(const QString &file, int offset)
+{
+    const bool ok = InstanceContent::moveResourcePack(activeGameDir(), file, offset);
+    refreshResourcePacks();
+    return ok;
+}
+
+bool AppController::importResourcePack(const QUrl &file)
+{
+    const bool ok = InstanceContent::importPack(activeGameDir(), QStringLiteral("resourcepacks"),
+                                                localFile(file));
+    refreshResourcePacks();
+    if (!ok)
+        setModStatus({}, tr("The resource pack could not be imported (it may already exist)."));
+    return ok;
+}
+
+bool AppController::removeResourcePack(const QString &file)
+{
+    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("resourcepacks"),
+                                                file);
+    refreshResourcePacks();
+    return ok;
+}
+
+void AppController::refreshDatapacks()
+{
+    const QString gameDir = activeGameDir();
+    m_instanceWorlds = gameDir.isEmpty() ? QStringList() : InstanceContent::worlds(gameDir);
+    if (!m_datapackWorld.isEmpty() && !m_instanceWorlds.contains(m_datapackWorld))
+        m_datapackWorld.clear();
+    if (m_datapackWorld.isEmpty() && !m_instanceWorlds.isEmpty())
+        m_datapackWorld = m_instanceWorlds.first();
+    m_instanceDatapacks.clear();
+    if (!gameDir.isEmpty() && !m_datapackWorld.isEmpty()) {
+        for (const InstanceContent::DatapackInfo &info :
+             InstanceContent::datapacks(gameDir, m_datapackWorld)) {
+            m_instanceDatapacks.append(QVariantMap {
+                { QStringLiteral("file"), info.file },
+                { QStringLiteral("enabled"), info.enabled },
+            });
+        }
+    }
+    emit instanceWorldsChanged();
+    emit instanceDatapacksChanged();
+}
+
+void AppController::selectDatapackWorld(const QString &world)
+{
+    m_datapackWorld = world;
+    refreshDatapacks();
+}
+
+bool AppController::importDatapack(const QUrl &file)
+{
+    const bool ok = InstanceContent::importPack(activeGameDir(), QStringLiteral("datapacks"),
+                                                localFile(file));
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, tr("The data pack could not be imported (it may already exist)."));
+    return ok;
+}
+
+bool AppController::removeDatapack(const QString &name)
+{
+    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("datapacks"),
+                                                name);
+    refreshDatapacks();
+    return ok;
+}
+
+void AppController::openDatapackFolder()
+{
+    const QString gameDir = activeGameDir();
+    if (gameDir.isEmpty() || m_datapackWorld.isEmpty())
+        return;
+    const QString path = QDir(gameDir).filePath(QStringLiteral("saves/")
+                                                     + m_datapackWorld
+                                                     + QStringLiteral("/datapacks"));
+    QDir().mkpath(path);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
 void AppController::confirmInstallPlan()

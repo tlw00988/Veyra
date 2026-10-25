@@ -722,6 +722,18 @@
         <translation>另一个模组操作正在进行中。</translation>
     </message>
     <message>
+        <source>The change could not be written to options.txt.</source>
+        <translation>无法写入 options.txt，修改未保存。</translation>
+    </message>
+    <message>
+        <source>The resource pack could not be imported (it may already exist).</source>
+        <translation>资源包导入失败（可能已存在同名包）。</translation>
+    </message>
+    <message>
+        <source>The data pack could not be imported (it may already exist).</source>
+        <translation>数据包导入失败（可能已存在同名包）。</translation>
+    </message>
+    <message>
         <source>Installing %1…</source>
         <translation>正在安装 %1…</translation>
     </message>
@@ -1224,6 +1236,14 @@
         <translation>光影包</translation>
     </message>
     <message>
+        <source>Manage resource packs</source>
+        <translation>管理资源包</translation>
+    </message>
+    <message>
+        <source>Manage data packs</source>
+        <translation>管理数据包</translation>
+    </message>
+    <message>
         <source>Launch prerequisites</source>
         <translation>启动前提条件</translation>
     </message>
@@ -1418,6 +1438,90 @@
     <message>
         <source>Start</source>
         <translation>启动</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>导入…</translation>
+    </message>
+    <message>
+        <source>Enabled packs override the ones below them. Changes are picked up by the game on its next start.</source>
+        <translation>列表上方的资源包会覆盖下方的。修改将在游戏下次启动时生效。</translation>
+    </message>
+    <message>
+        <source>Minecraft is running: it will overwrite these changes when it exits.</source>
+        <translation>Minecraft 正在运行：退出时会覆盖这些修改。</translation>
+    </message>
+    <message>
+        <source>Format %1 · %2</source>
+        <translation>格式 %1 · %2</translation>
+    </message>
+    <message>
+        <source>Format %1</source>
+        <translation>格式 %1</translation>
+    </message>
+    <message>
+        <source>No pack.mcmeta</source>
+        <translation>无 pack.mcmeta</translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation>上移</translation>
+    </message>
+    <message>
+        <source>Down</source>
+        <translation>下移</translation>
+    </message>
+    <message>
+        <source>No resource packs</source>
+        <translation>还没有资源包</translation>
+    </message>
+    <message>
+        <source>Import a pack or put it into the resourcepacks folder.</source>
+        <translation>导入一个资源包，或将其放入 resourcepacks 文件夹。</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Select a resource pack</source>
+        <translation>选择资源包</translation>
+    </message>
+    <message>
+        <source>Resource pack (*.zip)</source>
+        <translation>资源包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>Data packs</source>
+        <translation>数据包</translation>
+    </message>
+    <message>
+        <source>Data packs live inside a world. Their enabled state is managed in the game with /datapack.</source>
+        <translation>数据包存放在世界内部。其启用状态由游戏内的 /datapack 命令管理。</translation>
+    </message>
+    <message>
+        <source>enabled</source>
+        <translation>已启用</translation>
+    </message>
+    <message>
+        <source>disabled by the game</source>
+        <translation>已被游戏禁用</translation>
+    </message>
+    <message>
+        <source>No data packs</source>
+        <translation>还没有数据包</translation>
+    </message>
+    <message>
+        <source>Import a data pack or drop it into the datapacks folder of the world.</source>
+        <translation>导入一个数据包，或将其放入世界的 datapacks 文件夹。</translation>
+    </message>
+    <message>
+        <source>Select a data pack</source>
+        <translation>选择数据包</translation>
+    </message>
+    <message>
+        <source>Data pack (*.zip)</source>
+        <translation>数据包 (*.zip)</translation>
     </message>
     <message>
         <source>Remove instance?</source>

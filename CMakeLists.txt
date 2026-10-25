@@ -79,6 +79,8 @@ add_library(veyra_core STATIC
     src/core/Settings.cpp
     src/core/Instance.h
     src/core/Instance.cpp
+    src/core/InstanceContent.h
+    src/core/InstanceContent.cpp
     src/core/InstanceManager.h
     src/core/InstanceManager.cpp
     src/core/JavaDetector.h

@@ -14,6 +14,7 @@
 #include "core/auth/OfflineSession.h"
 #include "core/Paths.h"
 #include "core/Settings.h"
+#include "core/InstanceContent.h"
 #include "core/mods/LoaderManager.h"
 #include "core/mods/ModManager.h"
 #include "core/mods/LoaderProfile.h"
@@ -440,6 +441,7 @@ private slots:
     void modpackIndexParsing();
     void multipleAccounts();
     void settingsAutoMemory();
+    void instanceContentManagement();
     void nativeClassifierArchParameter();
     void legacyAccountStore();
     void versionMetaMerge();
@@ -1642,6 +1644,150 @@ void TestCore::nativeClassifierArchParameter()
              QStringLiteral("natives-windows-64"));
     QCOMPARE(library.nativeDownloadFor(QStringLiteral("windows")).url,
              QStringLiteral("https://example/twitch64.jar"));
+}
+
+void TestCore::instanceContentManagement()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString gameDir = dir.filePath(QStringLiteral("instance"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/resourcepacks")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/saves/World One/datapacks")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/saves/World One/datapacks/disabled")));
+
+    // Packs: a zip with a pack.mcmeta and a plain folder.
+    const QByteArray meta = QByteArrayLiteral("{\"pack\":{\"pack_format\":48,"
+                                               "\"description\":\"A test pack\"}}");
+    {
+        QFile file(gameDir + QStringLiteral("/resourcepacks/fancy.zip"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("zip"); // a real zip is not needed for the list itself
+    }
+    {
+        QFile file(gameDir + QStringLiteral("/resourcepacks/Unicode 包/pack.mcmeta"));
+        QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/resourcepacks/Unicode 包")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(meta);
+    }
+    // A resourcePacks line with a non-ASCII entry, as the game writes it.
+    {
+        QFile file(gameDir + QStringLiteral("/options.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write("fov:0.9\n");
+        file.write("resourcePacks:[\"vanilla\",\"file/\\u65b0\\u5efa.zip\"]\n");
+        file.write("musicVolume:0.5\n");
+    }
+
+    const QVector<InstanceContent::ResourcePackInfo> packs =
+        InstanceContent::resourcePacks(gameDir);
+    QCOMPARE(packs.size(), 2);
+    const auto packByName = [&packs](const QString &name) {
+        return std::find_if(packs.cbegin(), packs.cend(),
+                            [&name](const InstanceContent::ResourcePackInfo &info) {
+                                return info.file == name;
+                            });
+    };
+    QVERIFY(packByName(QStringLiteral("fancy.zip")) != packs.cend());
+    QVERIFY(packByName(QStringLiteral("Unicode 包")) != packs.cend());
+
+    // The escaped entry from the file enables nothing (the packs have other
+    // names); enabling writes a correct line and preserves the neighbours.
+    QVERIFY(InstanceContent::setResourcePackEnabled(gameDir, QStringLiteral("fancy.zip"), true));
+    QVERIFY(InstanceContent::setResourcePackEnabled(gameDir, QStringLiteral("Unicode 包"), true));
+
+    QFile options(gameDir + QStringLiteral("/options.txt"));
+    QVERIFY(options.open(QIODevice::ReadOnly));
+    const QStringList lines = QString::fromUtf8(options.readAll()).split(QLatin1Char('\n'));
+    options.close();
+    QVERIFY(lines.contains(QStringLiteral("fov:0.9")));
+    QVERIFY(lines.contains(QStringLiteral("musicVolume:0.5")));
+    const QString packLine = lines.at(std::distance(lines.cbegin(),
+        std::find_if(lines.cbegin(), lines.cend(), [](const QString &line) {
+            return line.startsWith(QStringLiteral("resourcePacks:"));
+        })));
+    QVERIFY(packLine.contains(QStringLiteral("\\u65b0\\u5efa"))); // still escaped for the game
+    QVERIFY(packLine.contains(QStringLiteral("file/fancy.zip")));
+
+    // The round trip reads back the same enabled state.
+    const QVector<InstanceContent::ResourcePackInfo> reread =
+        InstanceContent::resourcePacks(gameDir);
+    const auto rereadByName = [&reread](const QString &name) {
+        return std::find_if(reread.cbegin(), reread.cend(),
+                            [&name](const InstanceContent::ResourcePackInfo &info) {
+                                return info.file == name;
+                            });
+    };
+    QVERIFY(rereadByName(QStringLiteral("fancy.zip"))->enabled);
+    const auto unicodePack = rereadByName(QStringLiteral("Unicode 包"));
+    QVERIFY(unicodePack->enabled);
+    QCOMPARE(unicodePack->packFormat, 48);
+    QCOMPARE(unicodePack->description, QStringLiteral("A test pack"));
+
+    // Reordering moves within the list; a disabled pack cannot be moved.
+    QVERIFY(InstanceContent::moveResourcePack(gameDir, QStringLiteral("fancy.zip"), 1));
+    QVERIFY(InstanceContent::moveResourcePack(gameDir, QStringLiteral("fancy.zip"), -1));
+    QVERIFY(!InstanceContent::moveResourcePack(gameDir, QStringLiteral("missing.zip"), 1));
+
+    // Disabling takes the pack out of the list again.
+    QVERIFY(InstanceContent::setResourcePackEnabled(gameDir, QStringLiteral("fancy.zip"), false));
+    {
+        QFile file(gameDir + QStringLiteral("/options.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString content = QString::fromUtf8(file.readAll());
+        QVERIFY(content.contains(QStringLiteral("vanilla")));
+        QVERIFY(!content.contains(QStringLiteral("file/fancy.zip")));
+    }
+
+    // A malformed resourcePacks line is not rewritten (and not destroyed).
+    {
+        QFile file(gameDir + QStringLiteral("/options.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write("resourcePacks:[broken\n");
+    }
+    QVERIFY(!InstanceContent::setResourcePackEnabled(gameDir, QStringLiteral("fancy.zip"), true));
+    {
+        QFile file(gameDir + QStringLiteral("/options.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(file.readAll())
+                    .contains(QStringLiteral("resourcePacks:[broken")));
+    }
+
+    // Worlds and data packs.
+    {
+        QFile file(gameDir + QStringLiteral("/saves/World One/datapacks/kit.zip"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("zip");
+    }
+    {
+        QFile file(gameDir + QStringLiteral("/saves/World One/datapacks/disabled/old.zip"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("zip");
+    }
+    QCOMPARE(InstanceContent::worlds(gameDir),
+             QStringList{QStringLiteral("World One")});
+    const QVector<InstanceContent::DatapackInfo> datapacks =
+        InstanceContent::datapacks(gameDir, QStringLiteral("World One"));
+    QCOMPARE(datapacks.size(), 2);
+    QVERIFY(datapacks.at(0).file == QStringLiteral("kit.zip") && datapacks.at(0).enabled);
+    QVERIFY(datapacks.at(1).file == QStringLiteral("disabled/old.zip")
+            && !datapacks.at(1).enabled);
+
+    // Import refuses to overwrite and copies into the folder.
+    {
+        QFile file(gameDir + QStringLiteral("/saves/x"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("zip");
+    }
+    QVERIFY(InstanceContent::importPack(gameDir, QStringLiteral("datapacks"),
+                                        gameDir + QStringLiteral("/saves/x")));
+    QVERIFY(!InstanceContent::importPack(gameDir, QStringLiteral("datapacks"),
+                                         gameDir + QStringLiteral("/saves/x")));
+    QVERIFY(QFileInfo::exists(gameDir + QStringLiteral("/datapacks/x")));
+
+    // Removing a resource pack takes it out of the folder (and list).
+    QVERIFY(InstanceContent::removePack(gameDir, QStringLiteral("resourcepacks"),
+                                        QStringLiteral("Unicode 包")));
+    QVERIFY(!QFileInfo::exists(gameDir + QStringLiteral("/resourcepacks/Unicode 包")));
 }
 
 void TestCore::multipleAccounts()

@@ -54,6 +54,17 @@ Item {
         quickPlayDialog.open();
     }
 
+    // Opens the pack management dialogs (development aid for screenshots).
+    function openResourcePacksDialog() {
+        app.refreshResourcePacks();
+        resourcePacksDialog.open();
+    }
+
+    function openDatapacksDialog() {
+        app.refreshDatapacks();
+        datapacksDialog.open();
+    }
+
     // Opens the install dialog with a loader type — or with a version
     // category key (release/snapshot/old/april), which the screenshot aid
     // uses (development aid).
@@ -574,6 +585,22 @@ Item {
                                     label: qsTr("Shader packs")
                                     iconName: "applications-graphics"
                                     onClicked: app.openShaderPackFolder(page.active.instanceId)
+                                }
+
+                                AppButton {
+                                    label: qsTr("Manage resource packs")
+                                    onClicked: {
+                                        app.refreshResourcePacks();
+                                        resourcePacksDialog.open();
+                                    }
+                                }
+
+                                AppButton {
+                                    label: qsTr("Manage data packs")
+                                    onClicked: {
+                                        app.refreshDatapacks();
+                                        datapacksDialog.open();
+                                    }
                                 }
                                 Item { Layout.fillWidth: true }
                             }
@@ -1274,6 +1301,364 @@ Item {
             }
         }
     }
+
+    Dialog {
+        id: resourcePacksDialog
+
+        modal: true
+        width: 620
+        height: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: theme.spaceS
+
+                Label {
+                    text: qsTr("Resource packs")
+                    font.pointSize: theme.fontSizeHeading
+                    font.weight: Font.DemiBold
+                    color: theme.text
+                    Layout.fillWidth: true
+                }
+
+                AppButton {
+                    label: qsTr("Import…")
+                    iconName: "document-open"
+                    onClicked: resourcePackFileDialog.open()
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Enabled packs override the ones below them. Changes are picked up by the game on its next start.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.textMuted
+                wrapMode: Text.Wrap
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: app.game.running
+                text: qsTr("Minecraft is running: it will overwrite these changes when it exits.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.warning
+                wrapMode: Text.Wrap
+            }
+
+            ListView {
+                id: resourcePackList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: app.instanceResourcePacks
+                spacing: theme.spaceS
+
+                delegate: Rectangle {
+                    required property var modelData
+
+                    width: resourcePackList.width
+                    height: packRow.implicitHeight + theme.spaceM * 2
+                    color: theme.surfaceAlt
+                    radius: theme.radius
+
+                    RowLayout {
+                        id: packRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        CheckBox {
+                            checked: modelData.enabled
+                            onToggled: app.setResourcePackEnabled(modelData.file, checked)
+
+                            indicator: Rectangle {
+                                implicitWidth: 18
+                                implicitHeight: 18
+                                radius: 2
+                                color: parent.checked ? theme.accent : "transparent"
+                                border.width: 1
+                                border.color: parent.checked ? theme.accent : theme.border
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    visible: parent.checked
+                                    name: "dialog-ok-apply"
+                                    iconSize: 12
+                                    color: theme.onAccent
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                text: modelData.file
+                                font.pointSize: theme.fontSize
+                                font.weight: Font.DemiBold
+                                color: modelData.enabled ? theme.text : theme.textMuted
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.description.length > 0
+                                      ? (modelData.format > 0
+                                             ? qsTr("Format %1 · %2").arg(modelData.format)
+                                                                         .arg(modelData.description)
+                                             : modelData.description)
+                                      : (modelData.format > 0
+                                             ? qsTr("Format %1").arg(modelData.format)
+                                             : qsTr("No pack.mcmeta"))
+                                font.pointSize: theme.fontSizeSmall
+                                color: theme.textFaint
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        AppButton {
+                            label: qsTr("Up")
+                            enabled: modelData.enabled
+                            onClicked: app.moveResourcePack(modelData.file, 1)
+                        }
+
+                        AppButton {
+                            label: qsTr("Down")
+                            enabled: modelData.enabled
+                            onClicked: app.moveResourcePack(modelData.file, -1)
+                        }
+
+                        AppButton {
+                            label: qsTr("Remove")
+                            variant: "destructive"
+                            onClicked: app.removeResourcePack(modelData.file)
+                        }
+                    }
+                }
+
+                EmptyState {
+                    width: resourcePackList.width
+                    visible: app.instanceResourcePacks.length === 0
+                    title: qsTr("No resource packs")
+                    description: qsTr("Import a pack or put it into the resourcepacks folder.")
+                }
+            }
+        }
+
+        footer: Item {
+            implicitHeight: resourcePackFooter.implicitHeight
+                            + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: resourcePackFooter
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+
+                AppButton {
+                    label: qsTr("Open folder")
+                    iconName: "folder-open"
+                    onClicked: app.openResourcePackFolder(page.active.instanceId)
+                }
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Close")
+                    onClicked: resourcePacksDialog.close()
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: resourcePackFileDialog
+        title: qsTr("Select a resource pack")
+        nameFilters: [qsTr("Resource pack (*.zip)"), qsTr("All files (*)")]
+        onAccepted: app.importResourcePack(selectedFile)
+    }
+
+    Dialog {
+        id: datapacksDialog
+
+        modal: true
+        width: 620
+        height: 520
+        padding: theme.spaceL
+        anchors.centerIn: Overlay.overlay
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: theme.surface
+            border.width: 1
+            border.color: theme.border
+            radius: theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: theme.spaceM
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: theme.spaceS
+
+                Label {
+                    text: qsTr("Data packs")
+                    font.pointSize: theme.fontSizeHeading
+                    font.weight: Font.DemiBold
+                    color: theme.text
+                    Layout.fillWidth: true
+                }
+
+                AppButton {
+                    label: qsTr("Import…")
+                    iconName: "document-open"
+                    onClicked: datapackFileDialog.open()
+                }
+            }
+
+            SettingRow {
+                Layout.fillWidth: true
+                title: qsTr("World")
+                description: qsTr("Data packs live inside a world. Their enabled state is managed in the game with /datapack.")
+
+                ComboBox {
+                    id: worldCombo
+                    implicitWidth: 270
+                    model: app.instanceWorlds
+                    enabled: app.instanceWorlds.length > 0
+                    font.pointSize: theme.fontSize
+                    onActivated: app.selectDatapackWorld(currentText)
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: app.game.running
+                text: qsTr("Minecraft is running: it will overwrite these changes when it exits.")
+                font.pointSize: theme.fontSizeSmall
+                color: theme.warning
+                wrapMode: Text.Wrap
+            }
+
+            ListView {
+                id: datapackList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: app.instanceDatapacks
+                spacing: theme.spaceS
+
+                delegate: Rectangle {
+                    required property var modelData
+
+                    width: datapackList.width
+                    height: datapackRow.implicitHeight + theme.spaceM * 2
+                    color: theme.surfaceAlt
+                    radius: theme.radius
+
+                    RowLayout {
+                        id: datapackRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                text: modelData.file
+                                font.pointSize: theme.fontSize
+                                font.weight: Font.DemiBold
+                                color: modelData.enabled ? theme.text : theme.textMuted
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                text: modelData.enabled ? qsTr("enabled")
+                                                        : qsTr("disabled by the game")
+                                font.pointSize: theme.fontSizeSmall
+                                color: modelData.enabled ? theme.positive : theme.textFaint
+                            }
+                        }
+
+                        AppButton {
+                            label: qsTr("Remove")
+                            variant: "destructive"
+                            onClicked: app.removeDatapack(modelData.file)
+                        }
+                    }
+                }
+
+                EmptyState {
+                    width: datapackList.width
+                    visible: app.instanceDatapacks.length === 0
+                    title: qsTr("No data packs")
+                    description: qsTr("Import a data pack or drop it into the datapacks folder of the world.")
+                }
+            }
+        }
+
+        footer: Item {
+            implicitHeight: datapackFooter.implicitHeight
+                            + theme.spaceS + theme.spaceL / 2
+
+            RowLayout {
+                id: datapackFooter
+                anchors.fill: parent
+                anchors.leftMargin: theme.spaceL
+                anchors.rightMargin: theme.spaceL
+                anchors.bottomMargin: theme.spaceL / 2
+                anchors.topMargin: theme.spaceS
+                spacing: theme.spaceS
+
+                AppButton {
+                    label: qsTr("Open folder")
+                    iconName: "folder-open"
+                    onClicked: app.openDatapackFolder()
+                }
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    label: qsTr("Close")
+                    onClicked: datapacksDialog.close()
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: datapackFileDialog
+        title: qsTr("Select a data pack")
+        nameFilters: [qsTr("Data pack (*.zip)"), qsTr("All files (*)")]
+        onAccepted: app.importDatapack(selectedFile)
+    }
+
     Dialog {
         id: removeDialog
 
