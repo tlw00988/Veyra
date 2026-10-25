@@ -435,6 +435,7 @@ private slots:
     void modpackIndexParsing();
     void multipleAccounts();
     void settingsAutoMemory();
+    void nativeClassifierArchParameter();
     void legacyAccountStore();
     void versionMetaMerge();
     void loaderVersionDiscovery();
@@ -1589,6 +1590,39 @@ void TestCore::settingsAutoMemory()
                Q_INT64_C(4) * 1024 * 1024 * 1024), 2048);
     QCOMPARE(Settings::clampMemoryToAvailable(8192, 1536 * 1024 * 1024), 1024);
     QCOMPARE(Settings::clampMemoryToAvailable(8192, 0), 8192);
+}
+
+void TestCore::nativeClassifierArchParameter()
+{
+    // Old (pre-1.8) Windows metadata parameterizes the natives classifier
+    // by architecture; the launcher resolves ${arch} against the running
+    // host so that old versions get their native libraries on Windows.
+    const QByteArray json = QByteArrayLiteral(R"({
+        "id": "1.7.10",
+        "type": "release",
+        "mainClass": "Main",
+        "libraries": [
+            {"name": "tv.twitch:twitch-platform:5.16",
+             "rules": [{"action": "allow", "os": {"name": "windows"}}],
+             "natives": {"windows": "natives-windows-${arch}"},
+             "downloads": {"classifiers": {
+                 "natives-windows-32": {"url": "https://example/twitch32.jar"},
+                 "natives-windows-64": {"url": "https://example/twitch64.jar"}
+             }}}
+        ]
+    })");
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    QString error;
+    const VersionMeta meta = VersionMeta::parseObject(document.object(), &error);
+    QVERIFY2(meta.isValid(), qPrintable(error));
+    QCOMPARE(meta.libraries.size(), 1);
+
+    const Library &library = meta.libraries.first();
+    // The test hosts are 64-bit; the 32-bit branch is the same substitution.
+    QCOMPARE(library.nativeClassifierFor(QStringLiteral("windows")),
+             QStringLiteral("natives-windows-64"));
+    QCOMPARE(library.nativeDownloadFor(QStringLiteral("windows")).url,
+             QStringLiteral("https://example/twitch64.jar"));
 }
 
 void TestCore::multipleAccounts()

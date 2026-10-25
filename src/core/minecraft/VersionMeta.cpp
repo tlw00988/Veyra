@@ -193,11 +193,21 @@ bool Library::requiresExtraction() const
 
 QString Library::nativeClassifierFor(const QString &osName) const
 {
+    QString classifierName;
     if (natives.contains(osName))
-        return natives.value(osName);
-    if (isNativeClassifier())
-        return classifier;
-    return {};
+        classifierName = natives.value(osName);
+    else if (isNativeClassifier())
+        classifierName = classifier;
+    // Old (pre-1.8) Windows metadata parameterizes the classifier by
+    // architecture: "natives-windows-${arch}" resolves to the 32 or 64
+    // entry of the classifiers map.
+    if (classifierName.contains(QLatin1String("${arch}"))) {
+        const QString arch = QSysInfo::currentCpuArchitecture() == QLatin1String("x86")
+            ? QStringLiteral("32")
+            : QStringLiteral("64");
+        classifierName.replace(QLatin1String("${arch}"), arch);
+    }
+    return classifierName;
 }
 
 LibraryDownload Library::nativeDownloadFor(const QString &osName) const
