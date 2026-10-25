@@ -1612,6 +1612,10 @@ void AppController::mergeInstalledModsMeta()
             row.value(QStringLiteral("projectId")).toString());
         if (it == m_modProjectsById.constEnd())
             continue;
+        // The project title is the real display name: the title stored by
+        // the install is the Modrinth version name, which repeats the
+        // version the small line under it already shows.
+        row.insert(QStringLiteral("title"), it.value().title);
         row.insert(QStringLiteral("iconUrl"), it.value().iconUrl);
         row.insert(QStringLiteral("description"), it.value().description);
         row.insert(QStringLiteral("author"), it.value().author);
