@@ -44,6 +44,7 @@ QVariantList projectsToRows(const QVector<ModrinthProject> &projects)
             { QStringLiteral("title"), project.title },
             { QStringLiteral("description"), project.description },
             { QStringLiteral("author"), project.author },
+            { QStringLiteral("iconUrl"), project.iconUrl },
             { QStringLiteral("downloads"), project.downloads },
         });
     }
@@ -125,23 +126,14 @@ AppController::AppController(QObject *parent)
                 if (m_shaderSearchActive) {
                     m_shaderSearchActive = false;
                     m_shaderSearchRunning = false;
-                    QVariantList results;
-                    for (const ModrinthProject &project : projects) {
-                        results.append(QVariantMap {
-                            { QStringLiteral("id"), project.id },
-                            { QStringLiteral("title"), project.title },
-                            { QStringLiteral("description"), project.description },
-                            { QStringLiteral("author"), project.author },
-                            { QStringLiteral("downloads"), project.downloads },
-                        });
-                    }
-                    m_shaderResults = results;
+                    m_shaderResults = projectsToRows(projects);
                     for (const ModrinthProject &project : projects)
                         m_shaderProjectsById.insert(project.id, project);
                     emit shaderResultsChanged();
-                    setModStatus(results.isEmpty()
+                    setModStatus(m_shaderResults.isEmpty()
                                      ? tr("No shader packs matched the search.")
-                                     : tr("%1 shader pack(s) found.").arg(results.size()));
+                                     : tr("%1 shader pack(s) found.")
+                                           .arg(m_shaderResults.size()));
                     return;
                 }
                 QVariantList results;

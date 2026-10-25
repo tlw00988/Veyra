@@ -159,6 +159,36 @@ ScrollView {
                     RowLayout {
                         id: recoRow
 
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        Item {
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+
+                            Icon {
+                                anchors.fill: parent
+                                visible: !projectIcon1.visible
+                                name: "preferences-desktop-theme"
+                                iconSize: 32
+                                color: theme.textFaint
+                            }
+
+                            Image {
+                                id: projectIcon1
+
+                                anchors.fill: parent
+                                visible: modelData.iconUrl && modelData.iconUrl.length > 0
+                                source: visible ? modelData.iconUrl : ""
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectCrop
+                                mipmap: true
+                            }
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
@@ -252,6 +282,36 @@ ScrollView {
 
                     RowLayout {
                         id: resultRow
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: theme.spaceM
+                        spacing: theme.spaceS
+
+                        Item {
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+
+                            Icon {
+                                anchors.fill: parent
+                                visible: !projectIcon2.visible
+                                name: "preferences-desktop-theme"
+                                iconSize: 32
+                                color: theme.textFaint
+                            }
+
+                            Image {
+                                id: projectIcon2
+
+                                anchors.fill: parent
+                                visible: modelData.iconUrl && modelData.iconUrl.length > 0
+                                source: visible ? modelData.iconUrl : ""
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectCrop
+                                mipmap: true
+                            }
+                        }
 
                         ColumnLayout {
                             Layout.fillWidth: true
