@@ -272,7 +272,14 @@ AppController::AppController(QObject *parent)
                     finalizeInstallPlan();
             });
     connect(m_modrinth, &ModrinthApi::projectsBulkFinished, this,
-            [this](const QVector<ModrinthProject> &projects) {
+            [this](const QString &requestTag, const QVector<ModrinthProject> &projects) {
+                if (requestTag == QLatin1String("installedModsMeta")) {
+                    for (const ModrinthProject &project : projects)
+                        m_modProjectsById.insert(project.id, project);
+                    mergeInstalledModsMeta();
+                    return;
+                }
+                // The install plan resolves the dependency titles.
                 if (m_planProjectsPending.isEmpty())
                     return;
                 for (const ModrinthProject &project : projects)
@@ -318,6 +325,10 @@ AppController::AppController(QObject *parent)
             finishUpdateCheck();
             return;
         }
+        // The metadata of the installed mods is passive as well: a failed
+        // fetch keeps the plain rows (title and version still show).
+        if (request == QLatin1String("installedModsMeta"))
+            return;
         // Recommendations are passive; a failed fetch simply leaves the
         // card empty instead of showing an error.
         if (request == QLatin1String("modRecommendations")) {
@@ -1573,6 +1584,40 @@ void AppController::refreshModsForActiveInstance()
     if (m_installedMods == mods)
         return;
     m_installedMods = mods;
+    emit installedModsChanged();
+
+    // The rows from the index carry the file facts only; the Modrinth
+    // metadata (icon, description, author) is merged from the session
+    // cache and fetched for the projects that are not in it yet.
+    QStringList missing;
+    for (const QVariant &value : std::as_const(m_installedMods)) {
+        const QString projectId = value.toMap().value(QStringLiteral("projectId")).toString();
+        if (projectId.isEmpty() || m_modProjectsById.contains(projectId)
+            || missing.contains(projectId))
+            continue;
+        missing.append(projectId);
+    }
+    if (!missing.isEmpty())
+        m_modrinth->projectsBulk(missing, QStringLiteral("installedModsMeta"));
+}
+
+// Merges the cached Modrinth metadata into the installed rows and shows
+// the enriched list. Rows without a project (a modpack import) or without
+// a reachable project keep their plain form.
+void AppController::mergeInstalledModsMeta()
+{
+    for (QVariant &value : m_installedMods) {
+        QVariantMap row = value.toMap();
+        const auto it = m_modProjectsById.constFind(
+            row.value(QStringLiteral("projectId")).toString());
+        if (it == m_modProjectsById.constEnd())
+            continue;
+        row.insert(QStringLiteral("iconUrl"), it.value().iconUrl);
+        row.insert(QStringLiteral("description"), it.value().description);
+        row.insert(QStringLiteral("author"), it.value().author);
+        row.insert(QStringLiteral("categories"), it.value().categories);
+        value = row;
+    }
     emit installedModsChanged();
 }
 

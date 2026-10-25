@@ -591,17 +591,42 @@ ScrollView {
                         color: index % 2 === 0 ? "transparent" : theme.surfaceAlt
                         radius: theme.radius
 
-                        ColumnLayout {
+                        RowLayout {
                             id: installedColumn
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.margins: theme.spaceM
-                            spacing: 2
+                            spacing: theme.spaceS
 
-                            RowLayout {
+                            Item {
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 40
+
+                                Icon {
+                                    anchors.fill: parent
+                                    visible: !installedIcon.visible
+                                    name: "system-search"
+                                    iconSize: 32
+                                    color: theme.textFaint
+                                }
+
+                                Image {
+                                    id: installedIcon
+
+                                    anchors.fill: parent
+                                    visible: modelData.iconUrl
+                                             && modelData.iconUrl.length > 0
+                                    source: visible ? modelData.iconUrl : ""
+                                    asynchronous: true
+                                    fillMode: Image.PreserveAspectCrop
+                                    mipmap: true
+                                }
+                            }
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: theme.spaceS
+                                spacing: 2
 
                                 Label {
                                     text: modelData.title
@@ -612,20 +637,33 @@ ScrollView {
                                     Layout.fillWidth: true
                                 }
 
-                                AppButton {
-                                    label: qsTr("Remove")
-                                    variant: "destructive"
-                                    onClicked: app.removeMod(modelData.fileName)
+                                Label {
+                                    text: modelData.versionNumber
+                                    font.pointSize: theme.fontSizeSmall
+                                    color: theme.textMuted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    // The Modrinth description when the
+                                    // project is known, the file name
+                                    // otherwise (a modpack import).
+                                    text: modelData.description
+                                          && modelData.description.length > 0
+                                              ? modelData.description
+                                              : modelData.fileName
+                                    font.pointSize: theme.fontSizeSmall
+                                    color: theme.textFaint
+                                    elide: Text.ElideMiddle
                                 }
                             }
 
-                            Label {
-                                Layout.fillWidth: true
-                                text: qsTr("%1 · %2").arg(modelData.versionNumber)
-                                                       .arg(modelData.fileName)
-                                font.pointSize: theme.fontSizeSmall
-                                color: theme.textMuted
-                                elide: Text.ElideMiddle
+                            AppButton {
+                                label: qsTr("Remove")
+                                variant: "destructive"
+                                onClicked: app.removeMod(modelData.fileName)
                             }
                         }
                     }

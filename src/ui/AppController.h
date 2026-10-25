@@ -180,6 +180,7 @@ public:
     Q_INVOKABLE void openDatapackFolder();
 
     QString activeGameDir() const;
+    void mergeInstalledModsMeta();
     void startShaderDownload();
     void cancelShaderInstall();
 
@@ -384,6 +385,8 @@ private:
     // Projects seen this session (search + recommendations), by id: the
     // install button resolves the project it belongs to here.
     QHash<QString, ModrinthProject> m_shaderProjectsById;
+    // Modrinth metadata of installed mods, by project id (session cache).
+    QHash<QString, ModrinthProject> m_modProjectsById;
     bool m_recommendedShadersActive = false;
     bool m_shaderSearchActive = false;
     bool m_shaderSearchRunning = false;

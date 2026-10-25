@@ -46,7 +46,10 @@ public:
     void versionsBulk(const QStringList &versionIds);
 
     // Fetches several project summaries at once for the installation plan.
-    void projectsBulk(const QStringList &projectIds);
+    void projectsBulk(const QStringList &projectIds,
+                      // Distinguishes concurrent bulk queries (the install
+                      // plan, the metadata of the installed mods).
+                      const QString &requestTag = QStringLiteral("projectsBulk"));
 
     // Fetches a single version (used to resolve dependencies).
     void version(const QString &versionId);
@@ -73,7 +76,8 @@ signals:
     void projectVersionsFinished(const QString &projectId, const QVector<ModrinthVersion> &versions);
     void versionFinished(const ModrinthVersion &version);
     void versionsBulkFinished(const QVector<ModrinthVersion> &versions);
-    void projectsBulkFinished(const QVector<ModrinthProject> &projects);
+    void projectsBulkFinished(const QString &requestTag,
+                              const QVector<ModrinthProject> &projects);
     void projectFinished(const ModrinthProject &project);
     // The request names the failed operation ("search", "version:<id>",
     // "projectVersions:<id>", …) so that concurrent consumers can tell their

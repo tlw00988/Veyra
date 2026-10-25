@@ -2419,10 +2419,6 @@
         <translation>删除</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source>No mods yet</source>
         <translation>还没有模组</translation>
     </message>
