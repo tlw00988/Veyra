@@ -2048,6 +2048,14 @@
         <translation type="unfinished">设置</translation>
     </message>
     <message>
+        <source>Content</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Veyra %1</source>
         <translation type="unfinished">Veyra %1</translation>
     </message>

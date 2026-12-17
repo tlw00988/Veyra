@@ -9,6 +9,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QButtonGroup>
 #include <QVariantMap>
 
 class QComboBox;
@@ -88,6 +89,43 @@ public:
 
 private:
     QVBoxLayout *m_layout = nullptr;
+};
+
+// A card with an optional title/subtitle header and trailing actions.
+class SectionCard : public AppCard
+{
+public:
+    explicit SectionCard(const QString &title = QString(), const QString &subtitle = QString(),
+                         QWidget *parent = nullptr);
+    void setHeader(const QString &title, const QString &subtitle = QString());
+    void addHeaderWidget(QWidget *widget, Qt::Alignment alignment = Qt::AlignVCenter);
+    QHBoxLayout *headerActions() const { return m_actions; }
+
+private:
+    QWidget *m_header = nullptr;
+    QLabel *m_title = nullptr;
+    QLabel *m_subtitle = nullptr;
+    QHBoxLayout *m_actions = nullptr;
+};
+
+// A compact segmented tab bar.
+class TabBar : public QFrame
+{
+    Q_OBJECT
+public:
+    explicit TabBar(QWidget *parent = nullptr);
+    int addTab(const QString &text);
+    void setTabText(int index, const QString &text);
+    int currentIndex() const { return m_current; }
+    void setCurrentIndex(int index);
+
+signals:
+    void currentChanged(int index);
+
+private:
+    QList<QPushButton *> m_buttons;
+    QButtonGroup *m_group = nullptr;
+    int m_current = -1;
 };
 
 class AppButton : public QPushButton

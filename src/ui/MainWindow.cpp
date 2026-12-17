@@ -33,16 +33,13 @@ QPushButton *makeSidebarRow(QWidget *parent, IconLabel **outIcon, ElidedLabel **
                             ElidedLabel **outDetail)
 {
     auto *row = new QPushButton(parent);
-    row->setObjectName(QStringLiteral("sidebarRow"));
+    row->setObjectName(QStringLiteral("sidebarItem"));
     row->setCursor(Qt::PointingHandCursor);
-    row->setFixedHeight(46);
+    row->setFixedHeight(48);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    row->setStyleSheet(QStringLiteral(
-        "QPushButton#sidebarRow { background: transparent; border: none; text-align: left; padding: 0; }"
-        "QPushButton#sidebarRow:hover { background: palette(midlight); border-radius: 4px; }"));
     auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(8, 2, 8, 2);
-    layout->setSpacing(8);
+    layout->setContentsMargins(8, 4, 8, 4);
+    layout->setSpacing(9);
     auto *icon = new IconLabel(QStringLiteral("user-identity"), 18, QStringLiteral("muted"), row);
     layout->addWidget(icon);
     auto *column = new QVBoxLayout;
@@ -89,16 +86,16 @@ MainWindow::MainWindow(AppController *app, QWidget *parent)
     // Sidebar.
     auto *sidebar = new QFrame(m_root);
     sidebar->setObjectName(QStringLiteral("sidebar"));
-    sidebar->setFixedWidth(Theme::instance() ? Theme::instance()->sidebarWidth() : 216);
+    sidebar->setFixedWidth(Theme::instance() ? Theme::instance()->sidebarWidth() : 232);
     rootLayout->addWidget(sidebar);
     auto *sideLayout = new QVBoxLayout(sidebar);
-    sideLayout->setContentsMargins(12, 12, 12, 12);
-    sideLayout->setSpacing(4);
+    sideLayout->setContentsMargins(14, 14, 14, 12);
+    sideLayout->setSpacing(2);
 
     auto *brandRow = new QHBoxLayout;
-    brandRow->setContentsMargins(6, 8, 0, 12);
-    brandRow->setSpacing(8);
-    brandRow->addWidget(new IconLabel(QStringLiteral("applications-games"), 26,
+    brandRow->setContentsMargins(6, 6, 0, 14);
+    brandRow->setSpacing(10);
+    brandRow->addWidget(new IconLabel(QStringLiteral("applications-games"), 28,
                                       QStringLiteral("accent"), sidebar));
     auto *brandCol = new QVBoxLayout;
     brandCol->setSpacing(0);
@@ -113,40 +110,64 @@ MainWindow::MainWindow(AppController *app, QWidget *parent)
     brandRow->addLayout(brandCol, 1);
     sideLayout->addLayout(brandRow);
 
-    const QStringList navIcons = {
-        QStringLiteral("go-home"), QStringLiteral("view-grid"), QStringLiteral("system-search"),
-        QStringLiteral("document-import"), QStringLiteral("drive-harddisk"),
-        QStringLiteral("applications-graphics"), QStringLiteral("system-users"),
-        QStringLiteral("settings-configure")
+    struct NavEntry {
+        QString page;
+        QString icon;
+        int section; // 0 = main, 1 = content, 2 = system
     };
-    for (int i = 0; i < m_pageOrder.size(); ++i) {
-        auto *button = new NavButton(QString(), navIcons.value(i), sidebar);
-        const QString page = m_pageOrder.at(i);
+    const QList<NavEntry> navEntries = {
+        { QStringLiteral("overview"), QStringLiteral("go-home"), 0 },
+        { QStringLiteral("instances"), QStringLiteral("view-grid"), 0 },
+        { QStringLiteral("mods"), QStringLiteral("system-search"), 1 },
+        { QStringLiteral("resourcepacks"), QStringLiteral("document-import"), 1 },
+        { QStringLiteral("datapacks"), QStringLiteral("drive-harddisk"), 1 },
+        { QStringLiteral("shaderpacks"), QStringLiteral("applications-graphics"), 1 },
+        { QStringLiteral("accounts"), QStringLiteral("system-users"), 2 },
+        { QStringLiteral("settings"), QStringLiteral("settings-configure"), 2 },
+    };
+    m_navByPage = QList<NavButton *>(m_pageOrder.size(), nullptr);
+    int currentSection = 0;
+    for (const NavEntry &entry : navEntries) {
+        if (entry.section != currentSection) {
+            currentSection = entry.section;
+            auto *caption = makeLabel(QString(), QStringLiteral("faint"), QString(), -1.0, false, sidebar);
+            caption->setObjectName(QStringLiteral("sidebarSection"));
+            sideLayout->addWidget(caption);
+            m_sectionLabels.append(caption);
+        }
+        auto *button = new NavButton(QString(), entry.icon, sidebar);
+        const QString page = entry.page;
         connect(button, &QPushButton::clicked, this, [this, page] { navigate(page); });
         sideLayout->addWidget(button);
-        m_navButtons.append(button);
+        m_navByPage[m_pageOrder.indexOf(page)] = button;
     }
 
     sideLayout->addStretch(1);
-    auto *divider = makeDivider(sidebar);
-    QVBoxLayout *dividerHost = new QVBoxLayout;
-    dividerHost->setContentsMargins(0, 0, 0, 8);
-    dividerHost->addWidget(divider);
-    sideLayout->addLayout(dividerHost);
 
-    m_accountRow = makeSidebarRow(sidebar, &m_accountIcon, &m_accountName, &m_accountDetail);
+    auto *summaryCard = new QFrame(sidebar);
+    summaryCard->setObjectName(QStringLiteral("sidebarCard"));
+    auto *summaryLayout = new QVBoxLayout(summaryCard);
+    summaryLayout->setContentsMargins(4, 4, 4, 4);
+    summaryLayout->setSpacing(0);
+    m_accountRow = makeSidebarRow(summaryCard, &m_accountIcon, &m_accountName, &m_accountDetail);
     connect(m_accountRow, &QPushButton::clicked, this,
             [this] { navigate(QStringLiteral("accounts")); });
-    sideLayout->addWidget(m_accountRow);
-
-    m_javaRow = makeSidebarRow(sidebar, &m_javaIcon, &m_javaSummary, &m_javaCaption);
+    summaryLayout->addWidget(m_accountRow);
+    auto *summaryDivider = makeDivider(summaryCard);
+    summaryDivider->setContentsMargins(8, 0, 8, 0);
+    auto *dividerHost = new QVBoxLayout;
+    dividerHost->setContentsMargins(8, 0, 8, 0);
+    dividerHost->addWidget(summaryDivider);
+    summaryLayout->addLayout(dividerHost);
+    m_javaRow = makeSidebarRow(summaryCard, &m_javaIcon, &m_javaSummary, &m_javaCaption);
     m_javaSummary->setFullText(QString());
     connect(m_javaRow, &QPushButton::clicked, this,
             [this] { navigate(QStringLiteral("settings")); });
-    sideLayout->addWidget(m_javaRow);
+    summaryLayout->addWidget(m_javaRow);
+    sideLayout->addWidget(summaryCard);
 
     m_versionLabel = makeLabel(QString(), QStringLiteral("faint"), QString(), -1.0, false, sidebar);
-    m_versionLabel->setContentsMargins(6, 4, 0, 0);
+    m_versionLabel->setContentsMargins(8, 8, 0, 0);
     sideLayout->addWidget(m_versionLabel);
 
     // Right side: stacked pages + activity bar.
@@ -277,11 +298,13 @@ void MainWindow::navigate(const QString &pageName)
     m_currentPage = pageName;
     const int pageIndex = m_pageOrder.indexOf(pageName);
     m_stack->setCurrentIndex(pageIndex);
-    for (int i = 0; i < m_navButtons.size(); ++i)
-        m_navButtons.at(i)->setSelected(i == pageIndex);
+    for (int i = 0; i < m_navByPage.size(); ++i) {
+        if (NavButton *button = m_navByPage.at(i))
+            button->setSelected(i == pageIndex);
+    }
     // Keep keyboard focus on the active entry so no other nav button looks
     // hovered just because it received the initial focus.
-    if (QWidget *nav = m_navButtons.value(pageIndex))
+    if (NavButton *nav = m_navByPage.value(pageIndex))
         nav->setFocus(Qt::OtherFocusReason);
     m_app->settings()->setLastPage(pageName);
 }
@@ -403,8 +426,13 @@ void MainWindow::retranslateUi()
         tr("Overview"), tr("Instances"), tr("Mods"), tr("Resource packs"),
         tr("Data packs"), tr("Shader packs"), tr("Accounts"), tr("Settings")
     };
-    for (int i = 0; i < m_navButtons.size(); ++i)
-        m_navButtons.at(i)->setText(navLabels.value(i));
+    for (int i = 0; i < m_navByPage.size(); ++i) {
+        if (NavButton *button = m_navByPage.at(i))
+            button->setText(navLabels.value(i));
+    }
+    const QStringList sections = { tr("Content"), tr("System") };
+    for (int i = 0; i < m_sectionLabels.size(); ++i)
+        m_sectionLabels.at(i)->setText(sections.value(i));
     m_versionLabel->setText(tr("Veyra %1").arg(m_app->appVersion()));
     m_profileTitle->setText(tr("Choose a character"));
     m_profileDescription->setText(

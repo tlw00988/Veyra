@@ -21,16 +21,8 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     : QScrollArea(parent)
     , m_app(app)
 {
-    setWidgetResizable(true);
-    setFrameShape(QFrame::NoFrame);
-    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-
-    auto *content = new QWidget;
-    content->setObjectName(QStringLiteral("pageRoot"));
-    auto *layout = new QVBoxLayout(content);
-    layout->setContentsMargins(26, 26, 26, 26);
-    layout->setSpacing(18);
+    QVBoxLayout *layout = nullptr;
+    QWidget *content = UiUtil::setupScrollPage(this, &layout);
 
     m_header = new PageHeader(QString(), QString(), content);
     layout->addWidget(m_header);
@@ -56,13 +48,13 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     auto *activeRow = new QHBoxLayout;
     activeRow->setSpacing(18);
     auto *iconBox = new QFrame(m_activeCard);
-    iconBox->setFixedSize(44, 44);
-    iconBox->setStyleSheet(QStringLiteral("QFrame { background: %1; border: 1px solid %2; border-radius: 4px; }")
+    iconBox->setFixedSize(52, 52);
+    iconBox->setStyleSheet(QStringLiteral("QFrame { background: %1; border: 1px solid %2; border-radius: 10px; }")
                                .arg(Theme::instance() ? Theme::instance()->surfaceAlt().name() : QString(),
                                     Theme::instance() ? Theme::instance()->border().name() : QString()));
     auto *iconLayout = new QVBoxLayout(iconBox);
     iconLayout->setContentsMargins(0, 0, 0, 0);
-    m_activeIcon = new IconLabel(QStringLiteral("applications-games"), 26, QStringLiteral("accent"), iconBox);
+    m_activeIcon = new IconLabel(QStringLiteral("applications-games"), 30, QStringLiteral("accent"), iconBox);
     m_activeIcon->setAlignment(Qt::AlignCenter);
     iconLayout->addWidget(m_activeIcon, 0, Qt::AlignCenter);
     activeRow->addWidget(iconBox, 0, Qt::AlignVCenter);
@@ -71,7 +63,7 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     activeText->setSpacing(3);
     auto *nameRow = new QHBoxLayout;
     nameRow->setSpacing(8);
-    m_activeName = makeLabel(QString(), QStringLiteral("text"), QStringLiteral("demi"), 2.0);
+    m_activeName = makeLabel(QString(), QStringLiteral("text"), QStringLiteral("demi"), 4.0);
     m_activeName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_activePill = new StatusPill(QString(), QStringLiteral("neutral"), QString(), m_activeCard);
     nameRow->addWidget(m_activeName, 1);
@@ -80,6 +72,12 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     m_activeMeta = makeLabel(QString(), QStringLiteral("muted"));
     m_activeMeta->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     activeText->addWidget(m_activeMeta);
+    m_activePath = new ElidedLabel(QString(), Qt::ElideMiddle, m_activeCard);
+    m_activePath->setTone(QStringLiteral("faint"));
+    QFont pathFont = m_activePath->font();
+    pathFont.setPointSizeF(qMax(7.5, QApplication::font().pointSizeF() - 1.0));
+    m_activePath->setFont(pathFont);
+    activeText->addWidget(m_activePath);
     activeRow->addLayout(activeText, 1);
 
     m_launchingLabel = makeLabel(QString(), QStringLiteral("muted"));
@@ -210,8 +208,6 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     layout->addWidget(m_statusLabel);
     layout->addStretch(1);
 
-    setWidget(content);
-
     retranslateUi();
 
     auto *settings = m_app->settings();
@@ -309,6 +305,7 @@ void OverviewPage::refresh()
         m_activeMeta->setText(tr("Minecraft %1 · Last played: %2")
                                   .arg(active.value(QStringLiteral("versionId")).toString(),
                                        lastPlayed.isEmpty() ? tr("never") : lastPlayed));
+        m_activePath->setFullText(active.value(QStringLiteral("gameDir")).toString());
         m_launchingLabel->setVisible(m_app->launching());
         m_stopButton->setVisible(m_app->gameRunning());
         m_playButton->setVisible(!m_app->gameRunning());

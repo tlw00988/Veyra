@@ -68,9 +68,9 @@ public:
     int spaceM() const { return 12; }
     int spaceL() const { return 18; }
     int spaceXl() const { return 26; }
-    int radius() const { return 4; }
-    int controlHeight() const { return 32; }
-    int sidebarWidth() const { return 216; }
+    int radius() const { return 8; }
+    int controlHeight() const { return 34; }
+    int sidebarWidth() const { return 232; }
 
 signals:
     void themeChanged();

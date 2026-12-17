@@ -39,6 +39,7 @@ private:
     QLabel *m_activeName = nullptr;
     StatusPill *m_activePill = nullptr;
     QLabel *m_activeMeta = nullptr;
+    ElidedLabel *m_activePath = nullptr;
     QLabel *m_launchingLabel = nullptr;
     AppButton *m_stopButton = nullptr;
     AppButton *m_playButton = nullptr;

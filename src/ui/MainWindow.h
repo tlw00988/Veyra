@@ -43,14 +43,14 @@ private:
 
     QWidget *m_root = nullptr;
     QStackedWidget *m_stack = nullptr;
-    QList<NavButton *> m_navButtons;
     QStringList m_pageOrder;
     QString m_currentPage = QStringLiteral("overview");
     bool m_allowClose = false;
 
     QLabel *m_brandTitle = nullptr;
     QLabel *m_brandSubtitle = nullptr;
-    QList<QLabel *> m_navLabels;
+    QList<NavButton *> m_navByPage;
+    QList<QLabel *> m_sectionLabels;
 
     QPushButton *m_accountRow = nullptr;
     IconLabel *m_accountIcon = nullptr;

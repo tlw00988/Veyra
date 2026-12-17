@@ -219,16 +219,16 @@ QString buildStyleSheet(const Theme *theme)
                "QLabel[tone=\"warning\"] { color: %10; }\n"
                "QLabel[tone=\"critical\"] { color: %11; }\n"
                "QFrame#sidebar { background: %5; border: none; border-right: 1px solid %17; }\n"
-               "QFrame#appCard { background: %7; border: 1px solid %6; border-radius: 4px; }\n"
-               "QFrame#listRow { background: transparent; border: none; border-radius: 4px; }\n"
+               "QFrame#appCard { background: %7; border: 1px solid %6; border-radius: 8px; }\n"
+               "QFrame#listRow { background: transparent; border: none; border-radius: 6px; }\n"
                "QFrame#listRow[alt=\"true\"] { background: %12; }\n"
                "QFrame#updateRow { background: %13; border: none; border-radius: 4px; }\n"
-               "QFrame#taskCard { background: %7; border: 1px solid %6; border-radius: 4px; }\n"
-               "QFrame#codeBox { background: %12; border: 1px solid %6; border-radius: 4px; }\n"
-               "QFrame#previewBox { background: %12; border: 1px solid %6; border-radius: 4px; }\n"
+               "QFrame#taskCard { background: %7; border: 1px solid %6; border-radius: 8px; }\n"
+               "QFrame#codeBox { background: %2; border: 1px solid %6; border-radius: 6px; }\n"
+               "QFrame#previewBox { background: %2; border: 1px solid %6; border-radius: 6px; }\n"
                "QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit, QTextBrowser {"
-               " background: %12; color: %1; border: 1px solid %6; border-radius: 4px;"
-               " padding: 4px 8px; selection-background-color: %8; selection-color: %14; }\n"
+               " background: %2; color: %1; border: 1px solid %6; border-radius: 6px;"
+               " padding: 6px 10px; selection-background-color: %8; selection-color: %14; }\n"
                "QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,"
                " QTextEdit:focus, QTextBrowser:focus { border: 1px solid %8; }\n"
                "QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled { color: %4; }\n"
@@ -236,12 +236,12 @@ QString buildStyleSheet(const Theme *theme)
                "QComboBox QAbstractItemView { background: %7; color: %1; border: 1px solid %6;"
                " selection-background-color: %8; selection-color: %14; outline: none; }\n"
                "QComboBox QAbstractItemView::item { padding: 4px 8px; min-height: 20px; }\n"
-               "QPushButton#appButton { background: %7; color: %1; border: 1px solid %6;"
-               " border-radius: 4px; padding: 4px 12px; min-height: 24px; min-width: 60px; }\n"
+               "QPushButton#appButton { background: %12; color: %1; border: 1px solid %6;"
+               " border-radius: 6px; padding: 5px 14px; min-height: 22px; min-width: 56px; }\n"
                "QPushButton#appButton:hover { background: %15; }\n"
-               "QPushButton#appButton:pressed { background: %12; }\n"
+               "QPushButton#appButton:pressed { background: %2; }\n"
                "QPushButton#appButton[variant=\"primary\"] { background: %8; color: %14;"
-               " border: 1px solid %8; }\n"
+               " border: 1px solid %8; font-weight: 600; }\n"
                "QPushButton#appButton[variant=\"primary\"]:hover { background: %16; border-color: %16; }\n"
                "QPushButton#appButton[variant=\"destructive\"] { background: transparent;"
                " color: %11; border: 1px solid transparent; }\n"
@@ -258,8 +258,8 @@ QString buildStyleSheet(const Theme *theme)
                " border-color: %6; }\n"
                "QPushButton#appButton:focus { border-color: %8; }\n"
                "QPushButton#navButton { background: transparent; color: %1; border: none;"
-               " border-left: 3px solid transparent; text-align: left; padding: 8px 10px;"
-               " border-radius: 4px; min-height: 20px; }\n"
+               " border-left: 3px solid transparent; text-align: left; padding: 7px 10px;"
+               " border-radius: 6px; min-height: 20px; }\n"
                "QPushButton#navButton:hover, QPushButton#navButton:focus { background: %15; }\n"
                "QPushButton#navButton[selected=\"true\"],"
                " QPushButton#navButton[selected=\"true\"]:focus { background: %13;"
@@ -272,7 +272,7 @@ QString buildStyleSheet(const Theme *theme)
                " text-align: center; color: %1; }\n"
                "QProgressBar::chunk { background: %8; border-radius: 2px; }\n"
                "QListWidget { background: transparent; border: none; outline: none; }\n"
-               "QListWidget::item { border-radius: 4px; padding: 0px; }\n"
+               "QListWidget::item { border-radius: 6px; padding: 0px; }\n"
                "QListWidget::item:hover { background: %15; }\n"
                "QListWidget::item:selected { background: %13; }\n"
                "QDialog { background: %7; }\n"
@@ -293,6 +293,18 @@ QString buildStyleSheet(const Theme *theme)
                "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {"
                " background: transparent; }\n"
                "QAbstractScrollArea::corner { background: transparent; }\n"
+               "QFrame#tabBar { background: %12; border: 1px solid %6; border-radius: 8px; }\n"
+               "QPushButton#tabButton { background: transparent; color: %3; border: none;"
+               " border-radius: 6px; padding: 5px 14px; min-height: 20px; }\n"
+               "QPushButton#tabButton:hover { color: %1; background: %15; }\n"
+               "QPushButton#tabButton:checked { background: %7; color: %1; font-weight: 600;"
+               " border: 1px solid %6; }\n"
+               "QPushButton#tabButton:focus { color: %1; }\n"
+               "QLabel#sidebarSection { color: %4; padding: 10px 8px 2px 8px; }\n"
+               "QFrame#sidebarCard { background: %7; border: 1px solid %6; border-radius: 8px; }\n"
+               "QPushButton#sidebarItem { background: transparent; border: none; border-radius: 6px;"
+               " text-align: left; padding: 0; }\n"
+               "QPushButton#sidebarItem:hover { background: %15; }\n"
                "QToolTip { background: %7; color: %1; border: 1px solid %6; }\n")
                .arg(text, background, textMuted, textFaint, sidebar, border, surface, accent,
                     positive, warning, critical, surfaceAlt, selection, onAccent, hover,
@@ -330,14 +342,26 @@ QWidget *setupScrollPage(QScrollArea *area, QVBoxLayout **outLayout)
     area->setFrameShape(QFrame::NoFrame);
     area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     area->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    auto *content = new QWidget;
-    content->setObjectName(QStringLiteral("pageRoot"));
+    auto *root = new QWidget;
+    root->setObjectName(QStringLiteral("pageRoot"));
+    auto *rootLayout = new QHBoxLayout(root);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
+    auto *content = new QWidget(root);
+    content->setObjectName(QStringLiteral("pageContent"));
+    content->setMaximumWidth(1160);
+    content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto *layout = new QVBoxLayout(content);
-    layout->setContentsMargins(26, 26, 26, 26);
-    layout->setSpacing(18);
+    layout->setContentsMargins(32, 28, 32, 32);
+    layout->setSpacing(20);
+    // Give the content a much larger stretch than the side spacers so it fills
+    // the viewport up to its maximum width and is then centered.
+    rootLayout->addStretch(1);
+    rootLayout->addWidget(content, 100);
+    rootLayout->addStretch(1);
     if (outLayout)
         *outLayout = layout;
-    area->setWidget(content);
+    area->setWidget(root);
     return content;
 }
 
@@ -461,6 +485,96 @@ AppCard::AppCard(QWidget *parent)
     m_layout = new QVBoxLayout(this);
     m_layout->setContentsMargins(18, 18, 18, 18);
     m_layout->setSpacing(12);
+}
+
+// ---- SectionCard ----
+
+SectionCard::SectionCard(const QString &title, const QString &subtitle, QWidget *parent)
+    : AppCard(parent)
+{
+    body()->setSpacing(12);
+    m_header = new QWidget(this);
+    auto *layout = new QHBoxLayout(m_header);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(12);
+    auto *textColumn = new QVBoxLayout;
+    textColumn->setSpacing(2);
+    m_title = makeHeadingLabel(QString(), m_header, 3.0);
+    m_subtitle = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true, m_header);
+    textColumn->addWidget(m_title);
+    textColumn->addWidget(m_subtitle);
+    layout->addLayout(textColumn, 1);
+    m_actions = new QHBoxLayout;
+    m_actions->setSpacing(8);
+    layout->addLayout(m_actions, 0);
+    body()->addWidget(m_header);
+    setHeader(title, subtitle);
+}
+
+void SectionCard::setHeader(const QString &title, const QString &subtitle)
+{
+    m_title->setText(title);
+    m_title->setVisible(!title.isEmpty());
+    m_subtitle->setText(subtitle);
+    m_subtitle->setVisible(!subtitle.isEmpty());
+    m_header->setVisible(!title.isEmpty() || !subtitle.isEmpty() || m_actions->count() > 0);
+}
+
+void SectionCard::addHeaderWidget(QWidget *widget, Qt::Alignment alignment)
+{
+    m_actions->addWidget(widget, 0, alignment);
+    m_header->setVisible(true);
+}
+
+// ---- TabBar ----
+
+TabBar::TabBar(QWidget *parent)
+    : QFrame(parent)
+{
+    setObjectName(QStringLiteral("tabBar"));
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins(3, 3, 3, 3);
+    layout->setSpacing(2);
+    m_group = new QButtonGroup(this);
+    m_group->setExclusive(true);
+    QObject::connect(m_group, &QButtonGroup::idClicked, this, [this](int index) {
+        if (m_current == index)
+            return;
+        setCurrentIndex(index);
+        emit currentChanged(index);
+    });
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+}
+
+int TabBar::addTab(const QString &text)
+{
+    auto *button = new QPushButton(text, this);
+    button->setObjectName(QStringLiteral("tabButton"));
+    button->setCheckable(true);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFocusPolicy(Qt::StrongFocus);
+    const int index = m_buttons.size();
+    m_buttons.append(button);
+    m_group->addButton(button, index);
+    static_cast<QHBoxLayout *>(layout())->addWidget(button);
+    if (m_current < 0)
+        setCurrentIndex(0);
+    return index;
+}
+
+void TabBar::setTabText(int index, const QString &text)
+{
+    if (QPushButton *button = m_buttons.value(index))
+        button->setText(text);
+}
+
+void TabBar::setCurrentIndex(int index)
+{
+    if (index < 0 || index >= m_buttons.size())
+        return;
+    m_current = index;
+    for (int i = 0; i < m_buttons.size(); ++i)
+        m_buttons.at(i)->setChecked(i == index);
 }
 
 // ---- AppButton ----
@@ -612,11 +726,11 @@ void StatusPill::applyTheme()
 
     if (m_tone == QLatin1String("neutral")) {
         setStyleSheet(QStringLiteral("QFrame#statusPill { background: %1; border: 1px solid %2;"
-                                     " border-radius: 3px; }")
+                                     " border-radius: 9px; }")
                           .arg(theme->surfaceAlt().name(), theme->border().name()));
     } else {
         setStyleSheet(QStringLiteral("QFrame#statusPill { background: %1; border: 1px solid %2;"
-                                     " border-radius: 3px; }")
+                                     " border-radius: 9px; }")
                           .arg(UiUtil::alphaColor(accent, theme->isDark() ? 0.16 : 0.09),
                                UiUtil::alphaColor(accent, 0.35)));
     }
@@ -637,7 +751,7 @@ MessageBanner::MessageBanner(const QString &tone, QWidget *parent)
 {
     setObjectName(QStringLiteral("messageBanner"));
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setContentsMargins(12, 9, 12, 9);
     layout->setSpacing(8);
     m_icon = new IconLabel(QStringLiteral("dialog-error"), 18, QStringLiteral("critical"), this);
     m_icon->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
@@ -1224,8 +1338,8 @@ AppDialog::AppDialog(const QString &title, QWidget *parent)
     setModal(true);
     setWindowTitle(title);
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(18, 18, 18, 18);
-    outer->setSpacing(12);
+    outer->setContentsMargins(22, 20, 22, 20);
+    outer->setSpacing(14);
     m_title = makeHeadingLabel(title, this, 4.0);
     outer->addWidget(m_title);
     m_body = new QVBoxLayout;
