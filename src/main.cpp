@@ -2,23 +2,20 @@
 #include "core/Proxy.h"
 #include "core/auth/AccountManager.h"
 #include "ui/AppController.h"
-#include "ui/IconImageProvider.h"
+#include "ui/MainWindow.h"
 #include "ui/StartMenuShortcut.h"
 #include "ui/Theme.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QIcon>
 #include <QImage>
 #include <QMetaObject>
 #include <QNetworkProxy>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickStyle>
+#include <QPixmap>
 #include <QStandardPaths>
-#include <QQuickWindow>
 #include <QTimer>
 
 #include <QUrl>
@@ -81,7 +78,7 @@ int main(int argc, char *argv[])
         freopen("CONERR$", "w", stderr);
     }
 #endif
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     // Terminal output gets a stamp: most of the launcher's INFO messages end
     // up without a category, so a plain "[hh:mm:ss] message" reads best.
     qSetMessagePattern(QStringLiteral("[%{time hh:mm:ss}] %{message}"));
@@ -89,8 +86,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(QStringLiteral("veyra.local"));
     QCoreApplication::setApplicationName(QStringLiteral("veyra"));
     QCoreApplication::setApplicationVersion(QStringLiteral(VEYRA_VERSION));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Veyra Launcher"));
-    QGuiApplication::setDesktopFileName(QStringLiteral("veyra"));
+    QApplication::setApplicationDisplayName(QStringLiteral("Veyra Launcher"));
+    QApplication::setDesktopFileName(QStringLiteral("veyra"));
 
     // The proxy of the environment (http_proxy / https_proxy / all_proxy) is
     // used for every download of the launcher.
@@ -122,21 +119,13 @@ int main(int argc, char *argv[])
 #endif
     if (QIcon::themeName().isEmpty())
         QIcon::setThemeName(QStringLiteral("breeze"));
-    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("applications-games")));
+    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("applications-games")));
 #if defined(Q_OS_WIN)
     // A Start Menu entry is the Windows equivalent of the XDG desktop entry.
     StartMenuShortcut::ensure();
 #else
     ensureDesktopEntry();
 #endif
-
-    // The style stays whatever the Qt environment picks (the default style
-    // respects the desktop integration of the platform).
-    qInfo().noquote() << QStringLiteral("Quick Controls style: %1 (from %2)")
-                             .arg(QQuickStyle::name(),
-                                  qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE").isEmpty()
-                                      ? QStringLiteral("default")
-                                      : QStringLiteral("QT_QUICK_CONTROLS_STYLE"));
 
     const QString dataDir = Paths::ensureDataDirs();
     if (dataDir.isEmpty())
@@ -181,60 +170,34 @@ int main(int argc, char *argv[])
         });
     }
 
-    // The translation has to be installed before the engine is created: since
-    // Qt 6 the QML engine only registers the translators that are already
-    // installed in the application, and it needs them to retranslate the
-    // bindings when the language changes.
+    // The translation has to be installed before the main window is created.
     controller.applyUiLanguage();
 
-    QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("breeze"), new IconImageProvider);
-    engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
-    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
-
-    QObject::connect(
-        &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
-        [](const QUrl &url) { qWarning("QML object creation failed: %s", qPrintable(url.toString())); },
-        Qt::QueuedConnection);
-    QObject::connect(
-        &engine, &QQmlApplicationEngine::warnings, &app,
-        [](const QList<QQmlError> &warnings) {
-            for (const QQmlError &warning : warnings)
-                qWarning("QML warning: %s", qPrintable(warning.toString()));
-        });
-
-    // Give the controller the engine so that it can retranslate the QML.
-    controller.applyUiLanguage(&engine);
-
-    engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
-    if (engine.rootObjects().isEmpty()) {
-        qWarning("Veyra could not create its main window.");
-        return 1;
-    }
+    MainWindow window(&controller);
+    window.show();
 
     // Development aid for smoke tests and screenshots in headless environments.
     const QString screenshotPath = qEnvironmentVariable("VEYRA_SCREENSHOT");
     if (!screenshotPath.isEmpty()) {
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         const QString size = qEnvironmentVariable("VEYRA_SCREENSHOT_SIZE");
-        if (window && !size.isEmpty()) {
+        if (!size.isEmpty()) {
             const QStringList parts = size.split(QLatin1Char('x'));
             if (parts.size() == 2)
-                window->resize(parts.at(0).toInt(), parts.at(1).toInt());
+                window.resize(parts.at(0).toInt(), parts.at(1).toInt());
         }
         // Optionally open a dialog before the screenshot is taken.
         const QString dialog = qEnvironmentVariable("VEYRA_SCREENSHOT_DIALOG");
-        if (!dialog.isEmpty() && window) {
-            QTimer::singleShot(300, &app, [window, dialog] {
-                QMetaObject::invokeMethod(window, "openDialog", Q_ARG(QVariant, dialog));
+        if (!dialog.isEmpty()) {
+            QTimer::singleShot(300, &app, [&window, dialog] {
+                window.openDialog(dialog);
             });
         }
 
         // Optionally switch to a page before the screenshot is taken.
         const QString page = qEnvironmentVariable("VEYRA_SCREENSHOT_PAGE");
-        if (!page.isEmpty() && window) {
-            QTimer::singleShot(300, &app, [window, page] {
-                QMetaObject::invokeMethod(window, "navigate", Q_ARG(QVariant, page));
+        if (!page.isEmpty()) {
+            QTimer::singleShot(300, &app, [&window, page] {
+                window.navigate(page);
             });
         }
 
@@ -248,10 +211,9 @@ int main(int argc, char *argv[])
 
         // Optionally open the install dialog with a loader type.
         const QString installLoader = qEnvironmentVariable("VEYRA_SCREENSHOT_INSTALL_LOADER");
-        if (!installLoader.isEmpty() && window) {
-            QTimer::singleShot(300, &app, [window, installLoader] {
-                QMetaObject::invokeMethod(window, "openInstallDialogWith",
-                                          Q_ARG(QVariant, installLoader));
+        if (!installLoader.isEmpty()) {
+            QTimer::singleShot(300, &app, [&window, installLoader] {
+                window.openInstallDialogWith(installLoader);
             });
         }
 
@@ -266,7 +228,7 @@ int main(int argc, char *argv[])
         // Optionally build an installation plan: the versions of the project
         // are fetched first, the plan uses the newest one of them.
         const QString plan = qEnvironmentVariable("VEYRA_SCREENSHOT_PLAN");
-        if (!plan.isEmpty() && window) {
+        if (!plan.isEmpty()) {
             QTimer::singleShot(300, &app, [&controller, plan] {
                 controller.showModVersions(plan);
             });
@@ -367,12 +329,10 @@ int main(int argc, char *argv[])
         // The delay lets the screenshot catch a running download.
         const QString delayText = qEnvironmentVariable("VEYRA_SCREENSHOT_DELAY_MS");
         const int delay = delayText.isEmpty() ? 6000 : delayText.toInt();
-        QTimer::singleShot(delay, &app, [&app, window, screenshotPath] {
-            if (window) {
-                const QImage image = window->grabWindow();
-                if (!image.save(screenshotPath))
-                    qWarning("Could not save screenshot to %s", qPrintable(screenshotPath));
-            }
+        QTimer::singleShot(delay, &app, [&app, &window, screenshotPath] {
+            const QPixmap pixmap = window.grab();
+            if (!pixmap.save(screenshotPath))
+                qWarning("Could not save screenshot to %s", qPrintable(screenshotPath));
             app.quit();
         });
     }

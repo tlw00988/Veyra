@@ -40,6 +40,7 @@ class Theme : public QObject
 
 public:
     explicit Theme(QObject *parent = nullptr);
+    static Theme *instance() { return s_instance; }
 
     bool isDark() const { return m_dark; }
     QColor background() const { return m_background; }
@@ -79,6 +80,7 @@ protected:
 
 private:
     void rebuild();
+    static Theme *s_instance;
 
     QFileSystemWatcher *m_configWatcher = nullptr;
     bool m_dark = false;

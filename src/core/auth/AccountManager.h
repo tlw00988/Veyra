@@ -133,7 +133,7 @@ public:
     void refreshStatus();
     Q_INVOKABLE bool removeAccount(const QString &id);
 
-    // Used by AppController before launching. Tokens are never exposed to QML.
+    // Used by AppController before launching. Tokens are never exposed to the UI.
     void prepareLaunch(const QString &clientId, const QString &tenant = QString());
 
     // The session of the account that is selected now.

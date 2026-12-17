@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QScrollArea>
+
+class AppController;
+class AppButton;
+class AppCard;
+class EmptyState;
+class PageHeader;
+class QLabel;
+class QLineEdit;
+class QVBoxLayout;
+
+class ShaderPacksPage : public QScrollArea
+{
+    Q_OBJECT
+public:
+    explicit ShaderPacksPage(AppController *app, QWidget *parent = nullptr);
+    void retranslateUi();
+
+signals:
+    void navigateRequested(const QString &pageName);
+
+private:
+    void refresh();
+    void rebuildInstalled();
+    void rebuildProjectList(QVBoxLayout *layout, QWidget *parent, const QVariantList &items);
+    QWidget *makeProjectRow(const QVariantMap &data, QWidget *parent);
+
+    AppController *m_app = nullptr;
+    PageHeader *m_header = nullptr;
+    AppCard *m_instanceCard = nullptr;
+    QLabel *m_instanceName = nullptr;
+    AppButton *m_importButton = nullptr;
+    AppButton *m_folderButton = nullptr;
+    AppCard *m_installedCard = nullptr;
+    QLabel *m_installedTitle = nullptr;
+    QVBoxLayout *m_installedLayout = nullptr;
+    QLabel *m_noInstalled = nullptr;
+    AppCard *m_recommendedCard = nullptr;
+    QLabel *m_recommendedTitle = nullptr;
+    QLabel *m_recommendedSubtitle = nullptr;
+    QVBoxLayout *m_recommendedLayout = nullptr;
+    AppCard *m_searchCard = nullptr;
+    QLineEdit *m_searchField = nullptr;
+    AppButton *m_searchButton = nullptr;
+    AppCard *m_resultsCard = nullptr;
+    QLabel *m_resultsTitle = nullptr;
+    QVBoxLayout *m_resultsLayout = nullptr;
+    EmptyState *m_empty = nullptr;
+};

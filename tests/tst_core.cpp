@@ -2314,8 +2314,8 @@ void TestCore::chineseTranslation()
         QSKIP("The compiled Chinese translation was not found.");
     }
 
-    // A QML string and a core string are both translated.
-    QCOMPARE(translator.translate("Main", "Overview"), QStringLiteral("概览"));
+    // A UI string and a core string are both translated.
+    QCOMPARE(translator.translate("MainWindow", "Overview"), QStringLiteral("概览"));
     QCOMPARE(translator.translate("AppController", "Minecraft is running."),
              QStringLiteral("Minecraft 正在运行。"));
     QCOMPARE(translator.translate("AccountManager", "Signed out."), QStringLiteral("已退出登录。"));
@@ -2790,7 +2790,7 @@ void TestCore::byteFormatting()
 }
 
 // The markdown of a Modrinth project page: headings, links and tables. The
-// rich text of the QML views cannot draw tables, so both conversions turn
+// rich text of the text views cannot draw tables, so both conversions turn
 // them into readable rows instead.
 void TestCore::markdownConversions()
 {

@@ -323,14 +323,6 @@
         <translation>用浏览器登录</translation>
     </message>
     <message>
-        <source>%1 · %2 · %3</source>
-        <translation>%1 · %2 · %3</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source>Third party account</source>
         <translation>第三方账号</translation>
     </message>
@@ -1092,20 +1084,12 @@
         <translation>还没有世界</translation>
     </message>
     <message>
-        <source>No data packs</source>
-        <translation>还没有数据包</translation>
-    </message>
-    <message>
         <source>Select an instance to manage its data packs.</source>
         <translation>选择一个实例以管理其数据包。</translation>
     </message>
     <message>
         <source>The worlds of the instance appear here once it has been started once.</source>
         <translation>实例启动过一次后，其世界会显示在这里。</translation>
-    </message>
-    <message>
-        <source>Import a data pack or drop it into the datapacks folder of the world.</source>
-        <translation>导入一个数据包，或将其放入世界的 datapacks 文件夹。</translation>
     </message>
     <message>
         <source>Select a data pack</source>
@@ -1411,24 +1395,12 @@
         <translation>下载一个官方 Minecraft 版本即可创建实例。每个实例都有独立的库、资源和游戏目录。</translation>
     </message>
     <message>
-        <source>Installed instances</source>
-        <translation>已安装的实例</translation>
-    </message>
-    <message>
-        <source>Select an instance</source>
-        <translation>选择一个实例</translation>
-    </message>
-    <message>
         <source>Minecraft %1 · %2</source>
         <translation>Minecraft %1 · %2</translation>
     </message>
     <message>
         <source>never played</source>
         <translation>从未游玩</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>停止</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -1441,6 +1413,62 @@
     <message>
         <source>Jump into…</source>
         <translation>直接进入…</translation>
+    </message>
+    <message>
+        <source>World</source>
+        <translation type="unfinished">世界</translation>
+    </message>
+    <message>
+        <source>The folder name of the save below saves/, for example &quot;New World&quot;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Jump into a multiplayer server instead, for example mc.example.com.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pack name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shown in the Modrinth launcher and on import.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pack version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The version of the pack itself, not of Minecraft.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the .mrpack is written.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Modpack file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>You can also drag a .mrpack file onto this page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave empty to use the name of the modpack.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Modpack instance</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Open folder</source>
@@ -1551,10 +1579,6 @@
         <translation>愚人节版本</translation>
     </message>
     <message>
-        <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang&apos;s metadata.</source>
-        <translation>Veyra 会下载官方客户端、库、资源和原生库，然后按 Mojang 的元数据逐一校验。</translation>
-    </message>
-    <message>
         <source>Version</source>
         <translation>版本</translation>
     </message>
@@ -1565,10 +1589,6 @@
     <message>
         <source>The official version list has not been loaded yet.</source>
         <translation>尚未加载官方版本列表。</translation>
-    </message>
-    <message>
-        <source>No versions available</source>
-        <translation>没有可用版本</translation>
     </message>
     <message>
         <source>Refresh list</source>
@@ -1643,32 +1663,8 @@
         <translation>直接进入</translation>
     </message>
     <message>
-        <source>Skip the Minecraft title screen (1.20 and newer). Fill in one of the two fields; leave both empty for a normal launch.</source>
-        <translation>跳过 Minecraft 标题界面（1.20 及以上）。填写任意一项；两项都留空则为正常启动。</translation>
-    </message>
-    <message>
-        <source>World</source>
-        <translation>世界</translation>
-    </message>
-    <message>
-        <source>The folder name of the save below saves/, for example &quot;New World&quot;.</source>
-        <translation>saves/ 下存档的文件夹名，例如 &quot;New World&quot;。</translation>
-    </message>
-    <message>
         <source>Save folder name</source>
         <translation>存档文件夹名</translation>
-    </message>
-    <message>
-        <source>Server address</source>
-        <translation>服务器地址</translation>
-    </message>
-    <message>
-        <source>Jump into a multiplayer server instead, for example mc.example.com.</source>
-        <translation>也可以直接进入多人服务器，例如 mc.example.com。</translation>
-    </message>
-    <message>
-        <source>mc.example.com</source>
-        <translation>mc.example.com</translation>
     </message>
     <message>
         <source>Start</source>
@@ -1677,34 +1673,6 @@
     <message>
         <source>Export as Modrinth modpack</source>
         <translation>导出为 Modrinth 整合包</translation>
-    </message>
-    <message>
-        <source>The mods that Modrinth knows are stored as downloads: the pack stays small and the files are hash-verified on import. Only the configuration and unknown mods are packed in. Worlds and logs never travel.</source>
-        <translation>Modrinth 认识的模组以下载引用保存：整合包保持小巧，导入时逐文件哈希校验。只有配置和不认识的模组会被打包。存档与日志不会带上。</translation>
-    </message>
-    <message>
-        <source>Pack name</source>
-        <translation>整合包名称</translation>
-    </message>
-    <message>
-        <source>Shown in the Modrinth launcher and on import.</source>
-        <translation>显示在 Modrinth 启动器和导入时。</translation>
-    </message>
-    <message>
-        <source>Pack version</source>
-        <translation>整合包版本</translation>
-    </message>
-    <message>
-        <source>The version of the pack itself, not of Minecraft.</source>
-        <translation>整合包自身的版本号，不是 Minecraft 版本。</translation>
-    </message>
-    <message>
-        <source>File</source>
-        <translation>文件</translation>
-    </message>
-    <message>
-        <source>Where the .mrpack is written.</source>
-        <translation>.mrpack 写入的位置。</translation>
     </message>
     <message>
         <source>Save the modpack</source>
@@ -1723,32 +1691,8 @@
         <translation>导入整合包</translation>
     </message>
     <message>
-        <source>Modrinth modpacks (.mrpack) are imported with their Minecraft version, their mod loader and all mod files. The files are verified against the hashes of the pack.</source>
-        <translation>导入 Modrinth 整合包（.mrpack）时，会一并安装其 Minecraft 版本、模组加载器和所有模组文件，并按整合包中的哈希校验文件。</translation>
-    </message>
-    <message>
-        <source>Modpack file</source>
-        <translation>整合包文件</translation>
-    </message>
-    <message>
-        <source>You can also drag a .mrpack file onto this page.</source>
-        <translation>也可以把 .mrpack 文件拖到本页面上。</translation>
-    </message>
-    <message>
-        <source>.mrpack path</source>
-        <translation>.mrpack 路径</translation>
-    </message>
-    <message>
         <source>Browse…</source>
         <translation>浏览…</translation>
-    </message>
-    <message>
-        <source>Leave empty to use the name of the modpack.</source>
-        <translation>留空则使用整合包自身的名称。</translation>
-    </message>
-    <message>
-        <source>Modpack instance</source>
-        <translation>整合包实例</translation>
     </message>
     <message>
         <source>Import</source>
@@ -1787,20 +1731,12 @@
         <translation>游戏目录、模组和加载器会被写入一个 ZIP 压缩包，之后可以再次导入。</translation>
     </message>
     <message>
-        <source>/path/to/instance.zip</source>
-        <translation>/path/to/instance.zip</translation>
-    </message>
-    <message>
         <source>Save the instance</source>
         <translation>保存实例</translation>
     </message>
     <message>
         <source>Veyra instance (*.veyra-instance.zip)</source>
         <translation>Veyra 实例 (*.veyra-instance.zip)</translation>
-    </message>
-    <message>
-        <source>/path/to/instance.veyra-instance.zip</source>
-        <translation>/path/to/instance.veyra-instance.zip</translation>
     </message>
     <message>
         <source>Select an instance archive</source>
@@ -2006,126 +1942,130 @@
     </message>
 </context>
 <context>
-    <name>Main</name>
+    <name>MainWindow</name>
     <message>
         <source>Veyra Launcher</source>
-        <translation>Veyra 启动器</translation>
-    </message>
-    <message>
-        <source>Veyra</source>
-        <translation>Veyra</translation>
-    </message>
-    <message>
-        <source>Launcher</source>
-        <translation>启动器</translation>
-    </message>
-    <message>
-        <source>Overview</source>
-        <translation>概览</translation>
-    </message>
-    <message>
-        <source>Instances</source>
-        <translation>实例</translation>
-    </message>
-    <message>
-        <source>Mods</source>
-        <translation>模组</translation>
-    </message>
-    <message>
-        <source>Resource packs</source>
-        <translation>资源包</translation>
-    </message>
-    <message>
-        <source>Data packs</source>
-        <translation>数据包</translation>
-    </message>
-    <message>
-        <source>Shader packs</source>
-        <translation>光影包</translation>
-    </message>
-    <message>
-        <source>Accounts</source>
-        <translation>账号</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>设置</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>未登录</translation>
-    </message>
-    <message>
-        <source>Offline session</source>
-        <translation>离线会话</translation>
-    </message>
-    <message>
-        <source>Java Edition verified</source>
-        <translation>已验证 Java 版</translation>
-    </message>
-    <message>
-        <source>Ownership not verified</source>
-        <translation>未验证权益</translation>
-    </message>
-    <message>
-        <source>Microsoft account</source>
-        <translation>微软账号</translation>
-    </message>
-    <message>
-        <source>Java runtime</source>
-        <translation>Java 运行时</translation>
-    </message>
-    <message>
-        <source>Veyra %1</source>
-        <translation>Veyra %1</translation>
+        <translation type="unfinished">Veyra 启动器</translation>
     </message>
     <message>
         <source>Minecraft is running</source>
-        <translation>Minecraft 正在运行</translation>
+        <translation type="unfinished">Minecraft 正在运行</translation>
     </message>
     <message>
         <source>Installation in progress</source>
-        <translation>正在安装</translation>
+        <translation type="unfinished">正在安装</translation>
     </message>
     <message>
         <source>Closing Veyra will stop the Minecraft process. Quit anyway?</source>
-        <translation>关闭 Veyra 会停止 Minecraft 进程，仍要退出吗？</translation>
+        <translation type="unfinished">关闭 Veyra 会停止 Minecraft 进程，仍要退出吗？</translation>
     </message>
     <message>
         <source>Closing Veyra will cancel the current installation. Quit anyway?</source>
-        <translation>关闭 Veyra 会取消当前安装，仍要退出吗？</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
+        <translation type="unfinished">关闭 Veyra 会取消当前安装，仍要退出吗？</translation>
     </message>
     <message>
         <source>Stop game and quit</source>
-        <translation>停止游戏并退出</translation>
+        <translation type="unfinished">停止游戏并退出</translation>
     </message>
     <message>
         <source>Cancel installation and quit</source>
-        <translation>取消安装并退出</translation>
-    </message>
-    <message>
-        <source>Choose a character</source>
-        <translation>选择角色</translation>
-    </message>
-    <message>
-        <source>The account has several characters. Choose the one that should be used.</source>
-        <translation>该账号有多个角色，请选择要使用的角色。</translation>
+        <translation type="unfinished">取消安装并退出</translation>
     </message>
     <message>
         <source>Use</source>
-        <translation>使用</translation>
+        <translation type="unfinished">使用</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation type="unfinished">未登录</translation>
+    </message>
+    <message>
+        <source>Microsoft account</source>
+        <translation type="unfinished">微软账号</translation>
+    </message>
+    <message>
+        <source>Offline session</source>
+        <translation type="unfinished">离线会话</translation>
     </message>
     <message>
         <source>Yggdrasil</source>
-        <translation>Yggdrasil</translation>
+        <translation type="unfinished">Yggdrasil</translation>
     </message>
     <message>
         <source>Third party account</source>
-        <translation>第三方账号</translation>
+        <translation type="unfinished">第三方账号</translation>
+    </message>
+    <message>
+        <source>Java Edition verified</source>
+        <translation type="unfinished">已验证 Java 版</translation>
+    </message>
+    <message>
+        <source>Ownership not verified</source>
+        <translation type="unfinished">未验证权益</translation>
+    </message>
+    <message>
+        <source>Java runtime</source>
+        <translation type="unfinished">Java 运行时</translation>
+    </message>
+    <message>
+        <source>Veyra</source>
+        <translation type="unfinished">Veyra</translation>
+    </message>
+    <message>
+        <source>Launcher</source>
+        <translation type="unfinished">启动器</translation>
+    </message>
+    <message>
+        <source>Overview</source>
+        <translation type="unfinished">概览</translation>
+    </message>
+    <message>
+        <source>Instances</source>
+        <translation type="unfinished">实例</translation>
+    </message>
+    <message>
+        <source>Mods</source>
+        <translation type="unfinished">模组</translation>
+    </message>
+    <message>
+        <source>Resource packs</source>
+        <translation type="unfinished">资源包</translation>
+    </message>
+    <message>
+        <source>Data packs</source>
+        <translation type="unfinished">数据包</translation>
+    </message>
+    <message>
+        <source>Shader packs</source>
+        <translation type="unfinished">光影包</translation>
+    </message>
+    <message>
+        <source>Accounts</source>
+        <translation type="unfinished">账号</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation type="unfinished">设置</translation>
+    </message>
+    <message>
+        <source>Veyra %1</source>
+        <translation type="unfinished">Veyra %1</translation>
+    </message>
+    <message>
+        <source>Choose a character</source>
+        <translation type="unfinished">选择角色</translation>
+    </message>
+    <message>
+        <source>The account has several characters. Choose the one that should be used.</source>
+        <translation type="unfinished">该账号有多个角色，请选择要使用的角色。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished">取消</translation>
+    </message>
+    <message>
+        <source>Close Veyra?</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -2467,16 +2407,16 @@
         <translation>移除加载器不会删除已安装的模组。没有对应的加载器它们无法被加载，请一并移除。</translation>
     </message>
     <message>
+        <source>Mod details</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No instance</source>
         <translation>未选择实例</translation>
     </message>
     <message>
         <source>Minecraft %1</source>
         <translation>Minecraft %1</translation>
-    </message>
-    <message>
-        <source>%1 %2</source>
-        <translation>%1 %2</translation>
     </message>
     <message>
         <source>No loader</source>
@@ -2529,6 +2469,10 @@
     <message>
         <source>Search results</source>
         <translation>搜索结果</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation type="unfinished">处理中…</translation>
     </message>
     <message>
         <source>Details</source>
@@ -2676,10 +2620,6 @@
     <message>
         <source>Open log</source>
         <translation>打开日志</translation>
-    </message>
-    <message>
-        <source>%1 — %2</source>
-        <translation>%1 — %2</translation>
     </message>
     <message>
         <source>Show details</source>
@@ -3059,6 +2999,10 @@
         <translation>OAuth 客户端 ID</translation>
     </message>
     <message>
+        <source>Linux-first, Qt 6 / Qt Widgets desktop application</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Environment override is active.</source>
         <translation>环境变量覆盖已生效。</translation>
     </message>
@@ -3117,10 +3061,6 @@
     <message>
         <source>Platform</source>
         <translation>平台</translation>
-    </message>
-    <message>
-        <source>Linux-first, Qt 6 / QML desktop application</source>
-        <translation>以 Linux 为主、使用 Qt 6 / QML 的桌面应用</translation>
     </message>
     <message>
         <source>Current limitations: Java runtimes are not downloaded automatically; only official Mojang metadata is supported; mod loaders are not managed yet; Microsoft sign-in requires your own Azure client ID.</source>

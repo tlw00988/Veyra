@@ -14,10 +14,9 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QDesktopServices>
 #include <QLocale>
-#include <QQmlEngine>
 #include <QRegularExpression>
 #include <QDir>
 #include <QFile>
@@ -31,7 +30,7 @@
 
 
 // The GitHub markdown of a project page is turned into text and HTML by
-// core/Format (the rich text of QML cannot draw tables, Format keeps them
+// core/Format (QTextBrowser cannot draw tables, Format keeps them
 // readable as plain rows).
 
 
@@ -1701,13 +1700,10 @@ void AppController::setUiLanguage(const QString &language)
     emit uiLanguageChanged();
 }
 
-void AppController::applyUiLanguage(QQmlEngine *engine)
+void AppController::applyUiLanguage()
 {
-    if (engine)
-        m_engine = engine;
-
     if (m_translator) {
-        m_translator->load(QString());
+        (void)m_translator->load(QString());
         QCoreApplication::removeTranslator(m_translator);
     }
 
@@ -1728,12 +1724,8 @@ void AppController::applyUiLanguage(QQmlEngine *engine)
         }
     }
 
-    if (loaded) {
-        // Since Qt 6 the QML engine uses the translators of the application.
+    if (loaded)
         QCoreApplication::installTranslator(m_translator);
-        if (m_engine)
-            m_engine->retranslate();
-    }
     m_accounts->refreshTexts();
     emit uiLanguageChanged();
 }
@@ -1747,7 +1739,7 @@ void AppController::copyText(const QString &text)
 {
     if (text.isEmpty())
         return;
-    QGuiApplication::clipboard()->setText(text);
+    QApplication::clipboard()->setText(text);
     setModStatus(tr("Copied to the clipboard."));
 }
 

@@ -5,11 +5,13 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFont>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QPalette>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
+
+Theme *Theme::s_instance = nullptr;
 
 namespace {
 
@@ -53,10 +55,11 @@ QColor blend(const QColor &first, const QColor &second, int secondPercent)
 Theme::Theme(QObject *parent)
     : QObject(parent)
 {
+    s_instance = this;
     if (auto *hints = QGuiApplication::styleHints()) {
         connect(hints, &QStyleHints::colorSchemeChanged, this, [this] { rebuild(); });
     }
-    qGuiApp->installEventFilter(this);
+    qApp->installEventFilter(this);
 
     m_configWatcher = new QFileSystemWatcher(this);
     const QString kdeGlobals = QDir(QStandardPaths::writableLocation(
@@ -75,7 +78,7 @@ Theme::Theme(QObject *parent)
 
 bool Theme::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange)
+    if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange)
         rebuild();
     return QObject::eventFilter(watched, event);
 }
@@ -87,7 +90,7 @@ QString Theme::iconColor() const
 
 double Theme::fontSize() const
 {
-    const double size = QGuiApplication::font().pointSizeF();
+    const double size = QApplication::font().pointSizeF();
     return size > 0 ? size : 10.0;
 }
 
@@ -108,7 +111,7 @@ double Theme::fontSizeTitle() const
 
 void Theme::rebuild()
 {
-    const QPalette palette = QGuiApplication::palette();
+    const QPalette palette = QApplication::palette();
     const QColor window = palette.color(QPalette::Active, QPalette::Window);
     const QColor base = palette.color(QPalette::Active, QPalette::Base);
     const QColor windowText = palette.color(QPalette::Active, QPalette::WindowText);
@@ -178,10 +181,19 @@ void Theme::rebuild()
     }
 
     m_dark = window.lightness() < 128;
-    m_background = window;
-    m_surface = base;
+    if (m_dark) {
+        // In a dark palette Base is darker than Window. The page uses the
+        // deepest tone and cards are elevated above it.
+        m_background = base;
+        m_surface = window;
+    } else {
+        m_background = window;
+        m_surface = base;
+    }
     m_surfaceAlt = alternate;
-    m_sidebar = window;
+    // The sidebar sits between the page and the cards so it reads as its own
+    // column instead of merging with either.
+    m_sidebar = blend(m_background, m_surface, 45);
     m_text = windowText;
     m_textMuted = muted;
     m_textFaint = faint;

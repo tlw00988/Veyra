@@ -1,12 +1,12 @@
 # Veyra Launcher
 
 A native desktop launcher for **Minecraft: Java Edition**, written for Linux (Arch / KDE Plasma / Wayland)
-and Windows in C++20 with Qt 6 (QML). It manages Minecraft versions and instances, detects Java runtimes,
+and Windows in C++20 with Qt 6 (Qt Widgets). It manages Minecraft versions and instances, detects Java runtimes,
 signs in with a Microsoft account (or plays offline), installs mods from **Modrinth**, imports
 **modpacks** and launches the game.
 
 The UI follows the system theme: every colour comes from the active `QPalette` or from the KDE
-semantic colours in `kdeglobals` — there are no hardcoded hex values in the QML or in the theme code.
+semantic colours in `kdeglobals` — there are no hardcoded hex values in the UI code or in the theme code.
 
 ---
 
@@ -15,11 +15,10 @@ semantic colours in `kdeglobals` — there are no hardcoded hex values in the QM
 
 ```bash
 sudo pacman -S --needed base-devel cmake ninja zlib \
-    qt6-base qt6-declarative qt6-tools
+    qt6-base qt6-tools
 ```
 
-* `qt6-base` → QtCore, QtGui, QtNetwork, QtConcurrent
-* `qt6-declarative` → QtQml, QtQuick, QtQuickControls2, QtQuick.Dialogs
+* `qt6-base` → QtCore, QtGui, QtWidgets, QtNetwork, QtConcurrent
 * `zlib` → used by the built-in ZIP extractor, so no `unzip` binary is required
 * `qt6-tools` → the linguist tools (`lupdate`, `lrelease`) that compile the translation files.
   Without them the build still works, the interface simply stays in English.
@@ -224,12 +223,12 @@ src/core/          pure C++ business logic, no UI dependencies
 ├── auth/           AuthEndpoints, MicrosoftAuth, AccountManager, OfflineSession
 └── launch/         LaunchBuilder, GameLauncher
 
-src/ui/             Qt/QML glue
+src/ui/             Qt Widgets UI
 ├── Theme           colours from QPalette + kdeglobals
-├── IconImageProvider  image://breeze/… with symbolic-first lookup
-└── AppController   the only object exposed to QML
-
-qml/                UI (pages/, components/)
+├── Widgets         shared widgets, icons and stylesheet
+├── pages/          the eight pages of the main window
+├── MainWindow      sidebar, page stack and dialogs
+└── AppController   state and actions used by the pages
 tests/              QtTest suite (tst_core.cpp)
 ```
 
@@ -269,7 +268,7 @@ tests/              QtTest suite (tst_core.cpp)
   worker thread.
 * **No private Qt APIs.** The ZIP extractor is implemented in-tree on top of zlib (raw inflate with
   CRC-32 and size checks, and rejection of paths escaping the target directory).
-* **Secrets.** Access/refresh tokens are never written to the log, never passed to QML and never
+* **Secrets.** Access/refresh tokens are never written to the log, never exposed to the UI and never
   put on the command line in a readable form; the launcher's own log output redacts
   `--accessToken`, `--session` and the `X-Auth-Token`/`Authorization` headers.
 
@@ -503,16 +502,16 @@ Chinese translation lives in `translations/veyra_zh_CN.ts` and is compiled into 
 
 * The language is chosen in **Settings → Language** (`auto`, `English`, `简体中文`). `auto` follows
   the locale of the system.
-* Switching the language takes effect immediately, the QML interface is retranslated without a
+* Switching the language takes effect immediately, the widgets are retranslated without a
   restart.
-* Every user-visible string is marked: `qsTr()` in QML and `tr()` in C++. The C++ strings of the
+* Every user-visible string is marked: `tr()` in C++. The C++ strings of the
   core library use the class name as the translation context.
 
 To update the translation after changing a string:
 
 ```bash
 # collect the new strings
-lupdate -recursive src qml -ts translations/veyra_zh_CN.ts -no-obsolete -locations none
+lupdate src -ts translations/veyra_zh_CN.ts -no-obsolete -locations none
 # translate the new entries in the .ts file, then
 lrelease translations/veyra_zh_CN.ts -qm translations/veyra_zh_CN.qm
 ```
@@ -550,7 +549,7 @@ The build compiles the `.ts` file with `qt_add_translations()` and embeds the re
 * the mod index: a new version of a project replaces the old entry and its file, a mod that was
   deleted by hand disappears from the list,
 * the formatting of the download progress: the sizes and the file counts,
-* the compiled Chinese translation: a QML string, a core string and a placeholder are checked.
+* the compiled Chinese translation: a UI string, a core string and a placeholder are checked.
 
 ```bash
 ctest --test-dir build --output-on-failure

@@ -20,7 +20,6 @@
 #include <QUrl>
 #include <QVariantMap>
 
-class QQmlEngine;
 class QTimer;
 
 class AppController : public QObject
@@ -339,8 +338,8 @@ private:
     void applyProxy();
 public:
     // Loads the translation of the current language and installs it in the
-    // application and in the QML engine.
-    void applyUiLanguage(QQmlEngine *engine = nullptr);
+    // application.
+    void applyUiLanguage();
 private:
     QString javaForInstance(const QString &instanceId) const;
     QString effectiveClientId() const;
@@ -358,7 +357,6 @@ private:
     ModpackInstaller *m_modpacks = nullptr;
     QTranslator *m_translator = nullptr;
     QTimer *m_logTimer = nullptr;
-    QQmlEngine *m_engine = nullptr;
     InstanceTransfer *m_transfers = nullptr;
 
     void buildInstallPlan(const ModrinthVersion &version);

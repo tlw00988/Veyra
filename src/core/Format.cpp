@@ -32,7 +32,7 @@ bool isTableSeparatorRow(const QStringList &cells)
 }
 
 // Markdown tables become rows of cells joined with separators; the rich text
-// of the QML items has no table support and would drop them completely.
+// of the text views cannot draw tables and would drop them completely.
 QString tablesToLines(const QString &markdown)
 {
     QStringList result;
@@ -78,7 +78,7 @@ QStringList htmlTableRowCells(const QString &rowInner)
 }
 
 // Raw HTML tables of the project pages become readable rows the same way the
-// markdown tables do; a grid never survives the rich text of the QML views.
+// markdown tables do; a grid never survives the rich text of the text views.
 QString htmlTablesToLines(const QString &text)
 {
     static const QRegularExpression table(QStringLiteral("<table[^>]*>([\\s\\S]*?)</table>"),
@@ -110,7 +110,7 @@ QString htmlTablesToLines(const QString &text)
     return result;
 }
 
-// The tags of the rich text subset that the QML items draw themselves; the
+// The tags of the rich text subset that the text views draw themselves; the
 // markdown of the project pages keeps them, everything else is escaped to
 // show up as text instead of disappearing or breaking the layout.
 const QRegularExpression &htmlTag()
@@ -223,7 +223,7 @@ QString markdownToPlainText(const QString &markdown)
 namespace {
 
 // The custom conversion of the project markdown into the rich text subset of
-// the QML items. QTextDocument::setMarkdown mangles the raw HTML of typical
+// the text views. QTextDocument::setMarkdown mangles the raw HTML of typical
 // project pages (it merges or drops whole paragraphs), so the conversion
 // stays under our control.
 void closeList(QStringList &html, bool &listOpen)
@@ -260,7 +260,7 @@ QString markdownToHtmlBody(const QString &markdown)
 
         if (inCode) {
             if (line.startsWith(QStringLiteral("```"))) {
-                // The QML subset has no <pre>; a code block becomes quoted
+                // The rich text subset has no <pre>; a code block becomes quoted
                 // code lines instead.
                 html.append(QStringLiteral("<code>%1</code>")
                                 .arg(inlineWithTags(codeLines.join(QLatin1Char('\n')))));
@@ -291,7 +291,7 @@ QString markdownToHtmlBody(const QString &markdown)
                             .arg(level)
                             .arg(inlineWithTags(headingMatch.captured(2))));
             // A blank line after a section heading keeps the sections apart:
-            // the QML rich text has no margins of its own.
+            // the rich text view has no margins of its own.
             html.append(QStringLiteral("<br>"));
             continue;
         }

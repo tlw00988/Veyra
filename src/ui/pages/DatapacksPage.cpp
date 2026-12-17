@@ -1,0 +1,272 @@
+#include "ui/pages/DatapacksPage.h"
+
+#include "core/InstanceManager.h"
+#include "core/launch/GameLauncher.h"
+#include "ui/AppController.h"
+#include "ui/Widgets.h"
+
+#include <QComboBox>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QUrl>
+#include <QVBoxLayout>
+
+DatapacksPage::DatapacksPage(AppController *app, QWidget *parent)
+    : QScrollArea(parent)
+    , m_app(app)
+{
+    QVBoxLayout *layout = nullptr;
+    QWidget *content = UiUtil::setupScrollPage(this, &layout);
+
+    m_header = new PageHeader(QString(), QString(), content);
+    layout->addWidget(m_header);
+
+    m_runningBanner = new MessageBanner(QStringLiteral("warning"), content);
+    layout->addWidget(m_runningBanner);
+
+    m_instanceCard = new AppCard(content);
+    auto *instanceRow = new QHBoxLayout;
+    instanceRow->setSpacing(8);
+    m_instanceName = makeHeadingLabel(QString(), m_instanceCard);
+    m_instanceName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_importButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                   QStringLiteral("secondary"), m_instanceCard);
+    m_folderButton = new AppButton(QString(), QStringLiteral("folder-open"),
+                                   QStringLiteral("secondary"), m_instanceCard);
+    instanceRow->addWidget(m_instanceName, 1);
+    instanceRow->addWidget(m_importButton);
+    instanceRow->addWidget(m_folderButton);
+    m_instanceCard->body()->addLayout(instanceRow);
+    layout->addWidget(m_instanceCard);
+    connect(m_importButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a data pack"), QString(),
+            tr("Data pack (*.zip)") + QStringLiteral(";;") + tr("All files (*)"));
+        if (!path.isEmpty())
+            m_app->importDatapack(QUrl::fromLocalFile(path));
+    });
+    connect(m_folderButton, &QPushButton::clicked, this, [this] { m_app->openDatapackFolder(); });
+
+    m_worldCard = new AppCard(content);
+    m_worldTitle = makeLabel(QStringLiteral("World"), QStringLiteral("text"));
+    m_worldDesc = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true);
+    m_worldCombo = new QComboBox(m_worldCard);
+    m_worldCombo->setMinimumWidth(270);
+    connect(m_worldCombo, &QComboBox::activated, this,
+            [this](int index) { m_app->selectDatapackWorld(m_worldCombo->itemText(index)); });
+    m_worldCard->body()->addWidget(m_worldTitle);
+    m_worldCard->body()->addWidget(m_worldDesc);
+    m_worldCard->body()->addWidget(m_worldCombo);
+    layout->addWidget(m_worldCard);
+
+    m_packsCard = new AppCard(content);
+    m_packsTitle = makeHeadingLabel(QString(), m_packsCard);
+    m_packsCard->body()->addWidget(m_packsTitle);
+    m_packsLayout = new QVBoxLayout;
+    m_packsLayout->setSpacing(2);
+    m_packsCard->body()->addLayout(m_packsLayout);
+    layout->addWidget(m_packsCard);
+
+    m_recommendedCard = new AppCard(content);
+    m_recommendedTitle = makeHeadingLabel(QString(), m_recommendedCard);
+    m_recommendedSubtitle = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true);
+    m_recommendedCard->body()->addWidget(m_recommendedTitle);
+    m_recommendedCard->body()->addWidget(m_recommendedSubtitle);
+    m_recommendedLayout = new QVBoxLayout;
+    m_recommendedLayout->setSpacing(2);
+    m_recommendedCard->body()->addLayout(m_recommendedLayout);
+    layout->addWidget(m_recommendedCard);
+
+    m_searchCard = new AppCard(content);
+    auto *searchRow = new QHBoxLayout;
+    searchRow->setSpacing(8);
+    m_searchField = new QLineEdit(m_searchCard);
+    m_searchButton = new AppButton(QString(), QStringLiteral("edit-find"),
+                                   QStringLiteral("primary"), m_searchCard);
+    searchRow->addWidget(m_searchField, 1);
+    searchRow->addWidget(m_searchButton);
+    m_searchCard->body()->addLayout(searchRow);
+    layout->addWidget(m_searchCard);
+    connect(m_searchButton, &QPushButton::clicked, this,
+            [this] { m_app->searchDatapacks(m_searchField->text()); });
+    connect(m_searchField, &QLineEdit::returnPressed, this,
+            [this] { m_app->searchDatapacks(m_searchField->text()); });
+
+    m_resultsCard = new AppCard(content);
+    m_resultsTitle = makeHeadingLabel(QString(), m_resultsCard);
+    m_resultsCard->body()->addWidget(m_resultsTitle);
+    m_resultsLayout = new QVBoxLayout;
+    m_resultsLayout->setSpacing(2);
+    m_resultsCard->body()->addLayout(m_resultsLayout);
+    layout->addWidget(m_resultsCard);
+
+    m_empty = new EmptyState(QStringLiteral("drive-harddisk"), content);
+    layout->addWidget(m_empty);
+    layout->addStretch(1);
+
+    retranslateUi();
+
+    connect(m_app, &AppController::instanceDatapacksChanged, this, &DatapacksPage::refresh);
+    connect(m_app, &AppController::instanceWorldsChanged, this, &DatapacksPage::refresh);
+    connect(m_app, &AppController::datapackResultsChanged, this, &DatapacksPage::rebuildResults);
+    connect(m_app, &AppController::recommendedDatapacksChanged, this,
+            &DatapacksPage::rebuildRecommended);
+    connect(m_app, &AppController::activeInstanceChanged, this, [this] {
+        m_app->refreshDatapacks();
+        m_app->loadRecommendedDatapacks();
+        refresh();
+    });
+    connect(m_app, &AppController::uiLanguageChanged, this, &DatapacksPage::retranslateUi);
+    connect(m_app->game(), &GameLauncher::runningChanged, this, &DatapacksPage::refresh);
+    connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &DatapacksPage::refresh);
+    connect(m_app->instances(), &InstanceManager::countChanged, this, &DatapacksPage::refresh);
+    refresh();
+}
+
+void DatapacksPage::retranslateUi()
+{
+    m_header->setHeader(tr("Data packs"),
+                        tr("Manage the data packs of the worlds of the selected instance. Their enabled state is managed in the game with /datapack."));
+    m_runningBanner->setMessage(
+        m_app->game()->isRunning()
+            ? tr("Minecraft is running: it will overwrite these changes when it exits.")
+            : QString());
+    m_importButton->setText(tr("Import…"));
+    m_folderButton->setText(tr("Open folder"));
+    m_worldTitle->setText(tr("World"));
+    m_worldDesc->setText(tr("Data packs live inside a world."));
+    m_packsTitle->setText(tr("Data packs"));
+    m_recommendedTitle->setText(tr("Recommended data packs"));
+    m_recommendedSubtitle->setText(
+        tr("The most downloaded data packs that fit this instance, straight from Modrinth."));
+    m_searchField->setPlaceholderText(tr("Search Modrinth for data packs…"));
+    m_searchButton->setText(tr("Search"));
+    m_resultsTitle->setText(tr("Search results"));
+    refresh();
+}
+
+void DatapacksPage::refresh()
+{
+    const bool hasInstance = !m_app->activeInstanceId().isEmpty();
+    const QStringList worlds = m_app->instanceWorlds();
+    const QVariantList packs = m_app->instanceDatapacks();
+    m_instanceCard->setVisible(hasInstance);
+    m_instanceName->setText(m_app->activeInstance().value(QStringLiteral("name")).toString());
+    m_worldCard->setVisible(hasInstance && !worlds.isEmpty());
+    const QString currentWorld = m_worldCombo->currentText();
+    m_worldCombo->blockSignals(true);
+    m_worldCombo->clear();
+    m_worldCombo->addItems(worlds);
+    const int idx = worlds.indexOf(currentWorld);
+    if (idx >= 0)
+        m_worldCombo->setCurrentIndex(idx);
+    m_worldCombo->setEnabled(!worlds.isEmpty());
+    m_worldCombo->blockSignals(false);
+    m_packsCard->setVisible(hasInstance && !packs.isEmpty());
+    rebuildInstalled();
+    m_recommendedCard->setVisible(hasInstance && !worlds.isEmpty()
+                                  && !m_app->recommendedDatapacks().isEmpty());
+    rebuildRecommended();
+    m_searchCard->setVisible(hasInstance && !worlds.isEmpty());
+    const QVariantList results = m_app->datapackResults();
+    m_resultsCard->setVisible(!results.isEmpty());
+    rebuildResults();
+    if (!hasInstance) {
+        m_empty->setContent(QStringLiteral("drive-harddisk"), tr("Select an instance"),
+                            tr("Select an instance to manage its data packs."));
+        m_empty->setVisible(true);
+    } else if (worlds.isEmpty() && packs.isEmpty()) {
+        m_empty->setContent(QStringLiteral("drive-harddisk"), tr("No worlds"),
+                            tr("The worlds of the instance appear here once it has been started once."));
+        m_empty->setVisible(true);
+    } else {
+        m_empty->setVisible(false);
+    }
+}
+
+void DatapacksPage::rebuildInstalled()
+{
+    UiUtil::clearLayout(m_packsLayout);
+    int index = 0;
+    for (const QVariant &value : m_app->instanceDatapacks()) {
+        const QVariantMap data = value.toMap();
+        const QString file = data.value(QStringLiteral("file")).toString();
+        auto *row = new ListRow(index % 2 == 1, m_packsCard);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        const bool enabled = data.value(QStringLiteral("enabled")).toBool();
+        auto *name = makeLabel(file, QStringLiteral("text"), QStringLiteral("demi"));
+        auto *status = makeLabel(enabled ? tr("enabled") : tr("disabled by the game"),
+                                 enabled ? QStringLiteral("positive") : QStringLiteral("faint"),
+                                 QString(), -1.0);
+        col->addWidget(name);
+        col->addWidget(status);
+        row->row()->addLayout(col, 1);
+        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
+        connect(remove, &QPushButton::clicked, this, [this, file] { m_app->removeDatapack(file); });
+        row->row()->addWidget(remove);
+        m_packsLayout->addWidget(row);
+        ++index;
+    }
+}
+
+QWidget *DatapacksPage::makeProjectRow(const QVariantMap &data, const QString &emptyText, QWidget *parent)
+{
+    Q_UNUSED(emptyText);
+    auto *row = new ListRow(false, parent);
+    auto *icon = new ProjectIcon(QStringLiteral("drive-harddisk"), QStringLiteral("faint"), 40, row);
+    icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
+    row->row()->addWidget(icon);
+    auto *col = new QVBoxLayout;
+    col->setSpacing(2);
+    auto *title = makeLabel(data.value(QStringLiteral("title")).toString(),
+                            QStringLiteral("text"), QStringLiteral("demi"));
+    title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto *description = new ElidedLabel(data.value(QStringLiteral("description")).toString(),
+                                        Qt::ElideRight, row);
+    description->setTone(QStringLiteral("muted"));
+    auto *by = makeLabel(tr("by %1 · %2 downloads")
+                             .arg(data.value(QStringLiteral("author")).toString(),
+                                  UiUtil::compactCount(data.value(QStringLiteral("downloads")).toLongLong())),
+                         QStringLiteral("faint"), QString(), -1.0);
+    col->addWidget(title);
+    col->addWidget(description);
+    col->addWidget(by);
+    row->row()->addLayout(col, 1);
+    auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("primary"), row);
+    const QString id = data.value(QStringLiteral("id")).toString();
+    connect(install, &QPushButton::clicked, this, [this, id] { m_app->installDatapack(id); });
+    row->row()->addWidget(install);
+    return row;
+}
+
+void DatapacksPage::rebuildRecommended()
+{
+    UiUtil::clearLayout(m_recommendedLayout);
+    int index = 0;
+    for (const QVariant &value : m_app->recommendedDatapacks()) {
+        QWidget *row = makeProjectRow(value.toMap(), QString(), m_recommendedCard);
+        if (index % 2 == 1)
+            row->setProperty("alt", true);
+        m_recommendedLayout->addWidget(row);
+        ++index;
+    }
+}
+
+void DatapacksPage::rebuildResults()
+{
+    UiUtil::clearLayout(m_resultsLayout);
+    int index = 0;
+    for (const QVariant &value : m_app->datapackResults()) {
+        m_resultsLayout->addWidget(makeProjectRow(value.toMap(), QString(), m_resultsCard));
+        ++index;
+    }
+    m_resultsCard->setVisible(!m_app->datapackResults().isEmpty());
+}
+
+void DatapacksPage::rebuildResultsLayout()
+{
+    rebuildResults();
+}

@@ -1,0 +1,167 @@
+#include "ui/pages/ResourcePacksPage.h"
+
+#include "core/InstanceManager.h"
+#include "core/launch/GameLauncher.h"
+#include "ui/AppController.h"
+#include "ui/Widgets.h"
+
+#include <QCheckBox>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QUrl>
+#include <QVBoxLayout>
+
+ResourcePacksPage::ResourcePacksPage(AppController *app, QWidget *parent)
+    : QScrollArea(parent)
+    , m_app(app)
+{
+    QVBoxLayout *layout = nullptr;
+    QWidget *content = UiUtil::setupScrollPage(this, &layout);
+
+    m_header = new PageHeader(QString(), QString(), content);
+    layout->addWidget(m_header);
+
+    m_runningBanner = new MessageBanner(QStringLiteral("warning"), content);
+    layout->addWidget(m_runningBanner);
+
+    m_instanceCard = new AppCard(content);
+    auto *instanceRow = new QHBoxLayout;
+    instanceRow->setSpacing(8);
+    m_instanceName = makeHeadingLabel(QString(), m_instanceCard);
+    m_instanceName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_importButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                   QStringLiteral("secondary"), m_instanceCard);
+    m_folderButton = new AppButton(QString(), QStringLiteral("folder-open"),
+                                   QStringLiteral("secondary"), m_instanceCard);
+    instanceRow->addWidget(m_instanceName, 1);
+    instanceRow->addWidget(m_importButton);
+    instanceRow->addWidget(m_folderButton);
+    m_instanceCard->body()->addLayout(instanceRow);
+    layout->addWidget(m_instanceCard);
+    connect(m_importButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a resource pack"), QString(),
+            tr("Resource pack (*.zip)") + QStringLiteral(";;") + tr("All files (*)"));
+        if (!path.isEmpty())
+            m_app->importResourcePack(QUrl::fromLocalFile(path));
+    });
+    connect(m_folderButton, &QPushButton::clicked, this,
+            [this] { m_app->openResourcePackFolder(m_app->activeInstanceId()); });
+
+    m_packsCard = new AppCard(content);
+    m_packsTitle = makeHeadingLabel(QString(), m_packsCard);
+    m_packsCard->body()->addWidget(m_packsTitle);
+    m_rowsLayout = new QVBoxLayout;
+    m_rowsLayout->setSpacing(2);
+    m_packsCard->body()->addLayout(m_rowsLayout);
+    layout->addWidget(m_packsCard);
+
+    m_empty = new EmptyState(QStringLiteral("image-x-generic"), content);
+    layout->addWidget(m_empty);
+    connect(m_empty, &EmptyState::actionClicked, this, [this] { m_importButton->click(); });
+    layout->addStretch(1);
+
+    retranslateUi();
+
+    connect(m_app, &AppController::instanceResourcePacksChanged, this, &ResourcePacksPage::refresh);
+    connect(m_app, &AppController::activeInstanceChanged, this, [this] {
+        m_app->refreshResourcePacks();
+        refresh();
+    });
+    connect(m_app, &AppController::uiLanguageChanged, this, &ResourcePacksPage::retranslateUi);
+    connect(m_app->game(), &GameLauncher::runningChanged, this, &ResourcePacksPage::refresh);
+    connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ResourcePacksPage::refresh);
+    connect(m_app->instances(), &InstanceManager::countChanged, this, &ResourcePacksPage::refresh);
+    refresh();
+}
+
+void ResourcePacksPage::retranslateUi()
+{
+    m_header->setHeader(tr("Resource packs"),
+                        tr("Manage the resource packs of the selected instance: enable, order and remove. Enabled packs override the ones below them."));
+    m_runningBanner->setMessage(
+        m_app->game()->isRunning()
+            ? tr("Minecraft is running: it will overwrite these changes when it exits.")
+            : QString());
+    m_importButton->setText(tr("Import…"));
+    m_folderButton->setText(tr("Open folder"));
+    m_packsTitle->setText(tr("Resource packs"));
+    refresh();
+}
+
+void ResourcePacksPage::refresh()
+{
+    const bool hasInstance = !m_app->activeInstanceId().isEmpty();
+    m_runningBanner->setMessage(
+        m_app->game()->isRunning()
+            ? tr("Minecraft is running: it will overwrite these changes when it exits.")
+            : QString());
+    m_instanceCard->setVisible(hasInstance);
+    const QString name = m_app->activeInstance().value(QStringLiteral("name")).toString();
+    m_instanceName->setText(name);
+    const QVariantList packs = m_app->instanceResourcePacks();
+    m_packsCard->setVisible(hasInstance && !packs.isEmpty());
+    rebuildRows();
+    if (!hasInstance) {
+        m_empty->setContent(QStringLiteral("image-x-generic"), tr("Select an instance"),
+                            tr("Select an instance to manage its resource packs."));
+    } else if (packs.isEmpty()) {
+        m_empty->setContent(QStringLiteral("image-x-generic"), tr("No resource packs"),
+                            tr("Import a pack or put it into the resourcepacks folder of the instance."),
+                            tr("Import…"));
+    } else {
+        m_empty->setVisible(false);
+    }
+    m_empty->setVisible(!hasInstance || packs.isEmpty());
+}
+
+void ResourcePacksPage::rebuildRows()
+{
+    UiUtil::clearLayout(m_rowsLayout);
+    const QVariantList packs = m_app->instanceResourcePacks();
+    int index = 0;
+    for (const QVariant &value : packs) {
+        const QVariantMap data = value.toMap();
+        const QString file = data.value(QStringLiteral("file")).toString();
+        auto *row = new ListRow(index % 2 == 1, m_packsCard);
+        auto *check = new QCheckBox(row);
+        check->setChecked(data.value(QStringLiteral("enabled")).toBool());
+        connect(check, &QCheckBox::toggled, this,
+                [this, file](bool checked) { m_app->setResourcePackEnabled(file, checked); });
+        row->row()->addWidget(check);
+        auto *textColumn = new QVBoxLayout;
+        textColumn->setSpacing(2);
+        auto *name = makeLabel(file, QStringLiteral("text"), QStringLiteral("demi"));
+        name->setStyleSheet(QStringLiteral("color: %1;")
+                                .arg(UiUtil::roleColorName(data.value(QStringLiteral("enabled")).toBool()
+                                                               ? QStringLiteral("text")
+                                                               : QStringLiteral("muted"))));
+        const int format = data.value(QStringLiteral("format")).toInt();
+        const QString description = data.value(QStringLiteral("description")).toString();
+        QString sub;
+        if (!description.isEmpty())
+            sub = format > 0 ? tr("Format %1 · %2").arg(format).arg(description) : description;
+        else
+            sub = format > 0 ? tr("Format %1").arg(format) : tr("No pack.mcmeta");
+        auto *meta = makeLabel(sub, QStringLiteral("faint"), QString(), -1.0, false);
+        meta->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        textColumn->addWidget(name);
+        textColumn->addWidget(meta);
+        row->row()->addLayout(textColumn, 1);
+
+        auto *up = new AppButton(tr("Up"), QString(), QStringLiteral("secondary"), row);
+        up->setEnabled(data.value(QStringLiteral("enabled")).toBool());
+        connect(up, &QPushButton::clicked, this, [this, file] { m_app->moveResourcePack(file, 1); });
+        auto *down = new AppButton(tr("Down"), QString(), QStringLiteral("secondary"), row);
+        down->setEnabled(data.value(QStringLiteral("enabled")).toBool());
+        connect(down, &QPushButton::clicked, this, [this, file] { m_app->moveResourcePack(file, -1); });
+        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
+        connect(remove, &QPushButton::clicked, this, [this, file] { m_app->removeResourcePack(file); });
+        row->row()->addWidget(up);
+        row->row()->addWidget(down);
+        row->row()->addWidget(remove);
+        m_rowsLayout->addWidget(row);
+        ++index;
+    }
+}

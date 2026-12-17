@@ -13,9 +13,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     Gui
     Network
     Concurrent
-    Qml
-    Quick
-    QuickControls2
+    Widgets
     Test
 )
 
@@ -137,46 +135,39 @@ target_include_directories(veyra_core PUBLIC src)
 target_link_libraries(veyra_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent ZLIB::ZLIB)
 target_compile_definitions(veyra_core PUBLIC VEYRA_VERSION="${PROJECT_VERSION}")
 
-set(VEYRA_QML_FILES
-    qml/Main.qml
-    qml/components/ActivityBar.qml
-    qml/components/AppButton.qml
-    qml/components/AppCard.qml
-    qml/components/DownloadProgress.qml
-    qml/components/EmptyState.qml
-    qml/components/Icon.qml
-    qml/components/MessageBanner.qml
-    qml/components/NavButton.qml
-    qml/components/PageHeader.qml
-    qml/components/SettingRow.qml
-    qml/components/StatusPill.qml
-    qml/pages/OverviewPage.qml
-    qml/pages/InstancesPage.qml
-    qml/pages/ModsPage.qml
-    qml/pages/ResourcePacksPage.qml
-    qml/pages/DatapacksPage.qml
-    qml/pages/ShaderPacksPage.qml
-    qml/pages/AccountsPage.qml
-    qml/pages/SettingsPage.qml
-)
-
 add_executable(veyra
     src/main.cpp
     src/ui/AppController.h
     src/ui/AppController.cpp
     src/ui/Theme.h
     src/ui/Theme.cpp
-    src/ui/IconImageProvider.h
-    src/ui/IconImageProvider.cpp
     src/ui/StartMenuShortcut.h
     src/ui/StartMenuShortcut.cpp
+    src/ui/MainWindow.h
+    src/ui/MainWindow.cpp
+    src/ui/Widgets.h
+    src/ui/Widgets.cpp
+    src/ui/pages/OverviewPage.h
+    src/ui/pages/OverviewPage.cpp
+    src/ui/pages/InstancesPage.h
+    src/ui/pages/InstancesPage.cpp
+    src/ui/pages/ModsPage.h
+    src/ui/pages/ModsPage.cpp
+    src/ui/pages/ResourcePacksPage.h
+    src/ui/pages/ResourcePacksPage.cpp
+    src/ui/pages/DatapacksPage.h
+    src/ui/pages/DatapacksPage.cpp
+    src/ui/pages/ShaderPacksPage.h
+    src/ui/pages/ShaderPacksPage.cpp
+    src/ui/pages/AccountsPage.h
+    src/ui/pages/AccountsPage.cpp
+    src/ui/pages/SettingsPage.h
+    src/ui/pages/SettingsPage.cpp
 )
 
 target_link_libraries(veyra PRIVATE
     veyra_core
-    Qt6::Qml
-    Qt6::Quick
-    Qt6::QuickControls2
+    Qt6::Widgets
 )
 
 if(WIN32)
@@ -193,10 +184,9 @@ if(WIN32)
 endif()
 
 if(Qt6LinguistTools_FOUND)
-    # One translation for Chinese is maintained by lupdate: the QML sources
-    # have to be passed explicitly, target sources alone are not enough.
+    # One translation for Chinese is maintained by lupdate.
     add_custom_target(translations
-        COMMAND Qt6::lupdate src ${VEYRA_QML_FILES}
+        COMMAND Qt6::lupdate src
                 -ts translations/veyra_zh_CN.ts -locations none -no-obsolete
         COMMAND Qt6::lrelease translations/veyra_zh_CN.ts
                 -qm ${CMAKE_SOURCE_DIR}/translations/veyra_zh_CN.qm
@@ -224,13 +214,6 @@ qt_add_resources(veyra "data"
     FILES
         data/veyra.desktop
         ${VEYRA_ICON_FILES}
-)
-
-# The QML files double as the sources for the translation scanning.
-qt_add_resources(veyra "qml"
-    PREFIX "/"
-    BASE "qml"
-    FILES ${VEYRA_QML_FILES}
 )
 
 install(TARGETS veyra RUNTIME DESTINATION bin)
