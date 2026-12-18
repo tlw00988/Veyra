@@ -3293,8 +3293,12 @@
         <translation>整合包索引无效：%1</translation>
     </message>
     <message>
-        <source>The modpack requires the %1 loader, which is not supported. Only Fabric and Quilt are supported.</source>
-        <translation>该整合包需要 %1 加载器，暂不支持。目前只支持 Fabric 和 Quilt。</translation>
+        <source>The modpack requires an unsupported loader: %1.</source>
+        <translation>此整合包需要不受支持的加载器：%1。</translation>
+    </message>
+    <message>
+        <source>The modpack does not specify a version for the %1 loader.</source>
+        <translation>此整合包未指定 %1 加载器的版本。</translation>
     </message>
     <message>
         <source>The modpack contains an unsafe path: %1</source>

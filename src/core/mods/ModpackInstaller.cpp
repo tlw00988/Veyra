@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
+#include <QPair>
 
 qint64 ModpackInfo::totalSize() const
 {
@@ -73,26 +75,37 @@ bool ModpackInstaller::inspect(const QString &archivePath, ModpackInfo *info, QS
 
     const QJsonObject dependencies = root.value(QStringLiteral("dependencies")).toObject();
     result.minecraftVersion = dependencies.value(QStringLiteral("minecraft")).toString();
-    if (dependencies.contains(QStringLiteral("fabric-loader"))) {
-        result.loaderType = QStringLiteral("fabric");
-        result.loaderVersion =
-            dependencies.value(QStringLiteral("fabric-loader")).toString();
-    } else if (dependencies.contains(QStringLiteral("quilt-loader"))) {
-        result.loaderType = QStringLiteral("quilt");
-        result.loaderVersion =
-            dependencies.value(QStringLiteral("quilt-loader")).toString();
-    } else {
-        // Any other loader (forge, neoforge, …) would have to be installed by
-        // running an installer, which Veyra does not do.
+    const QList<QPair<QString, QString>> loaderKeys = {
+        { QStringLiteral("fabric-loader"), QStringLiteral("fabric") },
+        { QStringLiteral("quilt-loader"), QStringLiteral("quilt") },
+        { QStringLiteral("forge"), QStringLiteral("forge") },
+        { QStringLiteral("neoforge"), QStringLiteral("neoforge") },
+    };
+    for (const auto &loader : loaderKeys) {
+        if (!dependencies.contains(loader.first))
+            continue;
+        result.loaderType = loader.second;
+        result.loaderVersion = dependencies.value(loader.first).toString();
+        break;
+    }
+    if (result.loaderType.isEmpty()) {
+        // Do not silently import a pack into a vanilla instance when it asks
+        // for an unknown loader. The standard Forge and NeoForge keys are
+        // handled above; this catches future/unsupported loader declarations.
         for (auto it = dependencies.constBegin(); it != dependencies.constEnd(); ++it) {
-            if (!it.key().endsWith(QLatin1String("-loader")))
+            if (it.key() == QLatin1String("minecraft"))
                 continue;
             if (error)
-                *error = QObject::tr("The modpack requires the %1 loader, which is not supported. "
-                                     "Only Fabric and Quilt are supported.")
+                *error = QObject::tr("The modpack requires an unsupported loader: %1.")
                              .arg(it.key());
             return false;
         }
+    }
+    if (!result.loaderType.isEmpty() && result.loaderVersion.isEmpty()) {
+        if (error)
+            *error = QObject::tr("The modpack does not specify a version for the %1 loader.")
+                         .arg(result.loaderType);
+        return false;
     }
 
     const QJsonArray files = root.value(QStringLiteral("files")).toArray();

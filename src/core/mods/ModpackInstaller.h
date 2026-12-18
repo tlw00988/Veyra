@@ -30,7 +30,7 @@ struct ModpackInfo
     QString summary;
     QString versionId;
     QString minecraftVersion;
-    QString loaderType;     // "fabric", "quilt" or empty
+    QString loaderType;     // "fabric", "quilt", "forge", "neoforge" or empty
     QString loaderVersion;
     QVector<ModpackFile> files;
     bool hasOverrides = false;

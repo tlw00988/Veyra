@@ -1559,6 +1559,34 @@ void TestCore::modpackIndexParsing()
     QVERIFY(info.hasClientOverrides);
     QCOMPARE(info.totalSize(), Q_INT64_C(49));
 
+    // Standard mrpack dependency keys for Forge and NeoForge must trigger
+    // their loader installation path instead of silently creating vanilla.
+    const auto writeLoaderPack = [&](const QString &fileName, const QByteArray &dependency,
+                                     const QString &expectedType, const QString &expectedVersion) {
+        QByteArray variantIndex = index;
+        variantIndex.replace("\"minecraft\": \"26.3\", \"fabric-loader\": \"0.20.1\"",
+                             dependency);
+        QHash<QString, QByteArray> loaderEntries;
+        loaderEntries.insert(QStringLiteral("modrinth.index.json"), variantIndex);
+        const QString path = dir.filePath(fileName);
+        if (!writeTestZip(path, loaderEntries))
+            return false;
+        const bool ok = ModpackInstaller::inspect(path, &info, &error);
+        if (!expectedType.isEmpty())
+            return ok && info.loaderType == expectedType && info.loaderVersion == expectedVersion;
+        return !ok && error.contains(QStringLiteral("unsupported loader"));
+    };
+    QVERIFY(writeLoaderPack(QStringLiteral("forge.mrpack"),
+                            "\"minecraft\": \"1.20.1\", \"forge\": \"1.20.1-47.2.0\"",
+                            QStringLiteral("forge"), QStringLiteral("1.20.1-47.2.0")));
+    QVERIFY(writeLoaderPack(QStringLiteral("neoforge.mrpack"),
+                            "\"minecraft\": \"1.21.1\", \"neoforge\": \"21.1.172\"",
+                            QStringLiteral("neoforge"), QStringLiteral("21.1.172")));
+    QVERIFY(writeLoaderPack(QStringLiteral("unsupported.mrpack"),
+                            "\"minecraft\": \"1.20.1\", \"unknown-loader\": \"1.0\"",
+                            QString(), QString()));
+    QVERIFY2(ModpackInstaller::inspect(archive, &info, &error), qPrintable(error));
+
     // Server only files must not be installed on the client.
     QVERIFY(info.files.at(0).appliesToClient());
     QVERIFY(!info.files.at(1).appliesToClient());
