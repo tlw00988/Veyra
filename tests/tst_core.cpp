@@ -1577,7 +1577,7 @@ void TestCore::modpackIndexParsing()
         return !ok && error.contains(QStringLiteral("unsupported loader"));
     };
     QVERIFY(writeLoaderPack(QStringLiteral("forge.mrpack"),
-                            "\"minecraft\": \"1.20.1\", \"forge\": \"1.20.1-47.2.0\"",
+                            "\"minecraft\": \"1.20.1\", \"forge\": \"47.2.0\"",
                             QStringLiteral("forge"), QStringLiteral("1.20.1-47.2.0")));
     QVERIFY(writeLoaderPack(QStringLiteral("neoforge.mrpack"),
                             "\"minecraft\": \"1.21.1\", \"neoforge\": \"21.1.172\"",

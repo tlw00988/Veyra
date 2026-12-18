@@ -85,7 +85,13 @@ bool ModpackInstaller::inspect(const QString &archivePath, ModpackInfo *info, QS
         if (!dependencies.contains(loader.first))
             continue;
         result.loaderType = loader.second;
-        result.loaderVersion = dependencies.value(loader.first).toString();
+        result.loaderVersion = dependencies.value(loader.first).toString().trimmed();
+        if (result.loaderType == QLatin1String("forge")
+            && !result.loaderVersion.startsWith(result.minecraftVersion + QLatin1Char('-'))) {
+            // mrpack stores Forge as its short version (for example 47.2.0),
+            // while the Maven installer artifact uses <mc>-<forge>.
+            result.loaderVersion = result.minecraftVersion + QLatin1Char('-') + result.loaderVersion;
+        }
         break;
     }
     if (result.loaderType.isEmpty()) {
