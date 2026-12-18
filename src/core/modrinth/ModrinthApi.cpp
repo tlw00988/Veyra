@@ -160,7 +160,7 @@ void ModrinthApi::versions(const QString &projectId, const QString &gameVersion,
             emit failed(error.isEmpty()
                             ? QStringLiteral("Modrinth returned HTTP %1.").arg(status)
                             : error,
-                        QStringLiteral("versions"));
+                        QStringLiteral("versions:%1").arg(projectId));
             return;
         }
         emit versionsFinished(projectId, parseVersions(array));

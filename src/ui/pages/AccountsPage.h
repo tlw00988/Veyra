@@ -13,6 +13,8 @@ class PageHeader;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
+class QCheckBox;
+class RemoteImage;
 class QVBoxLayout;
 
 class AccountsPage : public QScrollArea
@@ -57,7 +59,25 @@ private:
     ElidedLabel *m_uuidLabel = nullptr;
     ElidedLabel *m_statusLabel = nullptr;
     AppButton *m_renewButton = nullptr;
+    AppButton *m_reloginButton = nullptr;
     AppButton *m_signOutButton = nullptr;
+
+    AppCard *m_appearanceCard = nullptr;
+    QLabel *m_appearanceTitle = nullptr;
+    RemoteImage *m_skinImage = nullptr;
+    RemoteImage *m_capeImage = nullptr;
+    QCheckBox *m_slimCheck = nullptr;
+    AppButton *m_uploadSkinButton = nullptr;
+    AppButton *m_clearSkinButton = nullptr;
+    AppButton *m_uploadCapeButton = nullptr;
+    AppButton *m_clearCapeButton = nullptr;
+    QLabel *m_appearanceStatus = nullptr;
+
+    AppCard *m_favoritesCard = nullptr;
+    QLabel *m_favoritesTitle = nullptr;
+    QLineEdit *m_favoriteField = nullptr;
+    AppButton *m_addFavoriteButton = nullptr;
+    QVBoxLayout *m_favoritesLayout = nullptr;
 
     AppCard *m_securityCard = nullptr;
     QLabel *m_securityTitle = nullptr;

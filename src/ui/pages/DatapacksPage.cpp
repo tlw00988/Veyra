@@ -10,6 +10,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QFileDialog>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -59,7 +62,66 @@ DatapacksPage::DatapacksPage(AppController *app, QWidget *parent)
     m_worldCard->body()->addWidget(m_worldTitle);
     m_worldCard->body()->addWidget(m_worldDesc);
     m_worldCard->body()->addWidget(m_worldCombo);
+    auto *worldActions = new QHBoxLayout;
+    worldActions->setSpacing(8);
+    m_renameWorldButton = new AppButton(QString(), QStringLiteral("edit-rename"),
+                                        QStringLiteral("secondary"), m_worldCard);
+    m_deleteWorldButton = new AppButton(QString(), QStringLiteral("edit-delete"),
+                                        QStringLiteral("destructive"), m_worldCard);
+    m_backupWorldButton = new AppButton(QString(), QStringLiteral("document-save"),
+                                        QStringLiteral("secondary"), m_worldCard);
+    m_restoreWorldButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                         QStringLiteral("secondary"), m_worldCard);
+    m_importWorldButton = new AppButton(QString(), QStringLiteral("folder-open"),
+                                        QStringLiteral("secondary"), m_worldCard);
+    for (AppButton *button : { m_renameWorldButton, m_deleteWorldButton, m_backupWorldButton,
+                               m_restoreWorldButton, m_importWorldButton })
+        worldActions->addWidget(button);
+    worldActions->addStretch(1);
+    m_worldCard->body()->addLayout(worldActions);
     layout->addWidget(m_worldCard);
+    connect(m_renameWorldButton, &QPushButton::clicked, this, [this] {
+        const QString world = m_app->instanceWorlds().value(m_worldCombo->currentIndex());
+        if (world.isEmpty())
+            return;
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Rename world"),
+                                                   tr("New world name:"), QLineEdit::Normal,
+                                                   world, &ok);
+        if (ok && !name.trimmed().isEmpty())
+            m_app->renameWorld(world, name.trimmed());
+    });
+    connect(m_deleteWorldButton, &QPushButton::clicked, this, [this] {
+        const QString world = m_app->instanceWorlds().value(m_worldCombo->currentIndex());
+        if (world.isEmpty())
+            return;
+        if (QMessageBox::question(this, tr("Delete world"),
+                                  tr("Delete the world “%1” permanently?").arg(world))
+            == QMessageBox::Yes)
+            m_app->deleteWorld(world);
+    });
+    connect(m_backupWorldButton, &QPushButton::clicked, this, [this] {
+        const QString world = m_app->instanceWorlds().value(m_worldCombo->currentIndex());
+        if (world.isEmpty())
+            return;
+        const QString path = QFileDialog::getSaveFileName(
+            this, tr("Back up world"), world + QStringLiteral(".zip"),
+            tr("World archive (*.zip)"));
+        if (!path.isEmpty())
+            m_app->backupWorld(world, path);
+    });
+    connect(m_restoreWorldButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Restore world backup"), QString(), tr("World archive (*.zip)"));
+        if (!path.isEmpty())
+            m_app->restoreWorld(path);
+    });
+    connect(m_importWorldButton, &QPushButton::clicked, this, [this] {
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, tr("Import world folder"));
+        if (!dir.isEmpty())
+            m_app->importWorldFolder(dir);
+    });
 
     m_packsCard = new AppCard(content);
     m_packsTitle = makeHeadingLabel(QString(), m_packsCard);
@@ -139,6 +201,11 @@ void DatapacksPage::retranslateUi()
     m_folderButton->setText(tr("Open folder"));
     m_worldTitle->setText(tr("World"));
     m_worldDesc->setText(tr("Data packs live inside a world."));
+    m_renameWorldButton->setText(tr("Rename"));
+    m_deleteWorldButton->setText(tr("Delete"));
+    m_backupWorldButton->setText(tr("Back up"));
+    m_restoreWorldButton->setText(tr("Restore"));
+    m_importWorldButton->setText(tr("Import folder"));
     m_packsTitle->setText(tr("Data packs"));
     m_recommendedTitle->setText(tr("Recommended data packs"));
     m_recommendedSubtitle->setText(
@@ -205,6 +272,11 @@ void DatapacksPage::rebuildInstalled()
         col->addWidget(name);
         col->addWidget(status);
         row->row()->addLayout(col, 1);
+        auto *toggle = new AppButton(enabled ? tr("Disable") : tr("Enable"), QString(),
+                                     QStringLiteral("secondary"), row);
+        connect(toggle, &QPushButton::clicked, this,
+                [this, file, enabled] { m_app->setDatapackEnabled(file, !enabled); });
+        row->row()->addWidget(toggle);
         auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
         connect(remove, &QPushButton::clicked, this, [this, file] { m_app->removeDatapack(file); });
         row->row()->addWidget(remove);

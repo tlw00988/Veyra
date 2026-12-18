@@ -14,6 +14,13 @@ InstanceRecord InstanceRecord::fromJson(const QJsonObject &object)
     record.loaderType = object.value(QStringLiteral("loaderType")).toString();
     record.loaderVersion = object.value(QStringLiteral("loaderVersion")).toString();
     record.launchVersionId = object.value(QStringLiteral("launchVersionId")).toString();
+    record.memoryMb = object.value(QStringLiteral("memoryMb")).toInt();
+    record.customJvmArgs = object.value(QStringLiteral("customJvmArgs")).toString();
+    record.customGameArgs = object.value(QStringLiteral("customGameArgs")).toString();
+    record.modpackProjectId = object.value(QStringLiteral("modpackProjectId")).toString();
+    record.modpackVersionId = object.value(QStringLiteral("modpackVersionId")).toString();
+    record.modpackVersionNumber = object.value(QStringLiteral("modpackVersionNumber")).toString();
+    record.modpackName = object.value(QStringLiteral("modpackName")).toString();
     record.createdAt = static_cast<qint64>(object.value(QStringLiteral("createdAt")).toDouble());
     record.lastPlayedAt = static_cast<qint64>(object.value(QStringLiteral("lastPlayedAt")).toDouble());
     return record;
@@ -32,6 +39,13 @@ QJsonObject InstanceRecord::toJson() const
         {QStringLiteral("loaderType"), loaderType},
         {QStringLiteral("loaderVersion"), loaderVersion},
         {QStringLiteral("launchVersionId"), launchVersionId},
+        {QStringLiteral("memoryMb"), memoryMb},
+        {QStringLiteral("customJvmArgs"), customJvmArgs},
+        {QStringLiteral("customGameArgs"), customGameArgs},
+        {QStringLiteral("modpackProjectId"), modpackProjectId},
+        {QStringLiteral("modpackVersionId"), modpackVersionId},
+        {QStringLiteral("modpackVersionNumber"), modpackVersionNumber},
+        {QStringLiteral("modpackName"), modpackName},
         {QStringLiteral("createdAt"), static_cast<double>(createdAt)},
         {QStringLiteral("lastPlayedAt"), static_cast<double>(lastPlayedAt)},
     };

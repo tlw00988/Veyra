@@ -26,6 +26,13 @@ public:
         LastPlayedRole,
         LastPlayedTextRole,
         CreatedRole,
+        MemoryMbRole,
+        CustomJvmArgsRole,
+        CustomGameArgsRole,
+        ModpackProjectIdRole,
+        ModpackVersionIdRole,
+        ModpackVersionNumberRole,
+        ModpackNameRole,
     };
     Q_ENUM(Roles)
 
@@ -52,7 +59,17 @@ public:
     Q_INVOKABLE bool renameInstance(const QString &id, const QString &name);
     Q_INVOKABLE bool setLoader(const QString &id, const QString &type, const QString &version,
                                const QString &launchVersionId = QString());
+    // Per-instance launch settings. memoryMb == 0 follows the global memory
+    // setting; empty argument strings follow the global arguments.
+    Q_INVOKABLE bool setLaunchSettings(const QString &id, int memoryMb,
+                                       const QString &customJvmArgs,
+                                       const QString &customGameArgs);
     Q_INVOKABLE void markPlayed(const QString &id);
+    // Records the Modrinth project and version that an instance was imported
+    // from so that pack updates can be offered later.
+    Q_INVOKABLE bool setModpackInfo(const QString &id, const QString &projectId,
+                                    const QString &versionId, const QString &versionNumber,
+                                    const QString &name);
 
 signals:
     void countChanged();

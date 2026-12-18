@@ -21,14 +21,19 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QProgressBar>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -323,6 +328,42 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
             [this] { emit navigateRequested(QStringLiteral("accounts")); });
     m_detailLayout->addWidget(m_prereqCard);
 
+    // Per-instance launch settings card.
+    m_launchSettingsCard = new AppCard(m_detailContent);
+    m_launchSettingsTitle = makeHeadingLabel(QString(), m_launchSettingsCard);
+    m_launchSettingsCard->body()->addWidget(m_launchSettingsTitle);
+    auto *launchGrid = new QGridLayout;
+    launchGrid->setHorizontalSpacing(12);
+    launchGrid->setVerticalSpacing(8);
+    m_instanceMemoryLabel = makeLabel(QString(), QStringLiteral("muted"));
+    m_instanceMemorySpin = new QSpinBox(m_launchSettingsCard);
+    m_instanceMemorySpin->setRange(0, 65536);
+    m_instanceMemorySpin->setSingleStep(512);
+    m_instanceMemorySpin->setSpecialValueText(tr("Use global setting"));
+    m_instanceMemorySpin->setFixedWidth(180);
+    m_instanceJvmArgsLabel = makeLabel(QString(), QStringLiteral("muted"));
+    m_instanceJvmArgsField = new QLineEdit(m_launchSettingsCard);
+    m_instanceGameArgsLabel = makeLabel(QString(), QStringLiteral("muted"));
+    m_instanceGameArgsField = new QLineEdit(m_launchSettingsCard);
+    m_saveLaunchSettingsButton = new AppButton(QString(), QStringLiteral("document-save"),
+                                               QStringLiteral("secondary"), m_launchSettingsCard);
+    launchGrid->addWidget(m_instanceMemoryLabel, 0, 0);
+    launchGrid->addWidget(m_instanceMemorySpin, 0, 1);
+    launchGrid->addWidget(m_instanceJvmArgsLabel, 1, 0);
+    launchGrid->addWidget(m_instanceJvmArgsField, 1, 1);
+    launchGrid->addWidget(m_instanceGameArgsLabel, 2, 0);
+    launchGrid->addWidget(m_instanceGameArgsField, 2, 1);
+    launchGrid->setColumnStretch(1, 1);
+    m_launchSettingsCard->body()->addLayout(launchGrid);
+    m_launchSettingsCard->body()->addWidget(m_saveLaunchSettingsButton, 0, Qt::AlignRight);
+    m_detailLayout->addWidget(m_launchSettingsCard);
+    connect(m_saveLaunchSettingsButton, &QPushButton::clicked, this, [this] {
+        m_app->setInstanceLaunchSettings(m_app->activeInstanceId(),
+                                         m_instanceMemorySpin->value(),
+                                         m_instanceJvmArgsField->text(),
+                                         m_instanceGameArgsField->text());
+    });
+
     // Log card.
     m_logCard = new AppCard(m_detailContent);
     auto *logTitleRow = new QHBoxLayout;
@@ -340,16 +381,45 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_logLevelBox->addItems({ QStringLiteral("ALL"), QStringLiteral("DEBUG"), QStringLiteral("INFO"),
                               QStringLiteral("WARN"), QStringLiteral("ERROR") });
     m_logLevelBox->setFixedWidth(110);
+    m_logSourceCombo = new QComboBox(logActionsWidget);
+    m_logSourceCombo->setMinimumWidth(190);
+    m_logSearch = new QLineEdit(logActionsWidget);
+    m_logSearch->setMinimumWidth(150);
     m_copyLogButton = new AppButton(QString(), QStringLiteral("edit-copy"),
                                     QStringLiteral("secondary"), logActionsWidget);
     m_clearLogButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), logActionsWidget);
+    m_uploadLogButton = new AppButton(QString(), QStringLiteral("document-send"),
+                                      QStringLiteral("secondary"), logActionsWidget);
     m_openLogFileButton = new AppButton(QString(), QStringLiteral("document-open"),
                                         QStringLiteral("secondary"), logActionsWidget);
+    logHeader->addWidget(m_logSourceCombo);
     logHeader->addWidget(m_logLevelBox);
+    logHeader->addWidget(m_logSearch);
     logHeader->addWidget(m_copyLogButton);
+    logHeader->addWidget(m_uploadLogButton);
     logHeader->addWidget(m_clearLogButton);
     logHeader->addWidget(m_openLogFileButton);
     m_logCard->body()->addWidget(logActionsWidget);
+    m_uploadLogResult = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true, m_logCard);
+    m_logCard->body()->addWidget(m_uploadLogResult);
+    connect(m_logSourceCombo, &QComboBox::activated, this, [this](int index) {
+        const QString path = m_logSourceCombo->itemData(index).toString();
+        if (path.isEmpty()) {
+            m_app->refreshLogBrowser();
+            refreshLog();
+        } else {
+            m_app->openLogEntry(path);
+        }
+    });
+    connect(m_logSearch, &QLineEdit::textChanged, this, [this] { refreshLog(); });
+    connect(m_uploadLogButton, &QPushButton::clicked, this, [this] {
+        if (m_logSourceCombo->currentIndex() > 0) {
+            const QString path = m_logSourceCombo->currentData().toString();
+            if (!path.isEmpty())
+                m_app->openLogEntry(path);
+        }
+        m_app->uploadSelectedLog();
+    });
     m_logView = new QPlainTextEdit(m_logCard);
     m_logView->setReadOnly(true);
     m_logView->setFixedHeight(210);
@@ -365,6 +435,16 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_detailLayout->addStretch(1);
     connect(m_logLevelBox, &QComboBox::activated, this,
             [this](int index) { m_app->setGameLogLevel(m_logLevelBox->itemText(index)); });
+    connect(m_app, &AppController::selectedLogChanged, this, &InstancesPage::refreshLog);
+    connect(m_app, &AppController::logBrowserChanged, this, &InstancesPage::refreshLog);
+    connect(m_app, &AppController::logUploadChanged, this, [this] {
+        if (!m_app->logUploadUrl().isEmpty())
+            m_uploadLogResult->setText(tr("Log uploaded: %1").arg(m_app->logUploadUrl()));
+        else if (!m_app->logUploadError().isEmpty())
+            m_uploadLogResult->setText(m_app->logUploadError());
+        else
+            m_uploadLogResult->setText(m_app->logUploadRunning() ? tr("Uploading the log…") : QString());
+    });
     connect(m_copyLogButton, &QPushButton::clicked, this, [this] {
         QApplication::clipboard()->setText(m_logView->toPlainText());
     });
@@ -853,6 +933,17 @@ void InstancesPage::retranslateUi()
     m_copyLogButton->setText(tr("Copy"));
     m_clearLogButton->setText(tr("Clear"));
     m_openLogFileButton->setText(tr("Open log file"));
+    m_uploadLogButton->setText(tr("Upload"));
+    m_logSourceCombo->setToolTip(tr("Select the log or crash report to show"));
+    m_logSearch->setPlaceholderText(tr("Filter the log…"));
+    m_launchSettingsTitle->setText(tr("Launch settings for this instance"));
+    m_instanceMemoryLabel->setText(tr("Memory"));
+    m_instanceJvmArgsLabel->setText(tr("Extra JVM arguments"));
+    m_instanceGameArgsLabel->setText(tr("Extra game arguments"));
+    m_instanceMemorySpin->setSuffix(QStringLiteral(" MB"));
+    m_instanceJvmArgsField->setPlaceholderText(tr("Inherit the global JVM arguments"));
+    m_instanceGameArgsField->setPlaceholderText(tr("Inherit the global game arguments"));
+    m_saveLaunchSettingsButton->setText(tr("Save launch settings"));
 
     m_installDialog->setTitle(tr("Install Minecraft"));
     m_installDescription->setText(
@@ -1338,32 +1429,94 @@ void InstancesPage::refreshDetails()
                          : UiUtil::roleColorName(QStringLiteral("warning"))));
         m_accountPill->setPill(signedIn ? tr("Signed in") : tr("Signed out"),
                                signedIn ? QStringLiteral("positive") : QStringLiteral("warning"));
+
+        {
+            QSignalBlocker memoryBlocker(m_instanceMemorySpin);
+            QSignalBlocker jvmBlocker(m_instanceJvmArgsField);
+            QSignalBlocker gameBlocker(m_instanceGameArgsField);
+            m_instanceMemorySpin->setValue(active.value(QStringLiteral("memoryMb")).toInt());
+            if (!m_instanceJvmArgsField->hasFocus())
+                m_instanceJvmArgsField->setText(active.value(QStringLiteral("customJvmArgs")).toString());
+            if (!m_instanceGameArgsField->hasFocus())
+                m_instanceGameArgsField->setText(active.value(QStringLiteral("customGameArgs")).toString());
+        }
     }
+    m_launchSettingsCard->setVisible(hasActive);
 }
 
 void InstancesPage::refreshLog()
 {
     auto *game = m_app->game();
-    QString text = m_app->gameLogText();
-    if (text.isEmpty())
-        text = game->logText();
+    QString currentText = m_app->gameLogText();
+    if (currentText.isEmpty())
+        currentText = game->logText();
+
+    // Populate the log source selector with the current log and the files of
+    // the instance (launcher log, game log and crash reports).
+    {
+        QSignalBlocker blocker(m_logSourceCombo);
+        m_logSourceCombo->clear();
+        m_logSourceCombo->addItem(tr("Current log"), QString());
+        const QString selected = m_app->selectedLogPath();
+        int selectedIndex = 0;
+        int row = 1;
+        for (const QVariant &value : m_app->logEntries()) {
+            const QVariantMap entry = value.toMap();
+            const QString path = entry.value(QStringLiteral("path")).toString();
+            m_logSourceCombo->addItem(entry.value(QStringLiteral("name")).toString(), path);
+            if (!selected.isEmpty() && path == selected)
+                selectedIndex = row;
+            ++row;
+        }
+        for (const QVariant &value : m_app->crashEntries()) {
+            const QVariantMap entry = value.toMap();
+            const QString path = entry.value(QStringLiteral("path")).toString();
+            if (m_logSourceCombo->findData(path) >= 0)
+                continue;
+            m_logSourceCombo->addItem(entry.value(QStringLiteral("name")).toString(), path);
+            if (!selected.isEmpty() && path == selected)
+                selectedIndex = row;
+            ++row;
+        }
+        m_logSourceCombo->setCurrentIndex(selectedIndex);
+    }
+
+    QString text = m_app->selectedLogPath().isEmpty() ? currentText
+                                                      : m_app->selectedLogText();
+    const QString filter = m_logSearch->text().trimmed();
+    if (!filter.isEmpty()) {
+        QStringList lines;
+        for (const QString &line : text.split(QLatin1Char('\n'))) {
+            if (line.contains(filter, Qt::CaseInsensitive))
+                lines.append(line);
+        }
+        text = lines.join(QLatin1Char('\n'));
+    }
     if (m_logView->toPlainText() != text) {
         m_logView->setPlainText(text);
         m_logView->verticalScrollBar()->setValue(m_logView->verticalScrollBar()->maximum());
     }
-    m_logCard->setVisible(game->isRunning() || !game->logText().isEmpty() || !text.isEmpty());
+    const bool hasLogs = m_app->logEntries().size() > 0 || m_app->crashEntries().size() > 0;
+    m_logCard->setVisible(game->isRunning() || !game->logText().isEmpty() || !currentText.isEmpty()
+                          || hasLogs || !m_app->selectedLogPath().isEmpty());
     m_logPill->setPill(game->stateText(),
                        game->isRunning() ? QStringLiteral("positive")
                                          : (!game->isNormalExit() ? QStringLiteral("critical")
                                                                   : QStringLiteral("neutral")));
     m_logPill->setVisible(!game->stateText().isEmpty());
-    m_copyLogButton->setVisible(!text.isEmpty());
+    m_copyLogButton->setVisible(!m_logView->toPlainText().isEmpty());
     {
         QSignalBlocker blocker(m_logLevelBox);
         const int index = m_logLevelBox->findText(m_app->gameLogLevel());
         if (index >= 0)
             m_logLevelBox->setCurrentIndex(index);
     }
+    if (m_app->logUploadRunning())
+        m_uploadLogResult->setText(tr("Uploading the log…"));
+    else if (!m_app->logUploadUrl().isEmpty())
+        m_uploadLogResult->setText(tr("Log uploaded: %1").arg(m_app->logUploadUrl()));
+    else
+        m_uploadLogResult->setText(m_app->logUploadError());
     m_commandPreview->setText(game->commandPreview());
     m_commandPreview->setVisible(!game->commandPreview().isEmpty());
 }

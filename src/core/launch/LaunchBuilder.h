@@ -40,6 +40,15 @@ struct LaunchOptions
     QString quickPlaySingleplayer;
     QString quickPlayMultiplayer;
     QString quickPlayRealms;
+
+    // Extra arguments entered by the user (global + per-instance). They are
+    // appended after the metadata/loader arguments and support the same
+    // ${...} placeholders as the version metadata.
+    QStringList extraJvmArguments;
+    QStringList extraGameArguments;
+    // Desktop launch optimisations: background process group and no console
+    // window on Windows.
+    bool desktopOptimizations = false;
 };
 
 struct LaunchPlan
@@ -55,6 +64,7 @@ struct LaunchPlan
     QString nativesExtractionDirectory;
     QString clientJar;
     QStringList warnings;
+    bool desktopOptimizations = false;
 
     QStringList redactedArguments() const;
     QString redactedCommand() const;

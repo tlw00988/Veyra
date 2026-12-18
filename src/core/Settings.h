@@ -23,6 +23,25 @@ class Settings : public QObject
     Q_PROPERTY(QString thirdPartyRedirectUri READ thirdPartyRedirectUri
                    WRITE setThirdPartyRedirectUri NOTIFY thirdPartyRedirectUriChanged)
     Q_PROPERTY(QString proxyUrl READ proxyUrl WRITE setProxyUrl NOTIFY proxyUrlChanged)
+    Q_PROPERTY(QString customJvmArgs READ customJvmArgs WRITE setCustomJvmArgs
+                   NOTIFY customJvmArgsChanged)
+    Q_PROPERTY(QString customGameArgs READ customGameArgs WRITE setCustomGameArgs
+                   NOTIFY customGameArgsChanged)
+    Q_PROPERTY(int downloadConcurrency READ downloadConcurrency WRITE setDownloadConcurrency
+                   NOTIFY downloadConcurrencyChanged)
+    Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray
+                   NOTIFY desktopSettingsChanged)
+    Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled
+                   NOTIFY desktopSettingsChanged)
+    Q_PROPERTY(bool taskbarProgress READ taskbarProgress WRITE setTaskbarProgress
+                   NOTIFY desktopSettingsChanged)
+    Q_PROPERTY(bool gameWindowOptimizations READ gameWindowOptimizations
+                   WRITE setGameWindowOptimizations NOTIFY desktopSettingsChanged)
+    Q_PROPERTY(bool scheduledModUpdates READ scheduledModUpdates WRITE setScheduledModUpdates
+                   NOTIFY updateSettingsChanged)
+    Q_PROPERTY(int modUpdateIntervalHours READ modUpdateIntervalHours
+                   WRITE setModUpdateIntervalHours NOTIFY updateSettingsChanged)
+    Q_PROPERTY(QStringList favoriteServers READ favoriteServers NOTIFY favoriteServersChanged)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
 
@@ -84,6 +103,40 @@ public:
     QString proxyUrl() const;
     void setProxyUrl(const QString &url);
 
+    // Extra launch arguments (global defaults; an instance can override them).
+    QString customJvmArgs() const;
+    void setCustomJvmArgs(const QString &value);
+    QString customGameArgs() const;
+    void setCustomGameArgs(const QString &value);
+
+    // 1..16 parallel file downloads.
+    int downloadConcurrency() const;
+    void setDownloadConcurrency(int value);
+
+    // Desktop integration.
+    bool minimizeToTray() const;
+    void setMinimizeToTray(bool value);
+    bool notificationsEnabled() const;
+    void setNotificationsEnabled(bool value);
+    bool taskbarProgress() const;
+    void setTaskbarProgress(bool value);
+    bool gameWindowOptimizations() const;
+    void setGameWindowOptimizations(bool value);
+
+    // Scheduled mod update checks.
+    bool scheduledModUpdates() const;
+    void setScheduledModUpdates(bool value);
+    int modUpdateIntervalHours() const;
+    void setModUpdateIntervalHours(int value);
+    qint64 lastModUpdateCheck() const;
+    void setLastModUpdateCheck(qint64 msecsSinceEpoch);
+
+    // Favourite multiplayer servers shown in the Quick Play / launch UI.
+    QStringList favoriteServers() const;
+    void setFavoriteServers(const QStringList &servers);
+    bool addFavoriteServer(const QString &server);
+    bool removeFavoriteServer(const QString &server);
+
     QString dataDir() const;
     QString configDir() const;
 
@@ -97,6 +150,12 @@ signals:
     void lastPageChanged();
     void uiLanguageChanged();
     void proxyUrlChanged();
+    void customJvmArgsChanged();
+    void customGameArgsChanged();
+    void downloadConcurrencyChanged();
+    void desktopSettingsChanged();
+    void updateSettingsChanged();
+    void favoriteServersChanged();
     void thirdPartyClientIdChanged();
     void thirdPartyClientSecretChanged();
     void thirdPartyRedirectUriChanged();

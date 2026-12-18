@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QCheckBox>
 #include <QProgressBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -122,6 +123,79 @@ SettingsPage::SettingsPage(AppController *app, QWidget *parent)
     m_storageCard->body()->addWidget(proxyRow);
     connect(m_proxyField, &QLineEdit::editingFinished, this,
             [this] { m_app->settings()->setProxyUrl(m_proxyField->text().trimmed()); });
+
+    auto addLineSetting = [this](const QString &placeholder, QLabel **title, QLabel **description,
+                                 QLineEdit **field, const QString &initial) {
+        auto *row = new SettingRow(QString(), QString(), m_storageCard);
+        const QList<QLabel *> labels = row->findChildren<QLabel *>();
+        *title = labels.value(0);
+        *description = labels.value(1);
+        *field = new QLineEdit(row);
+        (*field)->setPlaceholderText(placeholder);
+        (*field)->setFixedWidth(360);
+        (*field)->setText(initial);
+        row->addControl(*field);
+        m_storageCard->body()->addWidget(row);
+    };
+    addLineSetting(QStringLiteral("-XX:+UseG1GC …"), &m_jvmArgsTitle, &m_jvmArgsDescription,
+                   &m_jvmArgsField, m_app->settings()->customJvmArgs());
+    connect(m_jvmArgsField, &QLineEdit::editingFinished, this, [this] {
+        m_app->settings()->setCustomJvmArgs(m_jvmArgsField->text());
+    });
+    addLineSetting(QStringLiteral("--width 1280 …"), &m_gameArgsTitle, &m_gameArgsDescription,
+                   &m_gameArgsField, m_app->settings()->customGameArgs());
+    connect(m_gameArgsField, &QLineEdit::editingFinished, this, [this] {
+        m_app->settings()->setCustomGameArgs(m_gameArgsField->text());
+    });
+
+    auto *concurrencyRow = new SettingRow(QString(), QString(), m_storageCard);
+    const QList<QLabel *> concLabels = concurrencyRow->findChildren<QLabel *>();
+    m_concurrencyTitle = concLabels.value(0);
+    m_concurrencyDescription = concLabels.value(1);
+    m_concurrencySpin = new QSpinBox(concurrencyRow);
+    m_concurrencySpin->setRange(1, 16);
+    m_concurrencySpin->setFixedWidth(100);
+    concurrencyRow->addControl(m_concurrencySpin);
+    m_storageCard->body()->addWidget(concurrencyRow);
+    connect(m_concurrencySpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+            [this](int value) { m_app->settings()->setDownloadConcurrency(value); });
+
+    m_desktopTitle = makeHeadingLabel(QString(), m_storageCard);
+    m_storageCard->body()->addWidget(m_desktopTitle);
+    auto addCheck = [this](QCheckBox **check, const QString &text) {
+        *check = new QCheckBox(text, m_storageCard);
+        m_storageCard->body()->addWidget(*check);
+    };
+    addCheck(&m_trayCheck, QString());
+    addCheck(&m_notifyCheck, QString());
+    addCheck(&m_taskbarCheck, QString());
+    addCheck(&m_optimizeCheck, QString());
+    connect(m_trayCheck, &QCheckBox::toggled, this,
+            [this](bool on) { m_app->settings()->setMinimizeToTray(on); });
+    connect(m_notifyCheck, &QCheckBox::toggled, this,
+            [this](bool on) { m_app->settings()->setNotificationsEnabled(on); });
+    connect(m_taskbarCheck, &QCheckBox::toggled, this,
+            [this](bool on) { m_app->settings()->setTaskbarProgress(on); });
+    connect(m_optimizeCheck, &QCheckBox::toggled, this,
+            [this](bool on) { m_app->settings()->setGameWindowOptimizations(on); });
+
+    m_updatesTitle = makeHeadingLabel(QString(), m_storageCard);
+    m_storageCard->body()->addWidget(m_updatesTitle);
+    auto *updatesRow = new QHBoxLayout;
+    updatesRow->setSpacing(12);
+    m_scheduledCheck = new QCheckBox(QString(), m_storageCard);
+    m_intervalSpin = new QSpinBox(m_storageCard);
+    m_intervalSpin->setRange(1, 168);
+    m_intervalSpin->setSuffix(QStringLiteral(" h"));
+    m_intervalSpin->setFixedWidth(100);
+    updatesRow->addWidget(m_scheduledCheck);
+    updatesRow->addWidget(m_intervalSpin);
+    updatesRow->addStretch(1);
+    m_storageCard->body()->addLayout(updatesRow);
+    connect(m_scheduledCheck, &QCheckBox::toggled, this,
+            [this](bool on) { m_app->settings()->setScheduledModUpdates(on); });
+    connect(m_intervalSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+            [this](int value) { m_app->settings()->setModUpdateIntervalHours(value); });
 
     auto *dirRow = new SettingRow(QString(), QString(), m_storageCard);
     m_instancesDirTitle = dirRow->findChildren<QLabel *>().value(0);
@@ -306,8 +380,21 @@ void SettingsPage::retranslateUi()
     m_versionDescription->setText(tr("Veyra Launcher"));
     m_platformTitle->setText(tr("Platform"));
     m_platformDescription->setText(tr("Linux-first, Qt 6 / Qt Widgets desktop application"));
-    m_limitations->setText(
-        tr("Current limitations: Java runtimes are not downloaded automatically; only official Mojang metadata is supported; mod loaders are not managed yet; Microsoft sign-in requires your own Azure client ID."));
+    m_limitations->setVisible(false);
+    m_jvmArgsTitle->setText(tr("Custom JVM arguments"));
+    m_jvmArgsDescription->setText(tr("Extra arguments passed to Java for every instance. Use quotes to group values."));
+    m_gameArgsTitle->setText(tr("Custom game arguments"));
+    m_gameArgsDescription->setText(tr("Extra arguments appended to the Minecraft command line."));
+    m_concurrencyTitle->setText(tr("Download concurrency"));
+    m_concurrencyDescription->setText(tr("Maximum number of files downloaded in parallel (1-16)."));
+    m_desktopTitle->setText(tr("Desktop integration"));
+    m_trayCheck->setText(tr("Minimize to the system tray"));
+    m_notifyCheck->setText(tr("Show desktop notifications"));
+    m_taskbarCheck->setText(tr("Show download progress on the taskbar"));
+    m_optimizeCheck->setText(tr("Optimize the game window and process tree"));
+    m_updatesTitle->setText(tr("Scheduled mod update checks"));
+    m_scheduledCheck->setText(tr("Check for mod updates automatically every"));
+    m_intervalSpin->setSuffix(tr(" h"));
     m_openConfigButton->setText(tr("Open configuration folder"));
     refresh();
 }
@@ -354,6 +441,42 @@ void SettingsPage::refresh()
     }
     m_instancesDirValue->setFullText(settings->dataDir() + QStringLiteral("/versions"));
 
+    {
+        QSignalBlocker blocker(m_concurrencySpin);
+        m_concurrencySpin->setValue(settings->downloadConcurrency());
+    }
+    {
+        QSignalBlocker blocker(m_trayCheck);
+        m_trayCheck->setChecked(settings->minimizeToTray());
+    }
+    {
+        QSignalBlocker blocker(m_notifyCheck);
+        m_notifyCheck->setChecked(settings->notificationsEnabled());
+    }
+    {
+        QSignalBlocker blocker(m_taskbarCheck);
+        m_taskbarCheck->setChecked(settings->taskbarProgress());
+    }
+    {
+        QSignalBlocker blocker(m_optimizeCheck);
+        m_optimizeCheck->setChecked(settings->gameWindowOptimizations());
+    }
+    {
+        QSignalBlocker blocker(m_scheduledCheck);
+        m_scheduledCheck->setChecked(settings->scheduledModUpdates());
+    }
+    {
+        QSignalBlocker blocker(m_intervalSpin);
+        m_intervalSpin->setValue(settings->modUpdateIntervalHours());
+    }
+    if (!m_jvmArgsField->hasFocus()) {
+        QSignalBlocker blocker(m_jvmArgsField);
+        m_jvmArgsField->setText(settings->customJvmArgs());
+    }
+    if (!m_gameArgsField->hasFocus()) {
+        QSignalBlocker blocker(m_gameArgsField);
+        m_gameArgsField->setText(settings->customGameArgs());
+    }
     const bool fromEnv = settings->clientIdFromEnvironment();
     m_msEnvBanner->setMessage(fromEnv
                                   ? tr("The client ID is currently provided by VEYRA_MS_CLIENT_ID and overrides the value below.")

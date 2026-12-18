@@ -56,6 +56,20 @@ QVariant InstanceManager::data(const QModelIndex &index, int role) const
                                   QLocale::ShortFormat);
     case CreatedRole:
         return record.createdAt;
+    case MemoryMbRole:
+        return record.memoryMb;
+    case CustomJvmArgsRole:
+        return record.customJvmArgs;
+    case CustomGameArgsRole:
+        return record.customGameArgs;
+    case ModpackProjectIdRole:
+        return record.modpackProjectId;
+    case ModpackVersionIdRole:
+        return record.modpackVersionId;
+    case ModpackVersionNumberRole:
+        return record.modpackVersionNumber;
+    case ModpackNameRole:
+        return record.modpackName;
     default:
         return {};
     }
@@ -76,6 +90,13 @@ QHash<int, QByteArray> InstanceManager::roleNames() const
         {LastPlayedRole, "lastPlayed"},
         {LastPlayedTextRole, "lastPlayedText"},
         {CreatedRole, "createdAt"},
+        {MemoryMbRole, "memoryMb"},
+        {CustomJvmArgsRole, "customJvmArgs"},
+        {CustomGameArgsRole, "customGameArgs"},
+        {ModpackProjectIdRole, "modpackProjectId"},
+        {ModpackVersionIdRole, "modpackVersionId"},
+        {ModpackVersionNumberRole, "modpackVersionNumber"},
+        {ModpackNameRole, "modpackName"},
     };
 }
 
@@ -295,6 +316,69 @@ bool InstanceManager::setLoader(const QString &id, const QString &type, const QS
     m_instances[row] = record;
     emit dataChanged(index(row, 0), index(row, 0),
                      {LoaderTypeRole, LoaderVersionRole, LaunchVersionIdRole});
+    emit countChanged();
+    return true;
+}
+
+bool InstanceManager::setLaunchSettings(const QString &id, int memoryMb,
+                                        const QString &customJvmArgs,
+                                        const QString &customGameArgs)
+{
+    const int row = rowForId(id);
+    if (row < 0) {
+        setLastError(tr("Instance not found."));
+        return false;
+    }
+
+    InstanceRecord record = m_instances.at(row);
+    record.memoryMb = memoryMb <= 0 ? 0 : qBound(512, memoryMb, 65536);
+    record.customJvmArgs = customJvmArgs.trimmed();
+    record.customGameArgs = customGameArgs.trimmed();
+    if (record.memoryMb == m_instances.at(row).memoryMb
+        && record.customJvmArgs == m_instances.at(row).customJvmArgs
+        && record.customGameArgs == m_instances.at(row).customGameArgs)
+        return true;
+
+    const QString manifestPath = QDir(Paths::instanceDir(id))
+                                     .filePath(QStringLiteral("instance.json"));
+    QString writeError;
+    if (!JsonUtil::writeObject(manifestPath, record.toJson(), &writeError)) {
+        setLastError(writeError);
+        return false;
+    }
+
+    m_instances[row] = record;
+    emit dataChanged(index(row, 0), index(row, 0),
+                     {MemoryMbRole, CustomJvmArgsRole, CustomGameArgsRole});
+    emit countChanged();
+    return true;
+}
+
+bool InstanceManager::setModpackInfo(const QString &id, const QString &projectId,
+                                     const QString &versionId, const QString &versionNumber,
+                                     const QString &name)
+{
+    const int row = rowForId(id);
+    if (row < 0) {
+        setLastError(tr("Instance not found."));
+        return false;
+    }
+    InstanceRecord record = m_instances.at(row);
+    record.modpackProjectId = projectId;
+    record.modpackVersionId = versionId;
+    record.modpackVersionNumber = versionNumber;
+    record.modpackName = name;
+    const QString manifestPath = QDir(Paths::instanceDir(id))
+                                     .filePath(QStringLiteral("instance.json"));
+    QString writeError;
+    if (!JsonUtil::writeObject(manifestPath, record.toJson(), &writeError)) {
+        setLastError(writeError);
+        return false;
+    }
+    m_instances[row] = record;
+    emit dataChanged(index(row, 0), index(row, 0),
+                     {ModpackProjectIdRole, ModpackVersionIdRole,
+                      ModpackVersionNumberRole, ModpackNameRole});
     emit countChanged();
     return true;
 }

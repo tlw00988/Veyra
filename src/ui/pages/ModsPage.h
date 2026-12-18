@@ -35,6 +35,7 @@ private:
     void rebuildRecommended();
     void rebuildResults();
     void rebuildInstalled();
+    void rebuildModpackSection();
     void rebuildLoaderVersions();
     void refreshDetails();
     void refreshPlan();
@@ -50,6 +51,7 @@ private:
     MessageBanner *m_noInstanceBanner = nullptr;
     MessageBanner *m_errorBanner = nullptr;
     MessageBanner *m_statusBanner = nullptr;
+    MessageBanner *m_noticesBanner = nullptr;
     QLabel *m_loaderHint = nullptr;
     QWidget *m_loaderLogRow = nullptr;
     QLabel *m_loaderLogHint = nullptr;
@@ -85,6 +87,15 @@ private:
     QLabel *m_installedTitle = nullptr;
     AppButton *m_checkUpdatesButton = nullptr;
     AppButton *m_updateAllButton = nullptr;
+    AppButton *m_enableAllButton = nullptr;
+    AppButton *m_disableAllButton = nullptr;
+    AppCard *m_modpackCard = nullptr;
+    QLabel *m_modpackTitle = nullptr;
+    QLineEdit *m_modpackSearchField = nullptr;
+    AppButton *m_modpackSearchButton = nullptr;
+    AppButton *m_modpackUpdatesButton = nullptr;
+    QVBoxLayout *m_modpackUpdatesLayout = nullptr;
+    QVBoxLayout *m_modpackResultsLayout = nullptr;
     QVBoxLayout *m_installedLayout = nullptr;
 
     EmptyState *m_empty = nullptr;

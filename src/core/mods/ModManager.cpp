@@ -129,8 +129,10 @@ void ModManager::upsertIndexEntry(const QString &instanceId, const QString &game
             continue;
         // The file of the replaced version has to go, otherwise the game
         // loads two versions of the same mod.
-        if (!sameFile && !oldFile.isEmpty())
+        if (!sameFile && !oldFile.isEmpty()) {
             QFile::remove(QDir(modsDir).filePath(oldFile));
+            QFile::remove(QDir(modsDir).filePath(oldFile + QStringLiteral(".disabled")));
+        }
         mods.removeAt(i);
     }
     mods.append(QJsonObject::fromVariantMap(entry));
@@ -147,8 +149,13 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
     for (const QJsonValue &value : mods) {
         const QJsonObject object = value.toObject();
         const QString fileName = object.value(QStringLiteral("fileName")).toString();
-        // A mod that was removed by hand is not listed any more.
-        if (!fileName.isEmpty() && !QFileInfo::exists(QDir(modsDir).filePath(fileName)))
+        // A mod that was removed by hand is not listed any more. A disabled
+        // mod exists under the additional .disabled suffix.
+        const bool enabledFile = !fileName.isEmpty()
+            && QFileInfo::exists(QDir(modsDir).filePath(fileName));
+        const bool disabledFile = !fileName.isEmpty()
+            && QFileInfo::exists(QDir(modsDir).filePath(fileName + QStringLiteral(".disabled")));
+        if (!enabledFile && !disabledFile)
             continue;
         QVariantMap map;
         map.insert(QStringLiteral("fileName"), object.value(QStringLiteral("fileName")).toString());
@@ -162,15 +169,84 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
                    static_cast<qint64>(object.value(QStringLiteral("size")).toDouble()));
         map.insert(QStringLiteral("installedAt"),
                    static_cast<qint64>(object.value(QStringLiteral("installedAt")).toDouble()));
+        map.insert(QStringLiteral("enabled"), enabledFile);
+        const QJsonArray dependencies = object.value(QStringLiteral("dependencies")).toArray();
+        if (!dependencies.isEmpty())
+            map.insert(QStringLiteral("dependencies"),
+                       QJsonValue(dependencies).toVariant());
         result.append(map);
     }
     return result;
 }
 
+QVariantList ModManager::modNotices(const QString &instanceId, const QString &gameDir)
+{
+    const QVariantList mods = installedMods(instanceId, gameDir);
+    QSet<QString> enabledProjectIds;
+    QSet<QString> allProjectIds;
+    for (const QVariant &value : mods) {
+        const QVariantMap mod = value.toMap();
+        const QString id = mod.value(QStringLiteral("projectId")).toString();
+        if (id.isEmpty())
+            continue;
+        allProjectIds.insert(id);
+        if (mod.value(QStringLiteral("enabled")).toBool())
+            enabledProjectIds.insert(id);
+    }
+
+    QVariantList notices;
+    QSet<QString> seen;
+    for (const QVariant &value : mods) {
+        const QVariantMap mod = value.toMap();
+        if (!mod.value(QStringLiteral("enabled")).toBool())
+            continue;
+        const QString ownerId = mod.value(QStringLiteral("projectId")).toString();
+        const QString ownerTitle = mod.value(QStringLiteral("title")).toString();
+        const QVariantList dependencies = mod.value(QStringLiteral("dependencies")).toList();
+        for (const QVariant &depValue : dependencies) {
+            const QVariantMap dependency = depValue.toMap();
+            const QString type = dependency.value(QStringLiteral("type")).toString();
+            const QString projectId = dependency.value(QStringLiteral("projectId")).toString();
+            if (projectId.isEmpty())
+                continue;
+            if (type == QLatin1String("required")
+                && !enabledProjectIds.contains(projectId)) {
+                const QString key = QStringLiteral("missing:%1:%2").arg(ownerId, projectId);
+                if (seen.contains(key))
+                    continue;
+                seen.insert(key);
+                notices.append(QVariantMap {
+                    { QStringLiteral("kind"), QStringLiteral("missing") },
+                    { QStringLiteral("projectId"), projectId },
+                    { QStringLiteral("title"), ownerTitle },
+                    { QStringLiteral("other"), dependency.value(QStringLiteral("versionId")) },
+                });
+            } else if (type == QLatin1String("incompatible")
+                       && allProjectIds.contains(projectId)) {
+                const QString a = ownerId < projectId ? ownerId : projectId;
+                const QString b = ownerId < projectId ? projectId : ownerId;
+                const QString key = QStringLiteral("conflict:%1:%2").arg(a, b);
+                if (seen.contains(key))
+                    continue;
+                seen.insert(key);
+                notices.append(QVariantMap {
+                    { QStringLiteral("kind"), QStringLiteral("conflict") },
+                    { QStringLiteral("projectId"), ownerId },
+                    { QStringLiteral("title"), ownerTitle },
+                    { QStringLiteral("other"), projectId },
+                });
+            }
+        }
+    }
+    return notices;
+}
+
 void ModManager::install(const QString &instanceId, const QString &gameDir,
                          const ModrinthVersion &version, const QString &gameVersion,
-                         const QStringList &loaders)
+                         const QStringList &loaders,
+                         const QStringList &includeOptionalProjects)
 {
+    m_includeOptionalProjects = includeOptionalProjects;
     if (m_busy) {
         setError(tr("Another mod operation is already running."));
         return;
@@ -335,8 +411,11 @@ void ModManager::resolveDependencies()
                 }
                 continue;
             }
-            if (!dependency.isRequired())
-                continue;
+            if (!dependency.isRequired()) {
+                if (dependency.type != QLatin1String("optional")
+                    || !m_includeOptionalProjects.contains(dependency.projectId))
+                    continue;
+            }
             if (!dependency.versionId.isEmpty()) {
                 // The dependency pins a version; that version is fetched.
                 if (m_requestedVersions.contains(dependency.versionId)
@@ -493,10 +572,20 @@ void ModManager::onDownloadFinished()
     const qint64 now = QDateTime::currentSecsSinceEpoch();
 
     for (const PendingMod &pending : m_pending) {
-        const QVariantMap entry = modToMap(pending.file.filename, pending.version.name,
-                                           pending.version.projectId, pending.version.id,
-                                           pending.version.versionNumber, pending.file.sha1,
-                                           pending.file.size, now);
+        QVariantMap entry = modToMap(pending.file.filename, pending.version.name,
+                                     pending.version.projectId, pending.version.id,
+                                     pending.version.versionNumber, pending.file.sha1,
+                                     pending.file.size, now);
+        QVariantList dependencies;
+        for (const ModrinthDependency &dependency : pending.version.dependencies) {
+            dependencies.append(QVariantMap {
+                { QStringLiteral("projectId"), dependency.projectId },
+                { QStringLiteral("versionId"), dependency.versionId },
+                { QStringLiteral("type"), dependency.type },
+            });
+        }
+        if (!dependencies.isEmpty())
+            entry.insert(QStringLiteral("dependencies"), dependencies);
         for (int i = mods.size() - 1; i >= 0; --i) {
             const QJsonObject object = mods.at(i).toObject();
             const QString oldFile = object.value(QStringLiteral("fileName")).toString();
@@ -506,8 +595,10 @@ void ModManager::onDownloadFinished()
                        == pending.version.projectId;
             if (!sameFile && !sameProject)
                 continue;
-            if (!sameFile && !oldFile.isEmpty())
+            if (!sameFile && !oldFile.isEmpty()) {
                 QFile::remove(QDir(modsDir).filePath(oldFile));
+                QFile::remove(QDir(modsDir).filePath(oldFile + QStringLiteral(".disabled")));
+            }
             mods.removeAt(i);
         }
         mods.append(QJsonObject::fromVariantMap(entry));
@@ -602,10 +693,43 @@ void ModManager::cancel()
     fail(tr("Installation canceled."));
 }
 
+bool ModManager::setModEnabled(const QString &gameDir, const QString &fileName, bool enabled)
+{
+    if (fileName.isEmpty() || fileName.contains(QLatin1Char('/'))
+        || fileName.contains(QLatin1Char('\\')))
+        return false;
+    const QDir modsDir(modsDirectory(gameDir));
+    const QString active = modsDir.filePath(fileName);
+    const QString disabled = active + QStringLiteral(".disabled");
+    if (enabled) {
+        if (QFileInfo::exists(active))
+            return true;
+        return QFileInfo::exists(disabled) && QDir().rename(disabled, active);
+    }
+    if (!QFileInfo::exists(active))
+        return !QFileInfo::exists(disabled);
+    return QDir().rename(active, disabled);
+}
+
+int ModManager::setAllModsEnabled(const QString &instanceId, const QString &gameDir,
+                                  bool enabled)
+{
+    int changed = 0;
+    for (const QVariant &value : installedMods(instanceId, gameDir)) {
+        const QVariantMap map = value.toMap();
+        if (map.value(QStringLiteral("enabled")).toBool() == enabled)
+            continue;
+        if (setModEnabled(gameDir, map.value(QStringLiteral("fileName")).toString(), enabled))
+            ++changed;
+    }
+    return changed;
+}
+
 void ModManager::remove(const QString &instanceId, const QString &gameDir,
                         const QString &fileName)
 {
     QFile::remove(QDir(modsDirectory(gameDir)).filePath(fileName));
+    QFile::remove(QDir(modsDirectory(gameDir)).filePath(fileName + QStringLiteral(".disabled")));
 
     QJsonObject index = loadIndex(instanceId);
     QJsonArray mods = index.value(QStringLiteral("mods")).toArray();

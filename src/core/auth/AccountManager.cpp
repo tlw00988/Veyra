@@ -9,8 +9,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFile>
 #include <QTimer>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QHttpMultiPart>
+#include <QHttpPart>
+#include <QBuffer>
 
 QJsonObject StoredAccount::toJson() const
 {
@@ -470,14 +478,18 @@ void AccountManager::onYggdrasilSucceeded(const YggdrasilSession &session)
     // The authlib-injector redirects the session server of the game.
     m_injector->ensure(session.serverUrl);
 
+    const Purpose purpose = m_purpose;
+    m_purpose = Purpose::None;
     setError({});
     refreshStatus();
     emit accountChanged();
+    reloadTextures();
 
     // A session that was renewed before a launch continues with it.
-    if (m_purpose == Purpose::Launch) {
-        m_purpose = Purpose::None;
+    if (purpose == Purpose::Launch) {
         emit credentialsReady(storedResult());
+    } else if (purpose == Purpose::Refresh) {
+        setStatus(tr("Session renewed for %1.").arg(session.name));
     }
 }
 
@@ -512,10 +524,37 @@ void AccountManager::signOut()
 
 void AccountManager::refreshAccount(const QString &clientId, const QString &tenant)
 {
-    if (m_auth->isBusy())
+    if (m_auth->isBusy() || m_yggdrasil->isBusy())
         return;
     const StoredAccount *account = currentAccount();
-    if (!account || account->refreshToken.isEmpty()) {
+    if (!account) {
+        setError(tr("There is no stored session to renew."));
+        setStatus(tr("There is no stored session to renew."));
+        return;
+    }
+    if (account->isOffline()) {
+        setError({});
+        setStatus(tr("An offline session needs no renewal."));
+        return;
+    }
+    if (account->isThirdParty()) {
+        YggdrasilSession session;
+        session.serverUrl = account->serverUrl;
+        session.accessToken = account->minecraftAccessToken;
+        session.clientToken = account->clientToken;
+        session.uuid = account->uuid;
+        session.name = account->name;
+        session.textures = account->textures;
+        session.oauthRefreshToken = account->oauthRefreshToken;
+        session.oauthClientId = account->oauthClientId;
+        session.oauthClientSecret = account->oauthClientSecret;
+        setError({});
+        m_purpose = Purpose::Refresh;
+        setStatus(tr("Renewing the session of %1…").arg(account->name));
+        m_yggdrasil->refresh(session);
+        return;
+    }
+    if (account->refreshToken.isEmpty()) {
         setError(tr("There is no stored Microsoft session to renew."));
         return;
     }
@@ -579,6 +618,29 @@ bool AccountManager::removeAccount(const QString &id)
     refreshStatus();
     emit accountChanged();
     return true;
+}
+
+QString AccountManager::launchValidationError() const
+{
+    const StoredAccount *account = currentAccount();
+    if (!account)
+        return tr("Sign in before launching Minecraft.");
+    if (account->isOffline())
+        return {};
+    if (account->isThirdParty()) {
+        if (account->serverUrl.trimmed().isEmpty())
+            return tr("The third party account has no authentication server.");
+        if (account->minecraftAccessToken.isEmpty()
+            && account->oauthRefreshToken.isEmpty()
+            && account->refreshToken.isEmpty())
+            return tr("The third party session has expired. Sign in again.");
+        return {};
+    }
+    if (!account->ownsMinecraft)
+        return tr("Minecraft: Java Edition ownership has not been verified for this account.");
+    if (account->refreshToken.isEmpty() && account->minecraftAccessToken.isEmpty())
+        return tr("The stored Microsoft session is empty. Sign in again.");
+    return {};
 }
 
 void AccountManager::prepareLaunch(const QString &clientId, const QString &tenant)
@@ -702,6 +764,7 @@ void AccountManager::applyResult(const AuthResult &result)
     account.lastVerified = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
 
     upsertAccount(account, true);
+    reloadTextures();
 }
 
 AuthResult AccountManager::storedResult() const
@@ -883,4 +946,252 @@ void AccountManager::setStatus(const QString &status)
         return;
     m_status = status;
     emit statusChanged();
+}
+
+
+QString AccountManager::avatarUrl() const
+{
+    const StoredAccount *account = currentAccount();
+    if (!account || account->isOffline() || account->uuid.isEmpty())
+        return {};
+    QString id = account->uuid;
+    id.remove(QLatin1Char('-'));
+    return QStringLiteral("https://crafatar.com/avatars/%1?overlay=1&size=128").arg(id);
+}
+
+QString AccountManager::skinUrl() const
+{
+    if (!m_texturesSkin.isEmpty())
+        return m_texturesSkin;
+    const StoredAccount *account = currentAccount();
+    if (!account || account->isOffline())
+        return {};
+    if (!account->isThirdParty())
+        return QStringLiteral("https://crafatar.com/skins/%1").arg(account->uuid);
+    return {};
+}
+
+QString AccountManager::capeUrl() const
+{
+    if (!m_texturesCape.isEmpty())
+        return m_texturesCape;
+    const StoredAccount *account = currentAccount();
+    if (account && !account->isOffline() && !account->isThirdParty())
+        return QStringLiteral("https://crafatar.com/capes/%1").arg(account->uuid);
+    return {};
+}
+
+void AccountManager::parseTextures(const QString &base64)
+{
+    m_texturesSkin.clear();
+    m_texturesCape.clear();
+    m_slimSkin = false;
+    if (base64.isEmpty())
+        return;
+    const QByteArray data = QByteArray::fromBase64(base64.toLatin1());
+    const QJsonObject root = QJsonDocument::fromJson(data).object();
+    const QJsonObject textures = root.value(QStringLiteral("textures")).toObject();
+    const QJsonObject skin = textures.value(QStringLiteral("SKIN")).toObject();
+    if (!skin.isEmpty()) {
+        m_texturesSkin = skin.value(QStringLiteral("url")).toString();
+        const QJsonObject metadata = skin.value(QStringLiteral("metadata")).toObject();
+        m_slimSkin = metadata.value(QStringLiteral("model")).toString() == QLatin1String("slim");
+    }
+    const QJsonObject cape = textures.value(QStringLiteral("CAPE")).toObject();
+    m_texturesCape = cape.value(QStringLiteral("url")).toString();
+}
+
+void AccountManager::setActionStatus(const QString &status, const QString &error)
+{
+    if (m_actionStatus == status && m_actionError == error)
+        return;
+    m_actionStatus = status;
+    m_actionError = error;
+    emit actionStatusChanged();
+}
+
+void AccountManager::reloadTextures()
+{
+    const StoredAccount *account = currentAccount();
+    m_texturesSkin.clear();
+    m_texturesCape.clear();
+    m_slimSkin = false;
+    m_texturesAccountId = account ? account->id : QString();
+    if (!account) {
+        emit accountChanged();
+        return;
+    }
+    if (account->isThirdParty()) {
+        parseTextures(account->textures);
+        emit accountChanged();
+        return;
+    }
+    if (account->isOffline()) {
+        emit accountChanged();
+        return;
+    }
+    const QString uuid = account->uuid;
+    emit accountChanged();
+    if (uuid.isEmpty())
+        return;
+    QNetworkRequest request(QUrl(QStringLiteral("https://sessionserver.mojang.com/session/minecraft/profile/")
+                                 + uuid));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = m_skinNetwork.get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, uuid] {
+        const QByteArray body = reply->readAll();
+        reply->deleteLater();
+        const StoredAccount *current = currentAccount();
+        if (!current || current->uuid != uuid)
+            return;
+        if (reply->error() != QNetworkReply::NoError)
+            return;
+        const QJsonObject profile = QJsonDocument::fromJson(body).object();
+        const QJsonArray properties = profile.value(QStringLiteral("properties")).toArray();
+        for (const QJsonValue &value : properties) {
+            const QJsonObject property = value.toObject();
+            if (property.value(QStringLiteral("name")).toString() == QLatin1String("textures")) {
+                parseTextures(property.value(QStringLiteral("value")).toString());
+                break;
+            }
+        }
+        emit accountChanged();
+    });
+}
+
+void AccountManager::finishSkinAction(QNetworkReply *reply, const QString &successMessage)
+{
+    connect(reply, &QNetworkReply::finished, this, [this, reply, successMessage] {
+        const QByteArray body = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QNetworkReply::NetworkError error = reply->error();
+        const QString errorText = reply->errorString();
+        reply->deleteLater();
+        if (m_skinReply == reply)
+            m_skinReply = nullptr;
+        if (error != QNetworkReply::NoError || status >= 400) {
+            QString detail = errorText;
+            const QJsonObject object = QJsonDocument::fromJson(body).object();
+            if (object.contains(QStringLiteral("errorMessage")))
+                detail = object.value(QStringLiteral("errorMessage")).toString();
+            else if (object.contains(QStringLiteral("error")))
+                detail = object.value(QStringLiteral("error")).toString();
+            setActionStatus({}, detail.isEmpty() ? tr("The request was rejected (HTTP %1).").arg(status)
+                                                 : detail);
+            emit actionStatusChanged();
+            return;
+        }
+        setActionStatus(successMessage);
+        reloadTextures();
+    });
+}
+
+void AccountManager::uploadSkin(const QUrl &file, bool slim)
+{
+    if (m_skinReply)
+        return;
+    const StoredAccount *account = currentAccount();
+    if (!account || account->isOffline() || account->isThirdParty()) {
+        setActionStatus({}, tr("Skins can only be uploaded for a Microsoft account."));
+        return;
+    }
+    if (account->minecraftAccessToken.isEmpty()) {
+        setActionStatus({}, tr("There is no valid Minecraft session to upload a skin."));
+        return;
+    }
+    QFile *input = new QFile(file.toLocalFile());
+    if (!input->exists() || !input->open(QIODevice::ReadOnly)) {
+        delete input;
+        setActionStatus({}, tr("The selected skin file cannot be read."));
+        return;
+    }
+    auto *multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    QHttpPart variantPart;
+    variantPart.setHeader(QNetworkRequest::ContentDispositionHeader,
+                          QStringLiteral("form-data; name=\"variant\""));
+    variantPart.setBody(slim ? QByteArrayLiteral("slim") : QByteArrayLiteral("classic"));
+    multi->append(variantPart);
+    QHttpPart filePart;
+    filePart.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
+    filePart.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QStringLiteral("form-data; name=\"file\"; filename=\"skin.png\""));
+    input->setParent(multi);
+    filePart.setBodyDevice(input);
+    multi->append(filePart);
+
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.minecraftservices.com/minecraft/profile/skins")));
+    request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ")
+                                              + account->minecraftAccessToken.toUtf8());
+    setActionStatus(tr("Uploading the skin…"));
+    m_skinReply = m_skinNetwork.put(request, multi);
+    multi->setParent(m_skinReply);
+    finishSkinAction(m_skinReply, tr("The skin was uploaded."));
+}
+
+void AccountManager::uploadCape(const QUrl &file)
+{
+    if (m_skinReply)
+        return;
+    const StoredAccount *account = currentAccount();
+    if (!account || account->isOffline() || account->isThirdParty()) {
+        setActionStatus({}, tr("Capes can only be managed for a Microsoft account."));
+        return;
+    }
+    QFile *input = new QFile(file.toLocalFile());
+    if (!input->exists() || !input->open(QIODevice::ReadOnly)) {
+        delete input;
+        setActionStatus({}, tr("The selected cape file cannot be read."));
+        return;
+    }
+    auto *multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    QHttpPart filePart;
+    filePart.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
+    filePart.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QStringLiteral("form-data; name=\"file\"; filename=\"cape.png\""));
+    input->setParent(multi);
+    filePart.setBodyDevice(input);
+    multi->append(filePart);
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.minecraftservices.com/minecraft/profile/capes")));
+    request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ")
+                                              + account->minecraftAccessToken.toUtf8());
+    setActionStatus(tr("Uploading the cape…"));
+    m_skinReply = m_skinNetwork.put(request, multi);
+    multi->setParent(m_skinReply);
+    finishSkinAction(m_skinReply, tr("The cape was uploaded."));
+}
+
+void AccountManager::clearCape()
+{
+    if (m_skinReply)
+        return;
+    const StoredAccount *account = currentAccount();
+    if (!account || account->isOffline() || account->isThirdParty()) {
+        setActionStatus({}, tr("Capes can only be managed for a Microsoft account."));
+        return;
+    }
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.minecraftservices.com/minecraft/profile/capes/active")));
+    request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ")
+                                              + account->minecraftAccessToken.toUtf8());
+    setActionStatus(tr("Removing the cape…"));
+    m_skinReply = m_skinNetwork.deleteResource(request);
+    finishSkinAction(m_skinReply, tr("The cape was removed."));
+}
+
+void AccountManager::reloginThirdParty(const QString &clientId)
+{
+    const StoredAccount *account = currentAccount();
+    if (!account || !account->isThirdParty()) {
+        setError(tr("The selected account is not a third party account."));
+        return;
+    }
+    const QString server = account->serverUrl;
+    const QString configured = !clientId.isEmpty() ? clientId
+                                                   : account->oauthClientId;
+    if (!configured.isEmpty()) {
+        signInYggdrasilOauth(server, configured);
+    } else {
+        setError(tr("No OAuth client ID is configured for this third party server."));
+        setStatus(tr("No OAuth client ID is configured for this third party server."));
+    }
 }

@@ -5,12 +5,88 @@
 #include "ui/AppController.h"
 #include "ui/Widgets.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QUrl>
+#include <QPixmap>
 #include <QVBoxLayout>
+#include <QDrag>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <functional>
+
+namespace {
+
+const char *kPackMime = "application/x-veyra-resource-pack";
+
+class PackDragRow : public ListRow
+{
+public:
+    explicit PackDragRow(const QString &file, bool alternate, QWidget *parent = nullptr)
+        : ListRow(alternate, parent)
+        , m_file(file)
+    {
+        setAcceptDrops(true);
+    }
+
+    std::function<void(const QString &source, const QString &target)> onDrop;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            m_pressPos = event->position().toPoint();
+        ListRow::mousePressEvent(event);
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!(event->buttons() & Qt::LeftButton))
+            return;
+        if ((event->position().toPoint() - m_pressPos).manhattanLength()
+            < QApplication::startDragDistance()) {
+            return;
+        }
+        auto *drag = new QDrag(this);
+        auto *mime = new QMimeData;
+        mime->setData(QString::fromLatin1(kPackMime), m_file.toUtf8());
+        drag->setMimeData(mime);
+        drag->exec(Qt::MoveAction);
+    }
+
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        if (event->mimeData()->hasFormat(QString::fromLatin1(kPackMime)))
+            event->acceptProposedAction();
+    }
+
+    void dragMoveEvent(QDragMoveEvent *event) override
+    {
+        if (event->mimeData()->hasFormat(QString::fromLatin1(kPackMime)))
+            event->acceptProposedAction();
+    }
+
+    void dropEvent(QDropEvent *event) override
+    {
+        const QString source = QString::fromUtf8(
+            event->mimeData()->data(QString::fromLatin1(kPackMime)));
+        if (!source.isEmpty() && source != m_file && onDrop) {
+            onDrop(source, m_file);
+            event->acceptProposedAction();
+        }
+    }
+
+private:
+    QString m_file;
+    QPoint m_pressPos;
+};
+
+} // namespace
 
 ResourcePacksPage::ResourcePacksPage(AppController *app, QWidget *parent)
     : QScrollArea(parent)
@@ -125,7 +201,43 @@ void ResourcePacksPage::rebuildRows()
     for (const QVariant &value : packs) {
         const QVariantMap data = value.toMap();
         const QString file = data.value(QStringLiteral("file")).toString();
-        auto *row = new ListRow(index % 2 == 1, m_packsCard);
+        auto *row = new PackDragRow(file, index % 2 == 1, m_packsCard);
+        row->setToolTip(tr("Drag to reorder the enabled packs"));
+        row->onDrop = [this](const QString &source, const QString &target) {
+            const QVariantList current = m_app->instanceResourcePacks();
+            int sourceIndex = -1;
+            int targetIndex = -1;
+            int enabledRank = 0;
+            for (int i = 0; i < current.size(); ++i) {
+                const QVariantMap item = current.at(i).toMap();
+                const QString itemFile = item.value(QStringLiteral("file")).toString();
+                if (!item.value(QStringLiteral("enabled")).toBool())
+                    continue;
+                if (itemFile == source)
+                    sourceIndex = enabledRank;
+                if (itemFile == target)
+                    targetIndex = enabledRank;
+                ++enabledRank;
+            }
+            if (sourceIndex < 0 || targetIndex < 0 || sourceIndex == targetIndex)
+                return;
+            const int step = targetIndex > sourceIndex ? 1 : -1;
+            const int moves = qAbs(targetIndex - sourceIndex);
+            for (int i = 0; i < moves; ++i)
+                m_app->moveResourcePack(source, step);
+        };
+        const QString previewPath = data.value(QStringLiteral("preview")).toString();
+        if (!previewPath.isEmpty()) {
+            QPixmap pixmap(previewPath);
+            if (!pixmap.isNull()) {
+                auto *preview = new QLabel(row);
+                preview->setFixedSize(36, 36);
+                preview->setAlignment(Qt::AlignCenter);
+                preview->setPixmap(pixmap.scaled(36, 36, Qt::KeepAspectRatio,
+                                                 Qt::SmoothTransformation));
+                row->row()->addWidget(preview);
+            }
+        }
         auto *check = new QCheckBox(row);
         check->setChecked(data.value(QStringLiteral("enabled")).toBool());
         connect(check, &QCheckBox::toggled, this,

@@ -35,7 +35,8 @@ public:
     // that only name a project into the newest compatible version.
     void install(const QString &instanceId, const QString &gameDir,
                  const ModrinthVersion &version, const QString &gameVersion,
-                 const QStringList &loaders);
+                 const QStringList &loaders,
+                 const QStringList &includeOptionalProjects = QStringList());
 
     void cancel();
     void remove(const QString &instanceId, const QString &gameDir,
@@ -43,6 +44,16 @@ public:
 
 
     static QVariantList installedMods(const QString &instanceId, const QString &gameDir);
+
+    // Disabling a mod renames its file to "<name>.disabled" so the loader no
+    // longer picks it up, without deleting the file or its index entry.
+    static bool setModEnabled(const QString &gameDir, const QString &fileName, bool enabled);
+    static int setAllModsEnabled(const QString &instanceId, const QString &gameDir, bool enabled);
+
+    // Checks the enabled mods of an instance for missing required dependencies
+    // and declared incompatibilities. Each row has the keys "kind"
+    // ("missing" or "conflict"), "projectId", "title" and "other".
+    static QVariantList modNotices(const QString &instanceId, const QString &gameDir);
 
     bool isBusy() const { return m_busy; }
     QString status() const { return m_status; }
@@ -124,4 +135,5 @@ private:
     double m_progress = 0.0;
     QString m_progressText;
     QJsonObject m_index;
+    QStringList m_includeOptionalProjects;
 };

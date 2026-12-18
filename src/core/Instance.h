@@ -17,6 +17,17 @@ struct InstanceRecord
     // The version JSON that is launched. It differs from the Minecraft version
     // for Forge and NeoForge, which create their own version.
     QString launchVersionId;
+    // Per-instance launch overrides. memoryMb == 0 uses the global setting;
+    // empty argument strings inherit the global custom arguments.
+    int memoryMb = 0;
+    QString customJvmArgs;
+    QString customGameArgs;
+    // The Modrinth modpack this instance was installed from (empty for a
+    // manually created instance); used to offer pack updates.
+    QString modpackProjectId;
+    QString modpackVersionId;
+    QString modpackVersionNumber;
+    QString modpackName;
     qint64 createdAt = 0;
     qint64 lastPlayedAt = 0;
 

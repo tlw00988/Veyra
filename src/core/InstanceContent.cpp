@@ -1,11 +1,16 @@
 #include "core/InstanceContent.h"
 
+#include "core/Paths.h"
 #include "core/minecraft/ZipExtractor.h"
+#include "core/minecraft/ZipWriter.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDirIterator>
+#include <QJsonArray>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -337,6 +342,350 @@ bool removePack(const QString &gameDir, const QString &subdir, const QString &fi
         }
     }
     return true;
+}
+
+
+QString extractPackPreview(const QString &gameDir, const QString &subdir, const QString &file)
+{
+    if (gameDir.isEmpty() || file.isEmpty())
+        return {};
+    const QDir dir(QDir(gameDir).filePath(subdir));
+    const QFileInfo info(dir.filePath(file));
+    if (!info.exists())
+        return {};
+    QByteArray image;
+    if (info.isDir()) {
+        QFile f(QDir(info.absoluteFilePath()).filePath(QStringLiteral("pack.png")));
+        if (f.open(QIODevice::ReadOnly))
+            image = f.readAll();
+    } else {
+        QString error;
+        ZipExtractor::readEntry(info.absoluteFilePath(), QStringLiteral("pack.png"), &image, &error);
+    }
+    if (image.isEmpty())
+        return {};
+
+    const QString key = QCryptographicHash::hash(info.absoluteFilePath().toUtf8(),
+                                                  QCryptographicHash::Sha1).toHex();
+    const QString cacheDir = QDir(Paths::cacheDir()).filePath(QStringLiteral("pack-previews"));
+    QDir().mkpath(cacheDir);
+    const QString target = QDir(cacheDir).filePath(key
+                                                   + QStringLiteral(".png"));
+    QFile out(target);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return {};
+    if (out.write(image) != image.size())
+        return {};
+    out.close();
+    return target;
+}
+
+namespace {
+QString shaderConfigPath(const QString &gameDir, const QString &file)
+{
+    return QDir(QDir(gameDir).filePath(QStringLiteral("shaderpacks")))
+        .filePath(file + QStringLiteral(".txt"));
+}
+
+QString readOptionValue(const QString &gameDir, const QString &key)
+{
+    QFile file(optionsPath(gameDir));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QTextStream stream(&file);
+    while (!stream.atEnd()) {
+        const QString line = stream.readLine();
+        if (line.startsWith(key))
+            return line.mid(key.size());
+    }
+    return {};
+}
+} // namespace
+
+QVector<ShaderPackInfo> shaderPacks(const QString &gameDir)
+{
+    const QString enabledValue = readOptionValue(gameDir, QStringLiteral("shaderPack:"));
+    QVector<ShaderPackInfo> result;
+    for (const PlainPackInfo &plain : plainPacks(gameDir, QStringLiteral("shaderpacks"))) {
+        ShaderPackInfo info;
+        info.file = plain.file;
+        info.directory = plain.directory;
+        info.description = plain.description;
+        info.packFormat = plain.packFormat;
+        info.enabled = !enabledValue.isEmpty() && enabledValue != QLatin1String("(off)")
+            && (enabledValue == plain.file || enabledValue == plain.file + QStringLiteral(".zip"));
+        info.hasConfig = QFileInfo::exists(shaderConfigPath(gameDir, plain.file));
+        result.append(info);
+    }
+    return result;
+}
+
+bool setShaderPackEnabled(const QString &gameDir, const QString &file, bool enabled)
+{
+    if (enabled) {
+        bool known = false;
+        for (const PlainPackInfo &info : plainPacks(gameDir, QStringLiteral("shaderpacks"))) {
+            if (info.file == file) {
+                known = true;
+                break;
+            }
+        }
+        if (!known)
+            return false;
+    }
+    QFile in(optionsPath(gameDir));
+    QStringList lines;
+    if (in.open(QIODevice::ReadOnly)) {
+        QTextStream stream(&in);
+        while (!stream.atEnd())
+            lines.append(stream.readLine());
+        in.close();
+    }
+    const QString value = enabled ? file : QStringLiteral("(off)");
+    const QString replacement = QStringLiteral("shaderPack:") + value;
+    bool replaced = false;
+    for (QString &line : lines) {
+        if (line.startsWith(QStringLiteral("shaderPack:"))) {
+            line = replacement;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced)
+        lines.append(replacement);
+    QSaveFile out(optionsPath(gameDir));
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    for (const QString &line : lines)
+        out.write(line.toUtf8() + "\n");
+    return out.commit();
+}
+
+QString shaderPackConfig(const QString &gameDir, const QString &file)
+{
+    QFile f(shaderConfigPath(gameDir, file));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(f.readAll());
+}
+
+bool writeShaderPackConfig(const QString &gameDir, const QString &file,
+                           const QString &content)
+{
+    QDir().mkpath(QDir(gameDir).filePath(QStringLiteral("shaderpacks")));
+    QSaveFile out(shaderConfigPath(gameDir, file));
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    out.write(content.toUtf8());
+    return out.commit();
+}
+
+namespace {
+bool validWorldName(const QString &name)
+{
+    return !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..")
+        && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'));
+}
+
+QString savesDir(const QString &gameDir)
+{
+    return QDir(gameDir).filePath(QStringLiteral("saves"));
+}
+} // namespace
+
+bool renameWorld(const QString &gameDir, const QString &world, const QString &newName)
+{
+    const QString trimmed = newName.trimmed();
+    if (!validWorldName(trimmed) || trimmed == world)
+        return false;
+    const QDir saves(savesDir(gameDir));
+    const QString source = saves.filePath(world);
+    const QString target = saves.filePath(trimmed);
+    if (!QFileInfo::exists(source) || QFileInfo::exists(target))
+        return false;
+    return QDir().rename(source, target);
+}
+
+bool deleteWorld(const QString &gameDir, const QString &world)
+{
+    if (!validWorldName(world))
+        return false;
+    const QString path = QDir(savesDir(gameDir)).filePath(world);
+    if (!QFileInfo::exists(path))
+        return false;
+    return QDir(path).removeRecursively();
+}
+
+bool backupWorld(const QString &gameDir, const QString &world, const QString &archivePath,
+                 QString *error)
+{
+    const QDir saves(savesDir(gameDir));
+    const QString worldPath = saves.filePath(world);
+    if (!validWorldName(world) || !QFileInfo(worldPath).isDir()) {
+        if (error)
+            *error = QStringLiteral("The world does not exist.");
+        return false;
+    }
+    if (archivePath.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("No archive path was given.");
+        return false;
+    }
+    QStringList files;
+    QDirIterator it(worldPath, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        files.append(world + QLatin1Char('/') + QDir(worldPath).relativeFilePath(it.filePath()));
+    }
+    files.sort();
+    QDir().mkpath(QFileInfo(archivePath).absolutePath());
+    return ZipWriter::write(archivePath, saves.absolutePath(), files, error);
+}
+
+bool restoreWorld(const QString &gameDir, const QString &archivePath,
+                  QString *restoredName, QString *error)
+{
+    QStringList entries;
+    if (!ZipExtractor::listEntries(archivePath, &entries, error))
+        return false;
+    QString top;
+    for (const QString &entry : entries) {
+        const QString cleaned = QDir::cleanPath(entry);
+        if (cleaned.startsWith(QLatin1String("../")) || cleaned == QLatin1String(".."))
+            continue;
+        const int slash = cleaned.indexOf(QLatin1Char('/'));
+        if (slash <= 0)
+            continue;
+        const QString first = cleaned.left(slash);
+        if (top.isEmpty())
+            top = first;
+        else if (top != first) {
+            if (error)
+                *error = QStringLiteral("The archive contains more than one top-level folder.");
+            return false;
+        }
+    }
+    const QString baseName = QFileInfo(archivePath).completeBaseName();
+    QString worldName = top.isEmpty() ? baseName : top;
+    if (!validWorldName(worldName)) {
+        if (error)
+            *error = QStringLiteral("The archive has no usable world name.");
+        return false;
+    }
+    QDir saves(savesDir(gameDir));
+    QDir().mkpath(saves.absolutePath());
+    int suffix = 1;
+    QString finalName = worldName;
+    while (QFileInfo::exists(saves.filePath(finalName)))
+        finalName = QStringLiteral("%1 (%2)").arg(worldName).arg(suffix++);
+    if (top.isEmpty()) {
+        const QString staging = saves.filePath(QStringLiteral(".veyra-restore-")
+                                               + QString::number(QDateTime::currentMSecsSinceEpoch()));
+        if (!ZipExtractor::extract(archivePath, staging, error))
+            return false;
+        if (!saves.rename(staging, finalName)) {
+            QDir(staging).removeRecursively();
+            if (error)
+                *error = QStringLiteral("The world could not be moved into saves.");
+            return false;
+        }
+    } else {
+        // Rename the top-level folder inside the archive by extracting into a
+        // staging directory first, so an existing world is never touched.
+        const QString staging = saves.filePath(QStringLiteral(".veyra-restore-")
+                                               + QString::number(QDateTime::currentMSecsSinceEpoch()));
+        if (!ZipExtractor::extract(archivePath, staging, error)) {
+            QDir(staging).removeRecursively();
+            return false;
+        }
+        const QString restored = QDir(staging).filePath(worldName);
+        if (!QFileInfo(restored).isDir() || !saves.rename(restored, finalName)) {
+            QDir(staging).removeRecursively();
+            if (error)
+                *error = QStringLiteral("The world could not be restored.");
+            return false;
+        }
+        QDir(staging).removeRecursively();
+    }
+    if (restoredName)
+        *restoredName = finalName;
+    return true;
+}
+
+bool importWorldFolder(const QString &gameDir, const QString &sourceDir,
+                       QString *importedName, QString *error)
+{
+    const QFileInfo source(sourceDir);
+    if (!source.isDir()) {
+        if (error)
+            *error = QStringLiteral("The world folder does not exist.");
+        return false;
+    }
+    QDir saves(savesDir(gameDir));
+    QDir().mkpath(saves.absolutePath());
+    QString name = source.fileName();
+    if (!validWorldName(name))
+        name = QStringLiteral("World");
+    int suffix = 1;
+    QString finalName = name;
+    while (QFileInfo::exists(saves.filePath(finalName)))
+        finalName = QStringLiteral("%1 (%2)").arg(name).arg(suffix++);
+    QDirIterator it(source.absoluteFilePath(),
+                    QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden,
+                    QDirIterator::Subdirectories);
+    const QDir target(saves.filePath(finalName));
+    if (!QDir().mkpath(target.absolutePath())) {
+        if (error)
+            *error = QStringLiteral("The world folder could not be copied.");
+        return false;
+    }
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString relative = QDir(source.absoluteFilePath()).relativeFilePath(path);
+        const QString dest = target.filePath(relative);
+        if (it.fileInfo().isDir())
+            QDir().mkpath(dest);
+        else if (!QFile::copy(path, dest)) {
+            if (error)
+                *error = QStringLiteral("The world folder could not be copied.");
+            return false;
+        }
+    }
+    if (importedName)
+        *importedName = finalName;
+    return true;
+}
+
+bool setDatapackEnabled(const QString &gameDir, const QString &world, const QString &file,
+                        bool enabled)
+{
+    if (!validWorldName(world) || file.isEmpty())
+        return false;
+    const QDir datapackDir(QDir(savesDir(gameDir))
+                               .filePath(world + QStringLiteral("/datapacks")));
+    if (!datapackDir.exists())
+        return false;
+    const bool currentlyDisabled = file.startsWith(QStringLiteral("disabled/"));
+    const QString plainName = currentlyDisabled ? file.mid(QStringLiteral("disabled/").size()) : file;
+    if (plainName.isEmpty() || plainName.contains(QLatin1Char('/'))
+        || plainName.contains(QLatin1Char('\\')))
+        return false;
+    if (enabled == !currentlyDisabled)
+        return true;
+    const QString source = currentlyDisabled
+        ? QDir(datapackDir.filePath(QStringLiteral("disabled"))).filePath(plainName)
+        : datapackDir.filePath(plainName);
+    const QString target = enabled
+        ? datapackDir.filePath(plainName)
+        : QDir(datapackDir.filePath(QStringLiteral("disabled"))).filePath(plainName);
+    if (!QFileInfo::exists(source))
+        return false;
+    if (!enabled)
+        QDir().mkpath(datapackDir.filePath(QStringLiteral("disabled")));
+    if (QFileInfo::exists(target))
+        return false;
+    return QDir().rename(source, target);
 }
 
 } // namespace InstanceContent

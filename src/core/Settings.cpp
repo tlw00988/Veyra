@@ -289,6 +289,194 @@ void Settings::setLastPage(const QString &page)
     emit lastPageChanged();
 }
 
+QString Settings::customJvmArgs() const
+{
+    return m_store.value(QStringLiteral("launch/jvmArgs")).toString();
+}
+
+void Settings::setCustomJvmArgs(const QString &value)
+{
+    const QString cleaned = value.trimmed();
+    if (cleaned == customJvmArgs())
+        return;
+    m_store.setValue(QStringLiteral("launch/jvmArgs"), cleaned);
+    m_store.sync();
+    emit customJvmArgsChanged();
+}
+
+QString Settings::customGameArgs() const
+{
+    return m_store.value(QStringLiteral("launch/gameArgs")).toString();
+}
+
+void Settings::setCustomGameArgs(const QString &value)
+{
+    const QString cleaned = value.trimmed();
+    if (cleaned == customGameArgs())
+        return;
+    m_store.setValue(QStringLiteral("launch/gameArgs"), cleaned);
+    m_store.sync();
+    emit customGameArgsChanged();
+}
+
+int Settings::downloadConcurrency() const
+{
+    return qBound(1, m_store.value(QStringLiteral("downloads/concurrency"), 6).toInt(), 16);
+}
+
+void Settings::setDownloadConcurrency(int value)
+{
+    const int clamped = qBound(1, value, 16);
+    if (clamped == downloadConcurrency())
+        return;
+    m_store.setValue(QStringLiteral("downloads/concurrency"), clamped);
+    m_store.sync();
+    emit downloadConcurrencyChanged();
+}
+
+bool Settings::minimizeToTray() const
+{
+    return m_store.value(QStringLiteral("desktop/minimizeToTray"), false).toBool();
+}
+
+void Settings::setMinimizeToTray(bool value)
+{
+    if (value == minimizeToTray())
+        return;
+    m_store.setValue(QStringLiteral("desktop/minimizeToTray"), value);
+    m_store.sync();
+    emit desktopSettingsChanged();
+}
+
+bool Settings::notificationsEnabled() const
+{
+    return m_store.value(QStringLiteral("desktop/notifications"), true).toBool();
+}
+
+void Settings::setNotificationsEnabled(bool value)
+{
+    if (value == notificationsEnabled())
+        return;
+    m_store.setValue(QStringLiteral("desktop/notifications"), value);
+    m_store.sync();
+    emit desktopSettingsChanged();
+}
+
+bool Settings::taskbarProgress() const
+{
+    return m_store.value(QStringLiteral("desktop/taskbarProgress"), true).toBool();
+}
+
+void Settings::setTaskbarProgress(bool value)
+{
+    if (value == taskbarProgress())
+        return;
+    m_store.setValue(QStringLiteral("desktop/taskbarProgress"), value);
+    m_store.sync();
+    emit desktopSettingsChanged();
+}
+
+bool Settings::gameWindowOptimizations() const
+{
+    return m_store.value(QStringLiteral("desktop/gameWindowOptimizations"), true).toBool();
+}
+
+void Settings::setGameWindowOptimizations(bool value)
+{
+    if (value == gameWindowOptimizations())
+        return;
+    m_store.setValue(QStringLiteral("desktop/gameWindowOptimizations"), value);
+    m_store.sync();
+    emit desktopSettingsChanged();
+}
+
+bool Settings::scheduledModUpdates() const
+{
+    return m_store.value(QStringLiteral("updates/scheduledMods"), false).toBool();
+}
+
+void Settings::setScheduledModUpdates(bool value)
+{
+    if (value == scheduledModUpdates())
+        return;
+    m_store.setValue(QStringLiteral("updates/scheduledMods"), value);
+    m_store.sync();
+    emit updateSettingsChanged();
+}
+
+int Settings::modUpdateIntervalHours() const
+{
+    return qBound(1, m_store.value(QStringLiteral("updates/intervalHours"), 24).toInt(), 168);
+}
+
+void Settings::setModUpdateIntervalHours(int value)
+{
+    const int clamped = qBound(1, value, 168);
+    if (clamped == modUpdateIntervalHours())
+        return;
+    m_store.setValue(QStringLiteral("updates/intervalHours"), clamped);
+    m_store.sync();
+    emit updateSettingsChanged();
+}
+
+qint64 Settings::lastModUpdateCheck() const
+{
+    return m_store.value(QStringLiteral("updates/lastCheckMsecs"), 0).toLongLong();
+}
+
+void Settings::setLastModUpdateCheck(qint64 msecsSinceEpoch)
+{
+    if (msecsSinceEpoch == lastModUpdateCheck())
+        return;
+    m_store.setValue(QStringLiteral("updates/lastCheckMsecs"), msecsSinceEpoch);
+    m_store.sync();
+}
+
+QStringList Settings::favoriteServers() const
+{
+    QStringList result = m_store.value(QStringLiteral("servers/favorites")).toStringList();
+    result.removeAll(QString());
+    result.removeDuplicates();
+    return result;
+}
+
+void Settings::setFavoriteServers(const QStringList &servers)
+{
+    QStringList cleaned;
+    for (const QString &server : servers) {
+        const QString trimmed = server.trimmed();
+        if (!trimmed.isEmpty() && !cleaned.contains(trimmed))
+            cleaned.append(trimmed);
+    }
+    if (cleaned == favoriteServers())
+        return;
+    m_store.setValue(QStringLiteral("servers/favorites"), cleaned);
+    m_store.sync();
+    emit favoriteServersChanged();
+}
+
+bool Settings::addFavoriteServer(const QString &server)
+{
+    const QString trimmed = server.trimmed();
+    if (trimmed.isEmpty())
+        return false;
+    QStringList list = favoriteServers();
+    if (list.contains(trimmed))
+        return false;
+    list.append(trimmed);
+    setFavoriteServers(list);
+    return true;
+}
+
+bool Settings::removeFavoriteServer(const QString &server)
+{
+    QStringList list = favoriteServers();
+    if (!list.removeOne(server.trimmed()))
+        return false;
+    setFavoriteServers(list);
+    return true;
+}
+
 QString Settings::dataDir() const
 {
     return Paths::dataDir();

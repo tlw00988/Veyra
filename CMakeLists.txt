@@ -129,6 +129,8 @@ add_library(veyra_core STATIC
     src/core/launch/GameLog.cpp
     src/core/launch/GameLauncher.h
     src/core/launch/GameLauncher.cpp
+    src/core/launch/CrashReports.h
+    src/core/launch/CrashReports.cpp
 )
 
 target_include_directories(veyra_core PUBLIC src)

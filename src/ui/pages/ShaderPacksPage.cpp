@@ -8,7 +8,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QUrl>
+#include <QPixmap>
 #include <QVBoxLayout>
 
 ShaderPacksPage::ShaderPacksPage(AppController *app, QWidget *parent)
@@ -92,6 +94,29 @@ ShaderPacksPage::ShaderPacksPage(AppController *app, QWidget *parent)
     layout->addWidget(m_empty);
     layout->addStretch(1);
 
+    m_configDialog = new AppDialog(QString(), this);
+    m_configDialog->resize(620, 460);
+    m_configTitle = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, false,
+                              m_configDialog);
+    m_configDialog->body()->addWidget(m_configTitle);
+    m_configEdit = new QPlainTextEdit(m_configDialog);
+    m_configEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
+    QFont mono = m_configEdit->font();
+    mono.setFamily(QStringLiteral("monospace"));
+    m_configEdit->setFont(mono);
+    m_configDialog->addBodyWidget(m_configEdit, 1);
+    m_configDialog->footer()->addStretch(1);
+    m_configCancel = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_configDialog);
+    m_configSave = new AppButton(QString(), QString(), QStringLiteral("primary"), m_configDialog);
+    m_configDialog->footer()->addWidget(m_configCancel);
+    m_configDialog->footer()->addWidget(m_configSave);
+    connect(m_configCancel, &QPushButton::clicked, m_configDialog, &QDialog::close);
+    connect(m_configSave, &QPushButton::clicked, this, [this] {
+        if (!m_configFile.isEmpty())
+            m_app->saveShaderPackConfig(m_configFile, m_configEdit->toPlainText());
+        m_configDialog->close();
+    });
+
     retranslateUi();
 
     connect(m_app, &AppController::instanceShaderPacksChanged, this, &ShaderPacksPage::refresh);
@@ -122,6 +147,10 @@ void ShaderPacksPage::retranslateUi()
     m_searchField->setPlaceholderText(tr("Search Modrinth for shader packs…"));
     m_searchButton->setText(tr("Search"));
     m_resultsTitle->setText(tr("Search results"));
+    m_configDialog->setTitle(tr("Shader pack settings"));
+    m_configTitle->setText(tr("Pack settings are stored next to the shader pack and read by the shader loader."));
+    m_configSave->setText(tr("Save"));
+    m_configCancel->setText(tr("Cancel"));
     m_searchButton->setEnabled(!m_app->shaderSearchRunning());
     refresh();
 }
@@ -158,14 +187,48 @@ void ShaderPacksPage::rebuildInstalled()
     for (const QVariant &value : m_app->instanceShaderPacks()) {
         const QVariantMap data = value.toMap();
         const QString file = data.value(QStringLiteral("file")).toString();
+        const bool enabled = data.value(QStringLiteral("enabled")).toBool();
         auto *row = new ListRow(index % 2 == 1, m_installedCard);
+        const QString previewPath = data.value(QStringLiteral("preview")).toString();
+        if (!previewPath.isEmpty()) {
+            QPixmap pixmap(previewPath);
+            if (!pixmap.isNull()) {
+                auto *preview = new QLabel(row);
+                preview->setFixedSize(40, 40);
+                preview->setAlignment(Qt::AlignCenter);
+                preview->setPixmap(pixmap.scaled(40, 40, Qt::KeepAspectRatio,
+                                                 Qt::SmoothTransformation));
+                row->row()->addWidget(preview);
+            }
+        }
         auto *col = new QVBoxLayout;
         col->setSpacing(2);
-        col->addWidget(makeLabel(file, QStringLiteral("text"), QStringLiteral("demi")));
+        auto *nameLabel = makeLabel(file, QStringLiteral("text"), QStringLiteral("demi"));
+        if (enabled)
+            nameLabel->setStyleSheet(QStringLiteral("color: %1;")
+                                         .arg(UiUtil::roleColorName(QStringLiteral("accent"))));
+        col->addWidget(nameLabel);
         const QString description = data.value(QStringLiteral("description")).toString();
         if (!description.isEmpty())
             col->addWidget(makeLabel(description, QStringLiteral("faint"), QString(), -1.0));
         row->row()->addLayout(col, 1);
+        auto *toggle = new AppButton(enabled ? tr("Disable") : tr("Enable"), QString(),
+                                     QStringLiteral("secondary"), row);
+        connect(toggle, &QPushButton::clicked, this,
+                [this, file, enabled] { m_app->setShaderPackEnabled(file, !enabled); });
+        row->row()->addWidget(toggle);
+        if (data.value(QStringLiteral("hasConfig")).toBool()
+            || file.endsWith(QStringLiteral(".txt"), Qt::CaseInsensitive) == false) {
+            auto *config = new AppButton(tr("Settings"), QStringLiteral("configure"),
+                                         QStringLiteral("quiet"), row);
+            connect(config, &QPushButton::clicked, this, [this, file] {
+                m_configFile = file;
+                m_configTitle->setText(tr("Settings of %1").arg(file));
+                m_configEdit->setPlainText(m_app->shaderPackConfig(file));
+                m_configDialog->show();
+            });
+            row->row()->addWidget(config);
+        }
         auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
         connect(remove, &QPushButton::clicked, this, [this, file] { m_app->removeShaderPack(file); });
         row->row()->addWidget(remove);

@@ -251,6 +251,8 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
                                                {{QStringLiteral("path"),
                                                  options.loggingConfigPath}}));
     }
+    for (const QString &argument : options.extraJvmArguments)
+        appendExpanded(&jvmArguments, argument, values);
 
     QStringList gameArguments;
     if (meta.hasModernArguments()) {
@@ -266,6 +268,8 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
         && !options.loader.gameArguments.isEmpty()) {
         gameArguments.append(expandArguments(options.loader.gameArguments, platform, values));
     }
+    for (const QString &argument : options.extraGameArguments)
+        appendExpanded(&gameArguments, argument, values);
 
     // An empty Quick Play target omits the whole "--quickPlayX <value>" pair
     // instead of handing an empty string to the game; versions whose
@@ -297,6 +301,7 @@ LaunchPlan LaunchBuilder::build(const VersionMeta &meta, const AuthResult &auth,
     plan.program = options.javaPath;
     plan.classpathEntries = effectiveClasspath;
     plan.environment = QProcessEnvironment::systemEnvironment();
+    plan.desktopOptimizations = options.desktopOptimizations;
     plan.valid = true;
     return plan;
 }

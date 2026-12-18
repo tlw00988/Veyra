@@ -77,6 +77,13 @@ class AccountManager : public QObject
                    NOTIFY injectorProgressChanged)
     Q_PROPERTY(qint64 injectorBytesTotal READ injectorBytesTotal
                    NOTIFY injectorProgressChanged)
+    Q_PROPERTY(QString avatarUrl READ avatarUrl NOTIFY accountChanged)
+    Q_PROPERTY(QString skinUrl READ skinUrl NOTIFY accountChanged)
+    Q_PROPERTY(QString capeUrl READ capeUrl NOTIFY accountChanged)
+    Q_PROPERTY(bool slimSkin READ slimSkin NOTIFY accountChanged)
+    Q_PROPERTY(bool skinActionRunning READ skinActionRunning NOTIFY actionStatusChanged)
+    Q_PROPERTY(QString actionStatus READ actionStatus NOTIFY actionStatusChanged)
+    Q_PROPERTY(QString actionError READ actionError NOTIFY actionStatusChanged)
 
 public:
     explicit AccountManager(QObject *parent = nullptr);
@@ -114,6 +121,13 @@ public:
     }
     qint64 injectorBytesReceived() const { return m_injectorReceived; }
     qint64 injectorBytesTotal() const { return m_injectorTotal; }
+    QString avatarUrl() const;
+    QString skinUrl() const;
+    QString capeUrl() const;
+    bool slimSkin() const { return m_slimSkin; }
+    bool skinActionRunning() const { return m_skinReply != nullptr; }
+    QString actionStatus() const { return m_actionStatus; }
+    QString actionError() const { return m_actionError; }
 
     Q_INVOKABLE void signIn(const QString &clientId, const QString &tenant = QString());
     Q_INVOKABLE void signInOffline(const QString &name);
@@ -133,6 +147,16 @@ public:
     // Updates the status text for the account that is selected now.
     void refreshStatus();
     Q_INVOKABLE bool removeAccount(const QString &id);
+    // Skin/cape preview and management of the selected account.
+    Q_INVOKABLE void reloadTextures();
+    Q_INVOKABLE void uploadSkin(const QUrl &file, bool slim);
+    Q_INVOKABLE void uploadCape(const QUrl &file);
+    Q_INVOKABLE void clearCape();
+    // Validates the selected account and its stored credentials before a
+    // launch starts. Returns an empty string when the account can be used.
+    QString launchValidationError() const;
+    // Starts a fresh third-party sign in for the selected account.
+    Q_INVOKABLE void reloginThirdParty(const QString &clientId = QString());
 
     // Used by AppController before launching. Tokens are never exposed to the UI.
     void prepareLaunch(const QString &clientId, const QString &tenant = QString());
@@ -153,6 +177,7 @@ signals:
     void yggdrasilProfilesChanged();
     void injectorProgressChanged();
     void clientIdConfiguredChanged();
+    void actionStatusChanged();
     void credentialsReady(const AuthResult &result);
     void launchPreparationFailed(const QString &error);
 
@@ -168,6 +193,9 @@ private:
     void onYggdrasilSucceeded(const YggdrasilSession &session);
     void setError(const QString &error);
     void setStatus(const QString &status);
+    void parseTextures(const QString &base64);
+    void setActionStatus(const QString &status, const QString &error = QString());
+    void finishSkinAction(QNetworkReply *reply, const QString &successMessage);
 
     const StoredAccount *currentAccount() const;
     StoredAccount *currentAccount();
@@ -194,4 +222,12 @@ private:
     QString m_userCode;
     QString m_verificationUri;
     QString m_deviceCodeMessage;
+    QNetworkAccessManager m_skinNetwork;
+    QNetworkReply *m_skinReply = nullptr;
+    QString m_texturesSkin;
+    QString m_texturesCape;
+    QString m_texturesAccountId;
+    bool m_slimSkin = false;
+    QString m_actionStatus;
+    QString m_actionError;
 };

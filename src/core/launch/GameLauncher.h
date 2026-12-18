@@ -58,6 +58,7 @@ private:
     void setState(const QString &state);
     void setRunning(bool running);
     void failStart(const QString &error);
+    void cleanupProcessTree();
 
     QProcess m_process;
     QFile m_logFile;
@@ -78,4 +79,6 @@ private:
     // The user asked for the stop; the exit code of an asked-for stop means
     // something different than the same code of a spontaneous exit.
     bool m_stopRequested = false;
+    bool m_processGrouped = false;
+    bool m_desktopOptimized = false;
 };

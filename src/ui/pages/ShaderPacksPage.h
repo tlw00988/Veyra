@@ -10,6 +10,8 @@ class PageHeader;
 class QLabel;
 class QLineEdit;
 class QVBoxLayout;
+class AppDialog;
+class QPlainTextEdit;
 
 class ShaderPacksPage : public QScrollArea
 {
@@ -48,4 +50,10 @@ private:
     QLabel *m_resultsTitle = nullptr;
     QVBoxLayout *m_resultsLayout = nullptr;
     EmptyState *m_empty = nullptr;
+    AppDialog *m_configDialog = nullptr;
+    QLabel *m_configTitle = nullptr;
+    QPlainTextEdit *m_configEdit = nullptr;
+    AppButton *m_configSave = nullptr;
+    AppButton *m_configCancel = nullptr;
+    QString m_configFile;
 };

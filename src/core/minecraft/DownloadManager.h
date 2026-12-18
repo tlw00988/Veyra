@@ -13,13 +13,16 @@
 #include <QVector>
 
 class QNetworkReply;
-class QSaveFile;
+class QFile;
 class QTimer;
 class QElapsedTimer;
 
 struct DownloadRequest
 {
     QString url;
+    // Alternative mirrors tried on retries (the primary url is always tried
+    // first). The files are verified against the same hashes either way.
+    QStringList mirrors;
     QString destination;
     QString sha1;
     qint64 size = -1;
@@ -37,14 +40,23 @@ public:
 
     void setConcurrency(int value);
     void setMaxAttempts(int value);
+    // Applied to newly created managers; the launcher keeps this in sync with
+    // the download concurrency setting.
+    static void setDefaultConcurrency(int value);
+    static int defaultConcurrency();
 
     void enqueue(const QVector<DownloadRequest> &requests);
     void start();
     void cancel();
+    // Stops one queued or active item; the rest of the batch continues.
+    void cancelItem(int index);
 
     bool isRunning() const;
     int totalCount() const;
     int completedCount() const;
+    int canceledCount() const { return m_itemCanceledCount; }
+    bool itemDone(int index) const;
+    bool itemCanceled(int index) const;
     qint64 bytesTotal() const;
     qint64 bytesReceived() const;
 
@@ -53,6 +65,8 @@ signals:
     void finished();
     void failed(const QString &error);
     void canceled();
+    void itemCanceled(int index);
+    void itemFinished(int index, bool success);
 
 private:
     struct Item
@@ -60,21 +74,26 @@ private:
         DownloadRequest request;
         int attempts = 0;
         bool done = false;
+        bool canceled = false;
         bool totalAdded = false;
         qint64 actualSize = 0;
         // The high-water mark of the bytes of this item; a retried transfer
         // never moves the reported progress backwards.
         qint64 progressed = 0;
+        // Index into the url/mirror list of the current attempt.
+        int urlIndex = 0;
     };
 
     struct ActiveDownload
     {
         QNetworkReply *reply = nullptr;
-        QSaveFile *file = nullptr;
+        QFile *file = nullptr;
         int itemIndex = -1;
         QCryptographicHash hash{QCryptographicHash::Sha1};
         qint64 received = 0;
         QString localError;
+        bool resumed = false;
+        qint64 resumeOffset = 0;
     };
 
     struct VerifyResult
@@ -96,6 +115,7 @@ private:
     void cleanupDownload(QNetworkReply *reply);
     void emitProgress(bool force = false);
     void finishIfDone();
+    QString partialPath(int index) const;
 
     QNetworkAccessManager m_network;
     QThreadPool m_verificationPool;
@@ -107,6 +127,7 @@ private:
     int m_maxAttempts = 3;
     int m_total = 0;
     int m_completed = 0;
+    int m_itemCanceledCount = 0;
     qint64 m_bytesTotal = 0;
     qint64 m_bytesCompleted = 0;
     int m_slots = 0;

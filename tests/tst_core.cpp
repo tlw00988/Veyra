@@ -5,6 +5,7 @@
 #include "core/launch/GameLauncher.h"
 #include "core/launch/GameLog.h"
 #include "core/launch/LaunchBuilder.h"
+#include "core/launch/CrashReports.h"
 #include "core/minecraft/DownloadManager.h"
 #include "core/minecraft/VersionInstaller.h"
 #include "core/minecraft/VersionCatalog.h"
@@ -464,6 +465,11 @@ private slots:
     void modIndexHandling();
     void byteFormatting();
     void markdownConversions();
+    void downloadQueueCancelItemAndResume();
+    void crashReportHelpers();
+    void worldAndShaderManagement();
+    void modEnableDisableAndNotices();
+    void settingsDesktopAndUpdates();
 };
 
 void TestCore::manifestParsing()
@@ -2856,3 +2862,359 @@ void TestCore::markdownConversions()
 }
 
 #include "tst_core.moc"
+
+
+void TestCore::downloadQueueCancelItemAndResume()
+{
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    server.mode = TestHttpServer::Mode::Normal;
+    server.body = QByteArrayLiteral("queued-payload");
+    const QString sha1 = QString::fromLatin1(
+        QCryptographicHash::hash(server.body, QCryptographicHash::Sha1).toHex());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVector<DownloadRequest> requests;
+    for (int i = 0; i < 3; ++i) {
+        DownloadRequest request;
+        request.url = server.url(QStringLiteral("/item%1.bin").arg(i)).toString();
+        request.destination = dir.filePath(QStringLiteral("item%1.bin").arg(i));
+        request.sha1 = sha1;
+        request.size = server.body.size();
+        requests.append(request);
+    }
+
+    DownloadManager manager;
+    manager.setConcurrency(1);
+    manager.enqueue(requests);
+    // The middle task is canceled before any transfer starts; the other two
+    // keep running and finish normally.
+    manager.cancelItem(1);
+
+    QSignalSpy finished(&manager, &DownloadManager::finished);
+    QSignalSpy failed(&manager, &DownloadManager::failed);
+    manager.start();
+    QVERIFY2(finished.wait(10000), "The remaining downloads did not finish.");
+    QVERIFY(failed.isEmpty());
+    QCOMPARE(manager.completedCount(), 2);
+    QCOMPARE(manager.canceledCount(), 1);
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("item1.bin"))));
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("item0.bin"))));
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("item2.bin"))));
+
+    // A stale partial file is replaced when the server answers with 200
+    // instead of the requested range (the .veyra-part file never survives as
+    // the final destination).
+    const QString resumed = dir.filePath(QStringLiteral("resumed.bin"));
+    {
+        QFile part(resumed + QStringLiteral(".veyra-part"));
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        part.write(QByteArrayLiteral("old-partial"));
+    }
+    DownloadRequest request;
+    request.url = server.url(QStringLiteral("/resumed.bin")).toString();
+    request.destination = resumed;
+    request.sha1 = sha1;
+    request.size = server.body.size();
+    DownloadManager resumeManager;
+    resumeManager.setConcurrency(1);
+    resumeManager.enqueue({ request });
+    QSignalSpy resumeFinished(&resumeManager, &DownloadManager::finished);
+    resumeManager.start();
+    QVERIFY2(resumeFinished.wait(10000), "The resumed download did not finish.");
+    QFile result(resumed);
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    QCOMPARE(result.readAll(), server.body);
+    QVERIFY(!QFileInfo::exists(resumed + QStringLiteral(".veyra-part")));
+
+    // Mirror fallback: the first attempt hits the primary and fails, the
+    // retry uses the explicit mirror.
+    TestHttpServer mirrorServer;
+    QVERIFY(mirrorServer.listen());
+    mirrorServer.mode = TestHttpServer::Mode::FailFirst;
+    mirrorServer.body = QByteArrayLiteral("mirror-body");
+    const QString mirrorSha1 = QString::fromLatin1(
+        QCryptographicHash::hash(mirrorServer.body, QCryptographicHash::Sha1).toHex());
+    DownloadRequest mirrored;
+    mirrored.url = mirrorServer.url(QStringLiteral("/primary.bin")).toString();
+    mirrored.mirrors = { mirrorServer.url(QStringLiteral("/mirror.bin")).toString() };
+    mirrored.destination = dir.filePath(QStringLiteral("mirror.bin"));
+    mirrored.sha1 = mirrorSha1;
+    mirrored.size = mirrorServer.body.size();
+    DownloadManager mirrorManager;
+    mirrorManager.setMaxAttempts(3);
+    mirrorManager.setConcurrency(1);
+    mirrorManager.enqueue({ mirrored });
+    QSignalSpy mirrorFinished(&mirrorManager, &DownloadManager::finished);
+    mirrorManager.start();
+    QVERIFY2(mirrorFinished.wait(10000), "The mirrored download did not finish.");
+    QCOMPARE(mirrorServer.requestCount, 2);
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("mirror.bin"))));
+}
+
+void TestCore::crashReportHelpers()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString gameDir = dir.path();
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/logs")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/crash-reports")));
+    {
+        QFile log(gameDir + QStringLiteral("/logs/latest.log"));
+        QVERIFY(log.open(QIODevice::WriteOnly));
+        log.write("[12:00:00] [main/INFO]: Starting Minecraft\n");
+    }
+    {
+        QFile crash(gameDir + QStringLiteral("/crash-reports/crash-2026-12-18_12.00.00-client.txt"));
+        QVERIFY(crash.open(QIODevice::WriteOnly));
+        crash.write("Minecraft Version: 1.21.4\n"
+                    "Description: Unexpected error\n"
+                    "java.lang.NullPointerException: test\n"
+                    "Caused by: java.lang.IllegalStateException: broken mod\n");
+    }
+
+    const QStringList logs = CrashReports::logFiles(gameDir);
+    QVERIFY(logs.size() >= 1);
+    QVERIFY(logs.first().endsWith(QStringLiteral("latest.log")));
+
+    const QStringList crashes = CrashReports::recentCrashReports(gameDir, 10);
+    QVERIFY(crashes.size() >= 1);
+    QVERIFY(crashes.first().contains(QStringLiteral("crash-")));
+    QVERIFY(CrashReports::displayName(crashes.first()).startsWith(QStringLiteral("crash-reports/")));
+    QVERIFY(CrashReports::isCrashLine(QStringLiteral("Caused by: java.lang.Error")));
+    QVERIFY(CrashReports::isCrashLine(QStringLiteral("\tat com.example.Foo.bar(Foo.java:1)")));
+    QVERIFY(!CrashReports::isCrashLine(QStringLiteral("Starting Minecraft")));
+
+    const QString text = CrashReports::readText(crashes.first());
+    const QStringList highlights = CrashReports::crashHighlights(text);
+    QVERIFY(highlights.join(QLatin1Char('\n')).contains(QStringLiteral("Caused by:")));
+    QVERIFY(highlights.join(QLatin1Char('\n')).contains(QStringLiteral("Unexpected error")));
+    QVERIFY(CrashReports::readText(gameDir + QStringLiteral("/missing.txt")).isEmpty());
+}
+
+void TestCore::worldAndShaderManagement()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.filePath(QStringLiteral("data")).toUtf8());
+    const QString gameDir = dir.filePath(QStringLiteral("instance"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/saves/Old World/region")));
+    {
+        QFile level(gameDir + QStringLiteral("/saves/Old World/level.dat"));
+        QVERIFY(level.open(QIODevice::WriteOnly));
+        level.write("level");
+    }
+    {
+        QFile region(gameDir + QStringLiteral("/saves/Old World/region/r.0.0.mca"));
+        QVERIFY(region.open(QIODevice::WriteOnly));
+        region.write("region");
+    }
+
+    QCOMPARE(InstanceContent::worlds(gameDir), QStringList{QStringLiteral("Old World")});
+    QVERIFY(InstanceContent::renameWorld(gameDir, QStringLiteral("Old World"),
+                                         QStringLiteral("New World")));
+    QCOMPARE(InstanceContent::worlds(gameDir), QStringList{QStringLiteral("New World")});
+    QVERIFY(!InstanceContent::renameWorld(gameDir, QStringLiteral("New World"),
+                                          QStringLiteral("../escape")));
+
+    // Data packs: enable state is represented by the disabled/ folder.
+    const QString dpDir = gameDir + QStringLiteral("/saves/New World/datapacks");
+    QVERIFY(QDir().mkpath(dpDir));
+    {
+        QFile pack(dpDir + QStringLiteral("/pack.zip"));
+        QVERIFY(pack.open(QIODevice::WriteOnly));
+        pack.write("data");
+    }
+    QCOMPARE(InstanceContent::datapacks(gameDir, QStringLiteral("New World")).size(), 1);
+    QVERIFY(InstanceContent::setDatapackEnabled(gameDir, QStringLiteral("New World"),
+                                                QStringLiteral("pack.zip"), false));
+    const auto disabled = InstanceContent::datapacks(gameDir, QStringLiteral("New World"));
+    QCOMPARE(disabled.size(), 1);
+    QVERIFY(!disabled.first().enabled);
+    QVERIFY(disabled.first().file.startsWith(QStringLiteral("disabled/")));
+    QVERIFY(InstanceContent::setDatapackEnabled(gameDir, QStringLiteral("New World"),
+                                                disabled.first().file, true));
+    QVERIFY(InstanceContent::datapacks(gameDir, QStringLiteral("New World")).first().enabled);
+
+    // Backup, delete and restore the world.
+    const QString backup = dir.filePath(QStringLiteral("world.zip"));
+    QString error;
+    QVERIFY2(InstanceContent::backupWorld(gameDir, QStringLiteral("New World"), backup, &error),
+             qPrintable(error));
+    QVERIFY(QFileInfo::exists(backup));
+    QVERIFY(InstanceContent::deleteWorld(gameDir, QStringLiteral("New World")));
+    QVERIFY(InstanceContent::worlds(gameDir).isEmpty());
+    QString restored;
+    QVERIFY2(InstanceContent::restoreWorld(gameDir, backup, &restored, &error),
+             qPrintable(error));
+    QCOMPARE(restored, QStringLiteral("New World"));
+    QVERIFY(QFileInfo::exists(gameDir + QStringLiteral("/saves/New World/level.dat")));
+
+    // Import a world folder.
+    const QString source = dir.filePath(QStringLiteral("Imported"));
+    QVERIFY(QDir().mkpath(source));
+    {
+        QFile level(source + QStringLiteral("/level.dat"));
+        QVERIFY(level.open(QIODevice::WriteOnly));
+        level.write("imported");
+    }
+    QString imported;
+    QVERIFY2(InstanceContent::importWorldFolder(gameDir, source, &imported, &error),
+             qPrintable(error));
+    QVERIFY(InstanceContent::worlds(gameDir).contains(imported));
+
+    // Shader packs: quick switch and per-pack configuration.
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/shaderpacks/One")));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/shaderpacks/Two")));
+    QVERIFY(InstanceContent::setShaderPackEnabled(gameDir, QStringLiteral("One"), true));
+    auto shaders = InstanceContent::shaderPacks(gameDir);
+    for (const auto &info : shaders)
+        QCOMPARE(info.enabled, info.file == QStringLiteral("One"));
+    QVERIFY(InstanceContent::setShaderPackEnabled(gameDir, QStringLiteral("Two"), true));
+    shaders = InstanceContent::shaderPacks(gameDir);
+    for (const auto &info : shaders)
+        QCOMPARE(info.enabled, info.file == QStringLiteral("Two"));
+    QVERIFY(InstanceContent::writeShaderPackConfig(gameDir, QStringLiteral("Two"),
+                                                    QStringLiteral("quality=2\n")));
+    QCOMPARE(InstanceContent::shaderPackConfig(gameDir, QStringLiteral("Two")),
+             QStringLiteral("quality=2\n"));
+    QVERIFY(InstanceContent::setShaderPackEnabled(gameDir, QStringLiteral("Two"), false));
+    for (const auto &info : InstanceContent::shaderPacks(gameDir))
+        QVERIFY(!info.enabled);
+
+    // Resource pack preview extraction from a directory pack.
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/resourcepacks/Preview")));
+    {
+        QFile png(gameDir + QStringLiteral("/resourcepacks/Preview/pack.png"));
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        png.write("fake-png-bytes");
+    }
+    const QString preview = InstanceContent::extractPackPreview(
+        gameDir, QStringLiteral("resourcepacks"), QStringLiteral("Preview"));
+    QVERIFY(!preview.isEmpty());
+    QVERIFY(QFileInfo::exists(preview));
+    qunsetenv("VEYRA_DATA_DIR");
+}
+
+void TestCore::modEnableDisableAndNotices()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+    const QString instanceId = QStringLiteral("mod-notice-test");
+    const QString gameDir = dir.filePath(QStringLiteral("game"));
+    QVERIFY(QDir().mkpath(gameDir + QStringLiteral("/mods")));
+    for (const QString &file : { QStringLiteral("a.jar"), QStringLiteral("b.jar"),
+                                 QStringLiteral("c.jar") }) {
+        QFile f(gameDir + QStringLiteral("/mods/") + file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("jar");
+    }
+
+    QVariantMap a = ModManager::modToMap(QStringLiteral("a.jar"), QStringLiteral("Alpha"),
+                                         QStringLiteral("proj-a"), QStringLiteral("v-a"),
+                                         QStringLiteral("1"), QStringLiteral("sha"), 3, 1);
+    a.insert(QStringLiteral("dependencies"),
+             QVariantList{QVariantMap{
+                 { QStringLiteral("projectId"), QStringLiteral("proj-b") },
+                 { QStringLiteral("type"), QStringLiteral("required") } }});
+    ModManager::upsertIndexEntry(instanceId, gameDir, a);
+    ModManager::upsertIndexEntry(instanceId, gameDir, ModManager::modToMap(
+        QStringLiteral("b.jar"), QStringLiteral("Beta"), QStringLiteral("proj-b"),
+        QStringLiteral("v-b"), QStringLiteral("1"), QStringLiteral("sha"), 3, 1));
+    ModManager::upsertIndexEntry(instanceId, gameDir, ModManager::modToMap(
+        QStringLiteral("c.jar"), QStringLiteral("Gamma"), QStringLiteral("proj-c"),
+        QStringLiteral("v-c"), QStringLiteral("1"), QStringLiteral("sha"), 3, 1));
+
+    // Disable the required dependency: Alpha now reports a missing dependency.
+    QVERIFY(ModManager::setModEnabled(gameDir, QStringLiteral("b.jar"), false));
+    QVERIFY(QFileInfo::exists(gameDir + QStringLiteral("/mods/b.jar.disabled")));
+    QVariantList mods = ModManager::installedMods(instanceId, gameDir);
+    QCOMPARE(mods.size(), 3);
+    bool betaDisabled = false;
+    for (const QVariant &value : mods) {
+        if (value.toMap().value(QStringLiteral("fileName")).toString() == QStringLiteral("b.jar")) {
+            QVERIFY(!value.toMap().value(QStringLiteral("enabled")).toBool());
+            betaDisabled = true;
+        }
+    }
+    QVERIFY(betaDisabled);
+    QVariantList notices = ModManager::modNotices(instanceId, gameDir);
+    QCOMPARE(notices.size(), 1);
+    QCOMPARE(notices.first().toMap().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("missing"));
+    QCOMPARE(notices.first().toMap().value(QStringLiteral("projectId")).toString(),
+             QStringLiteral("proj-b"));
+
+    QCOMPARE(ModManager::setAllModsEnabled(instanceId, gameDir, true), 1);
+    QVERIFY(ModManager::modNotices(instanceId, gameDir).isEmpty());
+    QCOMPARE(ModManager::setAllModsEnabled(instanceId, gameDir, false), 3);
+    for (const QVariant &value : ModManager::installedMods(instanceId, gameDir))
+        QVERIFY(!value.toMap().value(QStringLiteral("enabled")).toBool());
+    QCOMPARE(ModManager::setAllModsEnabled(instanceId, gameDir, true), 3);
+
+    // Declared incompatibility between two enabled mods.
+    QVariantMap gamma = ModManager::modToMap(
+        QStringLiteral("c.jar"), QStringLiteral("Gamma"), QStringLiteral("proj-c"),
+        QStringLiteral("v-c"), QStringLiteral("1"), QStringLiteral("sha"), 3, 1);
+    gamma.insert(QStringLiteral("dependencies"),
+                 QVariantList{QVariantMap{
+                     { QStringLiteral("projectId"), QStringLiteral("proj-a") },
+                     { QStringLiteral("type"), QStringLiteral("incompatible") } }});
+    ModManager::upsertIndexEntry(instanceId, gameDir, gamma);
+    notices = ModManager::modNotices(instanceId, gameDir);
+    bool conflict = false;
+    for (const QVariant &value : notices) {
+        if (value.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("conflict"))
+            conflict = true;
+    }
+    QVERIFY(conflict);
+    qunsetenv("VEYRA_DATA_DIR");
+}
+
+void TestCore::settingsDesktopAndUpdates()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_CONFIG_DIR", dir.path().toUtf8());
+    {
+        Settings settings;
+        settings.setCustomJvmArgs(QStringLiteral("-XX:+UseG1GC"));
+        settings.setCustomGameArgs(QStringLiteral("--width 1280"));
+        settings.setDownloadConcurrency(99);
+        QCOMPARE(settings.downloadConcurrency(), 16);
+        settings.setDownloadConcurrency(0);
+        QCOMPARE(settings.downloadConcurrency(), 1);
+        settings.setDownloadConcurrency(4);
+        settings.setMinimizeToTray(true);
+        settings.setNotificationsEnabled(true);
+        settings.setTaskbarProgress(true);
+        settings.setGameWindowOptimizations(false);
+        settings.setScheduledModUpdates(true);
+        settings.setModUpdateIntervalHours(999);
+        QCOMPARE(settings.modUpdateIntervalHours(), 168);
+        settings.setModUpdateIntervalHours(6);
+        settings.setLastModUpdateCheck(123456);
+        QVERIFY(settings.addFavoriteServer(QStringLiteral("play.example.com")));
+        QVERIFY(settings.addFavoriteServer(QStringLiteral("mc.example.org")));
+        QVERIFY(!settings.addFavoriteServer(QStringLiteral("play.example.com")));
+    }
+    {
+        Settings settings;
+        QCOMPARE(settings.customJvmArgs(), QStringLiteral("-XX:+UseG1GC"));
+        QCOMPARE(settings.customGameArgs(), QStringLiteral("--width 1280"));
+        QCOMPARE(settings.downloadConcurrency(), 4);
+        QVERIFY(settings.minimizeToTray());
+        QVERIFY(settings.notificationsEnabled());
+        QVERIFY(settings.taskbarProgress());
+        QVERIFY(!settings.gameWindowOptimizations());
+        QVERIFY(settings.scheduledModUpdates());
+        QCOMPARE(settings.modUpdateIntervalHours(), 6);
+        QCOMPARE(settings.lastModUpdateCheck(), qint64(123456));
+        QCOMPARE(settings.favoriteServers().size(), 2);
+        QVERIFY(settings.removeFavoriteServer(QStringLiteral("play.example.com")));
+        QCOMPARE(settings.favoriteServers(), QStringList{QStringLiteral("mc.example.org")});
+    }
+    qunsetenv("VEYRA_CONFIG_DIR");
+}

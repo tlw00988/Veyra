@@ -9,6 +9,7 @@
 #include "core/minecraft/DownloadManager.h"
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
+#include "core/launch/CrashReports.h"
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/VersionMeta.h"
 
@@ -22,6 +23,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QNetworkProxy>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QSet>
 #include <algorithm>
 #include <QTimer>
@@ -73,6 +79,11 @@ AppController::AppController(QObject *parent)
     cleanupStagingDirectories();
 
     m_mods->setApi(m_modrinth);
+    m_logUploadNetwork = new QNetworkAccessManager(this);
+    DownloadManager::setDefaultConcurrency(m_settings->downloadConcurrency());
+    connect(m_settings, &Settings::downloadConcurrencyChanged, this, [this] {
+        DownloadManager::setDefaultConcurrency(m_settings->downloadConcurrency());
+    });
     m_translator = new QTranslator(this);
 
     // Every download of the launcher reports its progress here, so that one
@@ -163,6 +174,15 @@ AppController::AppController(QObject *parent)
                                            .arg(m_shaderResults.size()));
                     return;
                 }
+                if (requestTag == QLatin1String("modpackSearch")) {
+                    m_modpackSearchRunning = false;
+                    m_modpackResults = projectsToRows(projects);
+                    emit modpackResultsChanged();
+                    setModStatus(m_modpackResults.isEmpty()
+                                     ? tr("No modpacks matched the search.")
+                                     : tr("%1 modpack(s) found.").arg(m_modpackResults.size()));
+                    return;
+                }
                 QVariantList results;
                 for (const ModrinthProject &project : projects) {
                     QVariantMap map;
@@ -212,6 +232,14 @@ AppController::AppController(QObject *parent)
     // resolution — the two never run at the same time).
     connect(m_modrinth, &ModrinthApi::projectVersionsFinished, this,
             [this](const QString &projectId, const QVector<ModrinthVersion> &versions) {
+                if (m_modpackUpdateRunning && m_modpackUpdateInstances.contains(projectId)) {
+                    if (!versions.isEmpty())
+                        m_modpackNewest.insert(projectId, versions.first());
+                    m_modpackUpdateInstances.remove(projectId);
+                    if (m_modpackUpdateInstances.isEmpty())
+                        finishModpackUpdateCheck();
+                    return;
+                }
                 if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId))
                     handleUpdateCheckResponse(projectId, versions);
             });
@@ -222,6 +250,21 @@ AppController::AppController(QObject *parent)
                 // another feature) falls through to the normal routing.
                 if (m_updateCheckActive && m_updateCheckInstalled.contains(projectId)) {
                     handleUpdateCheckResponse(projectId, versions);
+                    return;
+                }
+                // The online modpack install waits for its version list.
+                if (!m_modpackInstallProjectId.isEmpty()
+                    && projectId == m_modpackInstallProjectId) {
+                    if (versions.isEmpty()) {
+                        m_modpackInstallProjectId.clear();
+                        setModStatus({}, tr("No version of this modpack is available."));
+                        return;
+                    }
+                    m_modpackInstallVersion = versions.first();
+                    if (!m_modpackUpdateInstanceId.isEmpty())
+                        continueModpackUpdateDownload();
+                    else
+                        continueModpackDownload();
                     return;
                 }
                 // The data pack install waits for its version list.
@@ -290,10 +333,14 @@ AppController::AppController(QObject *parent)
                     setModStatus({}, tr("The instance has no game directory."));
                     return;
                 }
+                const QStringList optional = m_quickInstallTarget.value(
+                    QStringLiteral("optional")).toStringList();
+                m_quickInstallOptional.clear();
                 m_mods->install(m_quickInstallTarget.value(QStringLiteral("instanceId")).toString(),
                                 gameDir, versions.first(),
                                 m_quickInstallTarget.value(QStringLiteral("versionId")).toString(),
-                                {m_quickInstallTarget.value(QStringLiteral("loader")).toString()});
+                                {m_quickInstallTarget.value(QStringLiteral("loader")).toString()},
+                                optional);
             });
     connect(m_modrinth, &ModrinthApi::versionsBulkFinished, this,
             [this](const QString &requestTag, const QVector<ModrinthVersion> &versions) {
@@ -395,6 +442,29 @@ AppController::AppController(QObject *parent)
             setModStatus({}, error);
             return;
         }
+        if (request == QLatin1String("modpackSearch")) {
+            m_modpackSearchRunning = false;
+            emit modpackResultsChanged();
+            setModStatus({}, error);
+            return;
+        }
+        if (request.startsWith(QStringLiteral("versions:"))) {
+            const QString projectId = request.mid(QStringLiteral("versions:").size());
+            if (projectId == m_modpackInstallProjectId) {
+                m_modpackInstallProjectId.clear();
+                setModStatus({}, error);
+                return;
+            }
+        }
+        if (request.startsWith(QStringLiteral("projectVersions:"))) {
+            const QString projectId = request.mid(QStringLiteral("projectVersions:").size());
+            if (m_modpackUpdateRunning && m_modpackUpdateInstances.contains(projectId)) {
+                m_modpackUpdateInstances.remove(projectId);
+                if (m_modpackUpdateInstances.isEmpty())
+                    finishModpackUpdateCheck();
+                return;
+            }
+        }
         m_modSearchRunning = false;
         emit modSearchRunningChanged();
         setModStatus({}, error);
@@ -407,7 +477,10 @@ AppController::AppController(QObject *parent)
     });
 
     connect(m_mods, &ModManager::logMessage, this, &AppController::setStatusMessage);
-    connect(m_mods, &ModManager::installedChanged, this, &AppController::refreshModsForActiveInstance);
+    connect(m_mods, &ModManager::installedChanged, this, [this] {
+        refreshModsForActiveInstance();
+        updateModNotices();
+    });
     connect(m_mods, &ModManager::statusChanged, this, [this] {
         setModStatus(m_mods->status(), m_mods->error());
     });
@@ -549,6 +622,9 @@ AppController::AppController(QObject *parent)
         m_pendingModpack = {};
         m_pendingModpackInstanceId.clear();
         m_pendingModpackName.clear();
+        m_pendingModpackProjectId.clear();
+        m_pendingModpackVersionId.clear();
+        m_pendingModpackVersionNumber.clear();
         setModStatus({}, error);
     });
     connect(m_modpacks, &ModpackInstaller::logMessage, this, &AppController::setStatusMessage);
@@ -561,8 +637,18 @@ AppController::AppController(QObject *parent)
     connect(m_modpacks, &ModpackInstaller::finished, this, [this](const QString &instanceId) {
         m_pendingModpack = {};
         m_pendingModpackInstanceId.clear();
+        if (!m_modpackUpdateInstanceId.isEmpty() && instanceId == m_modpackUpdateInstanceId) {
+            m_instances->setModpackInfo(instanceId, m_modpackInstallProjectId,
+                                        m_modpackInstallVersionId,
+                                        m_modpackInstallVersion.versionNumber,
+                                        m_modpackInstallVersion.name);
+            m_modpackUpdateInstanceId.clear();
+        }
+        m_modpackDownloadIsUpdate = false;
         setModStatus(tr("The modpack was imported."));
         updateActiveInstance();
+        refreshModsForActiveInstance();
+        refreshLogBrowser();
     });
     connect(m_modpacks, &ModpackInstaller::failed, this, [this](const QString &error) {
         // The import is over; a pending pack must not spill into a later
@@ -668,6 +754,19 @@ AppController::AppController(QObject *parent)
 
         m_pendingInstallJava = javaForInstance(created);
 
+        // Remember where an online modpack came from so updates can be
+        // offered later.
+        if (!m_pendingModpackProjectId.isEmpty()) {
+            m_instances->setModpackInfo(created, m_pendingModpackProjectId,
+                                        m_pendingModpackVersionId,
+                                        m_pendingModpackVersionNumber,
+                                        m_pendingModpackProjectName);
+            m_pendingModpackProjectId.clear();
+            m_pendingModpackVersionId.clear();
+            m_pendingModpackVersionNumber.clear();
+            m_pendingModpackProjectName.clear();
+        }
+
         // A modpack import installs its own loader and then its files.
         if (!m_pendingModpack.isEmpty()) {
             const ModpackInfo pack = m_pendingModpack;
@@ -743,6 +842,25 @@ AppController::AppController(QObject *parent)
     m_logTimer = new QTimer(this);
     m_logTimer->setInterval(1500);
     connect(m_logTimer, &QTimer::timeout, this, &AppController::updateGameLog);
+
+    // Periodically check for mod updates when the option is enabled.
+    m_modUpdateTimer = new QTimer(this);
+    m_modUpdateTimer->setInterval(60 * 1000);
+    connect(m_modUpdateTimer, &QTimer::timeout, this, [this] {
+        if (!m_settings->scheduledModUpdates() || m_activeInstanceId.isEmpty()
+            || m_updateCheckActive || m_mods->isBusy()) {
+            return;
+        }
+        const qint64 intervalMs = qint64(qMax(1, m_settings->modUpdateIntervalHours()))
+                                  * 3600 * 1000;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 last = m_settings->lastModUpdateCheck();
+        if (last > 0 && now - last < intervalMs)
+            return;
+        m_settings->setLastModUpdateCheck(now);
+        checkModUpdates();
+    });
+    m_modUpdateTimer->start();
 
     connect(m_game, &GameLauncher::runningChanged, this, [this] {
         emit gameRunningChanged();
@@ -961,6 +1079,7 @@ void AppController::updateActiveInstance()
     refreshModsForActiveInstance();
     // The log of the last run is shown right away.
     updateGameLog();
+    refreshLogBrowser();
 }
 
 void AppController::selectInstance(const QString &id)
@@ -1342,6 +1461,11 @@ void AppController::playInstanceQuickPlay(const QString &id, const QString &worl
         return;
     }
 
+    const QString accountError = m_accounts->launchValidationError();
+    if (!accountError.isEmpty()) {
+        setLaunchError(accountError);
+        return;
+    }
     if (!m_accounts->signedIn()) {
         setLaunchError(tr("Sign in before launching Minecraft."));
         return;
@@ -1350,6 +1474,8 @@ void AppController::playInstanceQuickPlay(const QString &id, const QString &worl
         setLaunchError(tr("Minecraft: Java Edition ownership has not been verified for this account."));
         return;
     }
+    // Remember which instance the session is prepared for; the account
+    // validation above already happened before any token work starts.
 
     m_pendingLaunchId = id;
     m_launching = true;
@@ -1425,11 +1551,53 @@ void AppController::continueLaunch(const AuthResult &result)
     options.clientJar = QDir(Paths::versionsDir())
                             .filePath(clientVersionId + QLatin1Char('/')
                                       + clientVersionId + QStringLiteral(".jar"));
-    // Big modpacks want more than the old fixed default; on the other hand
-    // the heap can never exceed what the machine could currently hand out.
-    const int configuredMemoryMb = m_settings->memoryMb();
+    // Per-instance memory overrides the global default. Big modpacks want
+    // more than the old fixed default; on the other hand the heap can never
+    // exceed what the machine could currently hand out.
+    const int instanceMemory = instance.value(QStringLiteral("memoryMb")).toInt();
+    const int configuredMemoryMb = instanceMemory > 0 ? instanceMemory : m_settings->memoryMb();
     options.memoryMb = Settings::clampMemoryToAvailable(configuredMemoryMb,
                                                         Settings::availableRamBytes());
+    // Global extra arguments are inherited by every instance; per-instance
+    // arguments are appended afterwards so they can override them.
+    auto splitArgs = [](const QString &text) {
+        QStringList result;
+        QString current;
+        QChar quote;
+        bool escaped = false;
+        auto flush = [&] {
+            if (!current.isEmpty()) {
+                result.append(current);
+                current.clear();
+            }
+        };
+        for (const QChar c : text) {
+            if (escaped) {
+                current.append(c);
+                escaped = false;
+            } else if (c == QLatin1Char('\\')) {
+                escaped = true;
+            } else if (!quote.isNull()) {
+                if (c == quote)
+                    quote = QChar();
+                else
+                    current.append(c);
+            } else if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+                quote = c;
+            } else if (c.isSpace()) {
+                flush();
+            } else {
+                current.append(c);
+            }
+        }
+        flush();
+        return result;
+    };
+    options.extraJvmArguments = splitArgs(m_settings->customJvmArgs());
+    options.extraGameArguments = splitArgs(m_settings->customGameArgs());
+    options.extraJvmArguments += splitArgs(instance.value(QStringLiteral("customJvmArgs")).toString());
+    options.extraGameArguments += splitArgs(instance.value(QStringLiteral("customGameArgs")).toString());
+    options.desktopOptimizations = m_settings->gameWindowOptimizations();
     // Quick Play: the placeholders stay empty on a normal launch; metadata
     // of versions that do not know them simply ignores the values.
     options.quickPlaySingleplayer = m_quickPlaySingleplayer;
@@ -1652,6 +1820,7 @@ void AppController::refreshModsForActiveInstance()
     if (m_installedMods == mods)
         return;
     m_installedMods = mods;
+    updateModNotices();
     emit installedModsChanged();
 
     // The rows from the index carry the file facts only; the Modrinth
@@ -1934,16 +2103,569 @@ QString AppController::activeGameDir() const
     return m_activeInstance.value(QStringLiteral("gameDir")).toString();
 }
 
+// ---- World, datapack and shader management ----
+
+bool AppController::renameWorld(const QString &world, const QString &newName)
+{
+    if (world.trimmed().isEmpty() || newName.trimmed().isEmpty())
+        return false;
+    const bool ok = InstanceContent::renameWorld(activeGameDir(), world, newName.trimmed());
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, tr("The world could not be renamed."));
+    return ok;
+}
+
+bool AppController::deleteWorld(const QString &world)
+{
+    if (world.trimmed().isEmpty())
+        return false;
+    const bool ok = InstanceContent::deleteWorld(activeGameDir(), world);
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, tr("The world could not be deleted."));
+    return ok;
+}
+
+bool AppController::backupWorld(const QString &world, const QString &archivePath)
+{
+    if (world.trimmed().isEmpty() || archivePath.trimmed().isEmpty())
+        return false;
+    QString error;
+    const bool ok = InstanceContent::backupWorld(activeGameDir(), world, archivePath, &error);
+    if (!ok)
+        setModStatus({}, error.isEmpty() ? tr("The world could not be backed up.") : error);
+    else
+        setModStatus(tr("The world was backed up to %1.").arg(archivePath));
+    return ok;
+}
+
+bool AppController::restoreWorld(const QString &archivePath)
+{
+    if (archivePath.trimmed().isEmpty())
+        return false;
+    QString error;
+    QString restored;
+    const bool ok = InstanceContent::restoreWorld(activeGameDir(), archivePath, &restored, &error);
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, error.isEmpty() ? tr("The world could not be restored.") : error);
+    else
+        setModStatus(tr("The world %1 was restored.").arg(restored));
+    return ok;
+}
+
+bool AppController::importWorldFolder(const QString &sourceDir)
+{
+    if (sourceDir.trimmed().isEmpty())
+        return false;
+    QString error;
+    QString imported;
+    const bool ok = InstanceContent::importWorldFolder(activeGameDir(), sourceDir,
+                                                       &imported, &error);
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, error.isEmpty() ? tr("The world folder could not be imported.") : error);
+    else
+        setModStatus(tr("The world %1 was imported.").arg(imported));
+    return ok;
+}
+
+bool AppController::setDatapackEnabled(const QString &file, bool enabled)
+{
+    const bool ok = InstanceContent::setDatapackEnabled(activeGameDir(), m_datapackWorld,
+                                                        file, enabled);
+    refreshDatapacks();
+    if (!ok)
+        setModStatus({}, tr("The data pack state could not be changed."));
+    return ok;
+}
+
+bool AppController::setShaderPackEnabled(const QString &file, bool enabled)
+{
+    const bool ok = InstanceContent::setShaderPackEnabled(activeGameDir(), file, enabled);
+    refreshShaderPacks();
+    if (!ok)
+        setModStatus({}, tr("The shader pack state could not be changed."));
+    return ok;
+}
+
+QString AppController::shaderPackConfig(const QString &file) const
+{
+    return InstanceContent::shaderPackConfig(activeGameDir(), file);
+}
+
+bool AppController::saveShaderPackConfig(const QString &file, const QString &content)
+{
+    const bool ok = InstanceContent::writeShaderPackConfig(activeGameDir(), file, content);
+    refreshShaderPacks();
+    if (!ok)
+        setModStatus({}, tr("The shader pack configuration could not be saved."));
+    return ok;
+}
+
+QString AppController::packPreview(const QString &subdir, const QString &file)
+{
+    return InstanceContent::extractPackPreview(activeGameDir(), subdir, file);
+}
+
+// ---- Mod management helpers ----
+
+void AppController::updateModNotices()
+{
+    QVariantList notices;
+    if (!m_activeInstanceId.isEmpty()) {
+        const QVariantList raw = ModManager::modNotices(
+            m_activeInstanceId, m_activeInstance.value(QStringLiteral("gameDir")).toString());
+        for (const QVariant &value : raw) {
+            const QVariantMap row = value.toMap();
+            const QString kind = row.value(QStringLiteral("kind")).toString();
+            const QString title = row.value(QStringLiteral("title")).toString();
+            const QString other = row.value(QStringLiteral("other")).toString();
+            QString otherTitle = other;
+            const auto it = m_modProjectsById.constFind(other);
+            if (it != m_modProjectsById.constEnd() && !it.value().title.isEmpty())
+                otherTitle = it.value().title;
+            if (otherTitle.isEmpty())
+                otherTitle = tr("unknown mod");
+            QString message;
+            if (kind == QLatin1String("missing"))
+                message = tr("%1 requires a missing dependency (%2).").arg(title, otherTitle);
+            else
+                message = tr("%1 is incompatible with %2.").arg(title, otherTitle);
+            QVariantMap notice = row;
+            notice.insert(QStringLiteral("otherTitle"), otherTitle);
+            notice.insert(QStringLiteral("message"), message);
+            notices.append(notice);
+        }
+    }
+    if (notices == m_modNotices)
+        return;
+    m_modNotices = notices;
+    emit modNoticesChanged();
+}
+
+bool AppController::setModEnabled(const QString &fileName, bool enabled)
+{
+    if (m_activeInstanceId.isEmpty() || fileName.isEmpty())
+        return false;
+    const bool ok = ModManager::setModEnabled(activeGameDir(), fileName, enabled);
+    refreshModsForActiveInstance();
+    return ok;
+}
+
+int AppController::setAllModsEnabled(bool enabled)
+{
+    if (m_activeInstanceId.isEmpty())
+        return 0;
+    const int changed = ModManager::setAllModsEnabled(m_activeInstanceId, activeGameDir(), enabled);
+    refreshModsForActiveInstance();
+    return changed;
+}
+
+void AppController::installModWithOptionals(const QString &projectId,
+                                            const QStringList &optionalProjectIds)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before installing mods."));
+        return;
+    }
+    const QString loader = activeInstanceLoader();
+    if (loader.isEmpty()) {
+        setModStatus({}, tr("Install a Fabric or Quilt loader for this instance first."));
+        return;
+    }
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    const QString gameDir = activeGameDir();
+    if (gameDir.isEmpty()) {
+        setModStatus({}, tr("The instance has no game directory."));
+        return;
+    }
+    setModStatus(tr("Looking up the available versions…"));
+    m_versionsForDetails = false;
+    m_quickInstallProjectId = projectId;
+    m_quickInstallTarget = {
+        { QStringLiteral("instanceId"), m_activeInstanceId },
+        { QStringLiteral("gameDir"), gameDir },
+        { QStringLiteral("versionId"), gameVersion },
+        { QStringLiteral("loader"), loader },
+        { QStringLiteral("optional"), optionalProjectIds },
+    };
+    m_modrinth->versions(projectId, gameVersion, {loader});
+}
+
+// ---- Modpack browser and updater ----
+
+void AppController::searchModpacks(const QString &query)
+{
+    m_modpackSearchRunning = true;
+    m_modpackResults.clear();
+    emit modpackResultsChanged();
+    setModStatus(tr("Searching Modrinth for modpacks…"));
+    m_modrinth->search(query, {}, {}, 25, 0, QStringLiteral("modpack"),
+                       QStringLiteral("relevance"), QStringLiteral("modpackSearch"));
+}
+
+void AppController::installModpackProject(const QString &projectId, const QString &instanceName)
+{
+    if (projectId.isEmpty())
+        return;
+    if (m_installer->isRunning() || m_modpacks->isRunning() || m_modpackDownload) {
+        setModStatus({}, tr("Another installation is already running."));
+        return;
+    }
+    m_modpackInstallProjectId = projectId;
+    m_modpackInstallName = instanceName.trimmed();
+    setModStatus(tr("Looking up the modpack versions…"));
+    m_modrinth->versions(projectId, {}, {});
+}
+
+void AppController::continueModpackDownload()
+{
+    const ModrinthFile *file = m_modpackInstallVersion.primaryFile();
+    if (!file || file->url.isEmpty() || file->filename.isEmpty()) {
+        m_modpackInstallProjectId.clear();
+        setModStatus({}, tr("The modpack has no downloadable file."));
+        return;
+    }
+    if (m_modpackDownload) {
+        m_modpackDownload->disconnect(this);
+        m_modpackDownload->deleteLater();
+    }
+    m_modpackDownload = new DownloadManager(this);
+    m_modpackDownload->setConcurrency(1);
+    const QString target = QDir(Paths::cacheDir())
+                               .filePath(QStringLiteral("modpacks/") + file->filename);
+    QDir().mkpath(QFileInfo(target).absolutePath());
+    DownloadRequest request;
+    request.url = file->url;
+    request.destination = target;
+    request.sha1 = file->sha1;
+    request.size = file->size > 0 ? file->size : -1;
+    m_modpackDownloadIsUpdate = false;
+    m_modpackInstallVersionId = m_modpackInstallVersion.id;
+    connect(m_modpackDownload, &DownloadManager::finished, this, [this, target] {
+        const QString projectId = m_modpackInstallProjectId;
+        const QString name = m_modpackInstallName;
+        const ModrinthVersion version = m_modpackInstallVersion;
+        m_modpackInstallProjectId.clear();
+        setModStatus(tr("Importing the modpack…"));
+        // Remember the online source for update checks.
+        m_pendingModpackProjectId = projectId;
+        m_pendingModpackVersionId = version.id;
+        m_pendingModpackVersionNumber = version.versionNumber;
+        m_pendingModpackProjectName = version.name;
+        importModpack(target, name);
+    });
+    connect(m_modpackDownload, &DownloadManager::failed, this, [this](const QString &error) {
+        m_modpackInstallProjectId.clear();
+        setModStatus({}, error);
+    });
+    connect(m_modpackDownload, &DownloadManager::progress, this,
+            [this](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setModStatus(tr("Downloading the modpack… %1")
+                                 .arg(Format::download(completed, total, received, bytesTotal)));
+            });
+    setModStatus(tr("Downloading the modpack…"));
+    m_modpackDownload->enqueue({ request });
+    m_modpackDownload->start();
+}
+
+void AppController::checkModpackUpdates()
+{
+    if (m_modpackUpdateRunning)
+        return;
+    m_modpackUpdates.clear();
+    emit modpackUpdatesChanged();
+    m_modpackNewest.clear();
+    m_modpackCollectedRows.clear();
+    m_modpackUpdateInstances.clear();
+    for (const QString &id : m_instances->ids()) {
+        const QVariantMap instance = m_instances->findById(id);
+        const QString projectId = instance.value(QStringLiteral("modpackProjectId")).toString();
+        if (projectId.isEmpty())
+            continue;
+        QVariantMap row {
+            { QStringLiteral("instanceId"), id },
+            { QStringLiteral("instanceName"), instance.value(QStringLiteral("name")) },
+            { QStringLiteral("projectId"), projectId },
+            { QStringLiteral("versionId"), instance.value(QStringLiteral("modpackVersionId")) },
+            { QStringLiteral("from"), instance.value(QStringLiteral("modpackVersionNumber")) },
+            { QStringLiteral("name"), instance.value(QStringLiteral("modpackName")) },
+        };
+        m_modpackUpdateInstances[projectId].insert(id, row);
+        m_modpackCollectedRows.append(row);
+    }
+    if (m_modpackUpdateInstances.isEmpty()) {
+        setModStatus(tr("No modpack instances to check."));
+        return;
+    }
+    m_modpackUpdateRunning = true;
+    emit modpackUpdatesChanged();
+    setModStatus(tr("Checking %1 modpack(s) for updates…").arg(m_modpackUpdateInstances.size()));
+    const QStringList projects = m_modpackUpdateInstances.keys();
+    for (const QString &projectId : projects)
+        m_modrinth->projectVersions(projectId, {}, {});
+}
+
+void AppController::finishModpackUpdateCheck()
+{
+    m_modpackUpdateRunning = false;
+    QVariantList updates;
+    for (const QVariant &value : std::as_const(m_modpackCollectedRows)) {
+        const QVariantMap row = value.toMap();
+        const QString projectId = row.value(QStringLiteral("projectId")).toString();
+        const auto newest = m_modpackNewest.constFind(projectId);
+        if (newest == m_modpackNewest.constEnd())
+            continue;
+        if (newest->id == row.value(QStringLiteral("versionId")).toString())
+            continue;
+        QVariantMap update = row;
+        update.insert(QStringLiteral("to"), newest->versionNumber);
+        update.insert(QStringLiteral("newVersionId"), newest->id);
+        update.insert(QStringLiteral("newName"), newest->name);
+        update.insert(QStringLiteral("name"), newest->name);
+        updates.append(update);
+    }
+    m_modpackUpdates = updates;
+    m_modpackCollectedRows.clear();
+    m_modpackUpdateInstances.clear();
+    emit modpackUpdatesChanged();
+    setModStatus(m_modpackUpdates.isEmpty()
+                     ? tr("All modpacks are up to date.")
+                     : tr("%1 modpack update(s) available.").arg(m_modpackUpdates.size()));
+}
+
+bool AppController::hasModpackUpdate(const QString &instanceId) const
+{
+    for (const QVariant &value : m_modpackUpdates) {
+        if (value.toMap().value(QStringLiteral("instanceId")).toString() == instanceId)
+            return true;
+    }
+    return false;
+}
+
+void AppController::updateModpack(const QString &instanceId)
+{
+    if (m_modpackUpdateRunning || m_modpackDownload || m_modpacks->isRunning()
+        || m_installer->isRunning()) {
+        setModStatus({}, tr("Another installation is already running."));
+        return;
+    }
+    QVariantMap selected;
+    for (const QVariant &value : std::as_const(m_modpackUpdates)) {
+        if (value.toMap().value(QStringLiteral("instanceId")).toString() == instanceId) {
+            selected = value.toMap();
+            break;
+        }
+    }
+    if (selected.isEmpty())
+        return;
+    const QString projectId = selected.value(QStringLiteral("projectId")).toString();
+    m_modpackInstallProjectId = projectId;
+    m_modpackUpdateInstanceId = instanceId;
+    m_modpackInstallName.clear();
+    // Reuse the version list path, then download the newest pack.
+    m_modrinth->versions(projectId, {}, {});
+}
+
+void AppController::continueModpackUpdateDownload()
+{
+    const ModrinthFile *file = m_modpackInstallVersion.primaryFile();
+    const QString instanceId = m_modpackUpdateInstanceId;
+    if (!file || file->url.isEmpty() || file->filename.isEmpty() || instanceId.isEmpty()) {
+        m_modpackUpdateInstanceId.clear();
+        setModStatus({}, tr("The modpack update has no downloadable file."));
+        return;
+    }
+    if (m_modpackDownload) {
+        m_modpackDownload->disconnect(this);
+        m_modpackDownload->deleteLater();
+    }
+    m_modpackDownload = new DownloadManager(this);
+    m_modpackDownload->setConcurrency(1);
+    const QString target = QDir(Paths::cacheDir())
+                               .filePath(QStringLiteral("modpacks/") + file->filename);
+    QDir().mkpath(QFileInfo(target).absolutePath());
+    DownloadRequest request;
+    request.url = file->url;
+    request.destination = target;
+    request.sha1 = file->sha1;
+    request.size = file->size > 0 ? file->size : -1;
+    m_modpackDownloadIsUpdate = true;
+    m_modpackInstallVersionId = m_modpackInstallVersion.id;
+    connect(m_modpackDownload, &DownloadManager::finished, this, [this, target, instanceId] {
+        ModpackInfo info;
+        QString error;
+        if (!ModpackInstaller::inspect(target, &info, &error)) {
+            m_modpackUpdateInstanceId.clear();
+            setModStatus({}, error);
+            return;
+        }
+        const QVariantMap instance = m_instances->findById(instanceId);
+        const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+        if (gameDir.isEmpty()) {
+            m_modpackUpdateInstanceId.clear();
+            setModStatus({}, tr("The instance has no game directory."));
+            return;
+        }
+        m_modpacks->install(info, instanceId, gameDir);
+    });
+    connect(m_modpackDownload, &DownloadManager::failed, this, [this](const QString &error) {
+        m_modpackUpdateInstanceId.clear();
+        setModStatus({}, error);
+    });
+    connect(m_modpackDownload, &DownloadManager::progress, this,
+            [this](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setModStatus(tr("Downloading the modpack update… %1")
+                                 .arg(Format::download(completed, total, received, bytesTotal)));
+            });
+    setModStatus(tr("Downloading the modpack update…"));
+    m_modpackDownload->enqueue({ request });
+    m_modpackDownload->start();
+}
+
+// ---- Per-instance launch settings, account helpers ----
+
+bool AppController::setInstanceLaunchSettings(const QString &id, int memoryMb,
+                                              const QString &customJvmArgs,
+                                              const QString &customGameArgs)
+{
+    const bool ok = m_instances->setLaunchSettings(id, memoryMb, customJvmArgs,
+                                                   customGameArgs);
+    if (id == m_activeInstanceId)
+        updateActiveInstance();
+    return ok;
+}
+
+bool AppController::addFavoriteServer(const QString &server)
+{
+    return m_settings->addFavoriteServer(server);
+}
+
+bool AppController::removeFavoriteServer(const QString &server)
+{
+    return m_settings->removeFavoriteServer(server);
+}
+
+QString AppController::validateAccountForLaunch() const
+{
+    return m_accounts->launchValidationError();
+}
+
+// ---- Log and crash report browser ----
+
+void AppController::refreshLogBrowser()
+{
+    const QString gameDir = activeGameDir();
+    QVariantList logs;
+    if (!gameDir.isEmpty()) {
+        const QStringList crashes = CrashReports::recentCrashReports(gameDir, 10);
+        const QStringList files = CrashReports::logFiles(gameDir);
+        for (const QString &path : files) {
+            const QFileInfo info(path);
+            const bool isCrash = crashes.contains(path)
+                || info.fileName().contains(QStringLiteral("crash"), Qt::CaseInsensitive);
+            logs.append(QVariantMap {
+                { QStringLiteral("path"), path },
+                { QStringLiteral("name"), CrashReports::displayName(path) },
+                { QStringLiteral("size"), info.size() },
+                { QStringLiteral("modified"), info.lastModified().toMSecsSinceEpoch() },
+                { QStringLiteral("crash"), isCrash },
+            });
+        }
+    }
+    QVariantList reports;
+    if (!gameDir.isEmpty()) {
+        for (const QString &path : CrashReports::recentCrashReports(gameDir, 10)) {
+            const QFileInfo info(path);
+            const QString text = CrashReports::readText(path, 512 * 1024);
+            reports.append(QVariantMap {
+                { QStringLiteral("path"), path },
+                { QStringLiteral("name"), CrashReports::displayName(path) },
+                { QStringLiteral("size"), info.size() },
+                { QStringLiteral("modified"), info.lastModified().toMSecsSinceEpoch() },
+                { QStringLiteral("highlights"), CrashReports::crashHighlights(text) },
+            });
+        }
+    }
+    if (logs == m_logEntries && reports == m_crashEntries)
+        return;
+    m_logEntries = logs;
+    m_crashEntries = reports;
+    emit logBrowserChanged();
+}
+
+void AppController::openLogEntry(const QString &path)
+{
+    if (path.isEmpty() || !QFileInfo::exists(path))
+        return;
+    m_selectedLogPath = path;
+    m_selectedLogText = CrashReports::readText(path);
+    m_selectedLogHighlights = CrashReports::crashHighlights(m_selectedLogText);
+    emit selectedLogChanged();
+}
+
+void AppController::uploadSelectedLog()
+{
+    if (m_logUploadRunning)
+        return;
+    if (m_selectedLogText.isEmpty()) {
+        m_logUploadError = tr("Select a log to upload.");
+        m_logUploadUrl.clear();
+        emit logUploadChanged();
+        return;
+    }
+    m_logUploadRunning = true;
+    m_logUploadError.clear();
+    m_logUploadUrl.clear();
+    emit logUploadChanged();
+
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.mclo.gs/1/log")));
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/x-www-form-urlencoded"));
+    const QByteArray body = QByteArrayLiteral("content=")
+        + QUrl::toPercentEncoding(m_selectedLogText);
+    QNetworkReply *reply = m_logUploadNetwork->post(request, body);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        m_logUploadRunning = false;
+        const QByteArray data = reply->readAll();
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError && data.isEmpty()) {
+            m_logUploadError = reply->errorString();
+            emit logUploadChanged();
+            return;
+        }
+        QJsonParseError parseError{};
+        const QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
+        const QJsonObject object = document.object();
+        if (parseError.error == QJsonParseError::NoError
+            && object.value(QStringLiteral("success")).toBool()) {
+            m_logUploadUrl = object.value(QStringLiteral("url")).toString();
+            if (!m_logUploadUrl.isEmpty())
+                QApplication::clipboard()->setText(m_logUploadUrl);
+        } else {
+            m_logUploadError = object.value(QStringLiteral("error")).toString();
+            if (m_logUploadError.isEmpty())
+                m_logUploadError = tr("The log could not be uploaded.");
+        }
+        emit logUploadChanged();
+    });
+}
+
 void AppController::refreshResourcePacks()
 {
     const QString gameDir = activeGameDir();
-    qInfo().noquote() << "DBG packs dir=" << gameDir << "count="
-                      << InstanceContent::resourcePacks(gameDir).size();
     m_instanceResourcePacks.clear();
     if (!gameDir.isEmpty()) {
         for (const InstanceContent::ResourcePackInfo &info :
-             InstanceContent::resourcePacks(gameDir))
-            m_instanceResourcePacks.append(instanceContentToRow(info));
+             InstanceContent::resourcePacks(gameDir)) {
+            QVariantMap row = instanceContentToRow(info);
+            row.insert(QStringLiteral("preview"),
+                       InstanceContent::extractPackPreview(
+                           gameDir, QStringLiteral("resourcepacks"), info.file));
+            m_instanceResourcePacks.append(row);
+        }
     }
     emit instanceResourcePacksChanged();
 }
@@ -2046,12 +2768,16 @@ void AppController::refreshShaderPacks()
     const QString gameDir = activeGameDir();
     m_instanceShaderPacks.clear();
     if (!gameDir.isEmpty()) {
-        for (const InstanceContent::PlainPackInfo &info :
-             InstanceContent::plainPacks(gameDir, QStringLiteral("shaderpacks"))) {
+        for (const InstanceContent::ShaderPackInfo &info :
+             InstanceContent::shaderPacks(gameDir)) {
             m_instanceShaderPacks.append(QVariantMap {
                 { QStringLiteral("file"), info.file },
                 { QStringLiteral("description"), info.description },
                 { QStringLiteral("format"), info.packFormat },
+                { QStringLiteral("enabled"), info.enabled },
+                { QStringLiteral("hasConfig"), info.hasConfig },
+                { QStringLiteral("preview"), InstanceContent::extractPackPreview(
+                      gameDir, QStringLiteral("shaderpacks"), info.file) },
             });
         }
     }

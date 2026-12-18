@@ -16,6 +16,7 @@
 namespace {
 constexpr int kProgressIntervalMs = 120;
 constexpr int kRetryDelayMs = 900;
+int g_defaultConcurrency = 6;
 
 bool isRetryableHttpStatus(int status)
 {
@@ -27,6 +28,7 @@ DownloadManager::DownloadManager(QObject *parent)
     : QObject(parent)
     , m_progressTimer(new QElapsedTimer)
 {
+    m_concurrency = qBound(1, g_defaultConcurrency, 16);
     m_verificationPool.setMaxThreadCount(2);
     m_network.setTransferTimeout(60000);
     m_progressTimer->start();
@@ -43,7 +45,7 @@ DownloadManager::~DownloadManager()
         reply->deleteLater();
         if (active) {
             if (active->file) {
-                active->file->cancelWriting();
+                active->file->close();
                 delete active->file;
             }
             delete active;
@@ -61,6 +63,16 @@ void DownloadManager::setConcurrency(int value)
 void DownloadManager::setMaxAttempts(int value)
 {
     m_maxAttempts = qBound(1, value, 10);
+}
+
+void DownloadManager::setDefaultConcurrency(int value)
+{
+    g_defaultConcurrency = qBound(1, value, 16);
+}
+
+int DownloadManager::defaultConcurrency()
+{
+    return qBound(1, g_defaultConcurrency, 16);
 }
 
 void DownloadManager::enqueue(const QVector<DownloadRequest> &requests)
@@ -106,10 +118,65 @@ void DownloadManager::cancel()
         return;
     m_cancelled = true;
     m_queue.clear();
+    for (int i = 0; i < m_items.size(); ++i)
+        QFile::remove(partialPath(i));
     const auto replies = m_active.keys();
     for (QNetworkReply *reply : replies)
         reply->abort();
     finishIfDone();
+}
+
+void DownloadManager::cancelItem(int index)
+{
+    if (index < 0 || index >= m_items.size())
+        return;
+    Item &item = m_items[index];
+    if (item.done || item.canceled)
+        return;
+    item.canceled = true;
+    QFile::remove(partialPath(index));
+
+    // Remove it from the waiting queue.
+    QQueue<int> filtered;
+    while (!m_queue.isEmpty()) {
+        const int queued = m_queue.dequeue();
+        if (queued != index)
+            filtered.enqueue(queued);
+    }
+    m_queue = filtered;
+
+    bool active = false;
+    for (auto it = m_active.cbegin(); it != m_active.cend(); ++it) {
+        if (it.value()->itemIndex == index) {
+            active = true;
+            it.key()->abort();
+            break;
+        }
+    }
+    if (!active) {
+        ++m_itemCanceledCount;
+        emit itemCanceled(index);
+        emitProgress(true);
+        schedule();
+    }
+    finishIfDone();
+}
+
+QString DownloadManager::partialPath(int index) const
+{
+    if (index < 0 || index >= m_items.size())
+        return {};
+    return m_items.at(index).request.destination + QStringLiteral(".veyra-part");
+}
+
+bool DownloadManager::itemDone(int index) const
+{
+    return index >= 0 && index < m_items.size() && m_items.at(index).done;
+}
+
+bool DownloadManager::itemCanceled(int index) const
+{
+    return index >= 0 && index < m_items.size() && m_items.at(index).canceled;
 }
 
 bool DownloadManager::isRunning() const
@@ -156,7 +223,8 @@ void DownloadManager::schedule()
 
     while (m_slots < m_concurrency && !m_queue.isEmpty()) {
         const int index = m_queue.dequeue();
-        if (index < 0 || index >= m_items.size() || m_items.at(index).done)
+        if (index < 0 || index >= m_items.size() || m_items.at(index).done
+            || m_items.at(index).canceled)
             continue;
 
         ++m_slots;
@@ -182,9 +250,18 @@ void DownloadManager::startVerification(int index)
             return;
         }
 
+        if (m_items.at(index).canceled) {
+            --m_slots;
+            emit itemCanceled(index);
+            schedule();
+            finishIfDone();
+            return;
+        }
+
         if (result.valid) {
             const qint64 actualSize = QFileInfo(m_items.at(index).request.destination).size();
             --m_slots;
+            emit itemFinished(index, true);
             finishItem(index, actualSize);
             schedule();
             return;
@@ -239,32 +316,96 @@ void DownloadManager::startNetwork(int index)
 {
     if (m_cancelled || m_failed)
         return;
+    if (index < 0 || index >= m_items.size() || m_items.at(index).canceled) {
+        --m_slots;
+        schedule();
+        return;
+    }
 
     Item &item = m_items[index];
     ++item.attempts;
 
+    QStringList urls;
+    if (!item.request.url.isEmpty())
+        urls.append(item.request.url);
+    for (const QString &mirror : item.request.mirrors) {
+        if (!mirror.isEmpty() && !urls.contains(mirror))
+            urls.append(mirror);
+    }
+    if (urls.isEmpty()) {
+        --m_slots;
+        failItem(index, tr("No download URL was given."), false);
+        return;
+    }
+    // First attempt uses the primary URL, retries rotate through the mirrors
+    // (or repeat the primary when there are no mirrors).
+    item.urlIndex = (item.attempts - 1) % urls.size();
+    const QString url = urls.at(item.urlIndex);
+
     QDir().mkpath(QFileInfo(item.request.destination).absolutePath());
-    auto *file = new QSaveFile(item.request.destination);
-    if (!file->open(QIODevice::WriteOnly)) {
+    const QString partPath = partialPath(index);
+
+    qint64 resumeOffset = 0;
+    if (QFileInfo::exists(partPath)) {
+        const qint64 partSize = QFileInfo(partPath).size();
+        const bool canResume = partSize > 0
+            && (item.request.size < 0 || partSize < item.request.size)
+            && item.attempts > 1;
+        if (canResume)
+            resumeOffset = partSize;
+        else
+            QFile::remove(partPath);
+    }
+
+    auto *file = new QFile(partPath);
+    const QIODevice::OpenMode mode = resumeOffset > 0
+        ? (QIODevice::WriteOnly | QIODevice::Append)
+        : (QIODevice::WriteOnly | QIODevice::Truncate);
+    if (!file->open(mode)) {
         const QString error = tr("Cannot write %1: %2")
                                   .arg(item.request.destination, file->errorString());
         delete file;
+        QFile::remove(partPath);
         --m_slots;
         failItem(index, error, false);
         return;
     }
 
-    QNetworkRequest request{QUrl(item.request.url)};
+    QNetworkRequest request{QUrl(url)};
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
+    if (resumeOffset > 0)
+        request.setRawHeader("Range", QByteArrayLiteral("bytes=")
+                                         + QByteArray::number(resumeOffset) + '-');
 
     QNetworkReply *reply = m_network.get(request);
     auto *active = new ActiveDownload;
     active->reply = reply;
     active->file = file;
     active->itemIndex = index;
+    active->resumed = resumeOffset > 0;
+    active->resumeOffset = resumeOffset;
+    active->received = resumeOffset;
+    item.progressed = qMax(item.progressed, resumeOffset);
+
+    if (resumeOffset > 0) {
+        // The running SHA-1 includes the already downloaded prefix.
+        QFile prefix(partPath);
+        if (prefix.open(QIODevice::ReadOnly)) {
+            prefix.seek(0);
+            qint64 remaining = resumeOffset;
+            while (remaining > 0) {
+                const QByteArray chunk = prefix.read(qMin<qint64>(remaining, 1 << 20));
+                if (chunk.isEmpty())
+                    break;
+                active->hash.addData(chunk);
+                remaining -= chunk.size();
+            }
+        }
+    }
+
     m_active.insert(reply, active);
 
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
@@ -295,6 +436,24 @@ void DownloadManager::onNetworkReadyRead(QNetworkReply *reply)
         }
     }
 
+    // A server that ignores the Range header answers 200 with the whole
+    // file; restart the partial file and the hash from zero.
+    if (active->resumed) {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 200) {
+            active->file->close();
+            active->file->open(QIODevice::WriteOnly | QIODevice::Truncate);
+            active->resumed = false;
+            active->resumeOffset = 0;
+            active->received = 0;
+            active->hash.reset();
+            if (active->itemIndex >= 0 && active->itemIndex < m_items.size())
+                m_items[active->itemIndex].progressed = 0;
+        } else {
+            active->resumed = false; // only handle once
+        }
+    }
+
     const QByteArray data = reply->readAll();
     if (data.isEmpty())
         return;
@@ -321,6 +480,21 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
     // Flush bytes that may still be buffered. An aborted reply is already
     // closed, reading from it would only produce warnings.
     const bool aborted = reply->error() == QNetworkReply::OperationCanceledError;
+    if (active->resumed) {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 200) {
+            active->file->close();
+            active->file->open(QIODevice::WriteOnly | QIODevice::Truncate);
+            active->resumed = false;
+            active->resumeOffset = 0;
+            active->received = 0;
+            active->hash.reset();
+            if (active->itemIndex >= 0 && active->itemIndex < m_items.size())
+                m_items[active->itemIndex].progressed = 0;
+        } else {
+            active->resumed = false;
+        }
+    }
     if (active->file && !aborted) {
         const QByteArray remaining = reply->readAll();
         if (!remaining.isEmpty()) {
@@ -343,6 +517,19 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
     if (itemIndex < 0 || itemIndex >= m_items.size()) {
         cleanupDownload(reply);
         --m_slots;
+        finishIfDone();
+        return;
+    }
+
+    if (m_items.at(itemIndex).canceled) {
+        const QString partPath = partialPath(itemIndex);
+        cleanupDownload(reply);
+        QFile::remove(partPath);
+        --m_slots;
+        ++m_itemCanceledCount;
+        emit itemCanceled(itemIndex);
+        emitProgress(true);
+        schedule();
         finishIfDone();
         return;
     }
@@ -378,17 +565,35 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
         }
     }
 
-    if (failure.isEmpty() && !active->file->commit()) {
-        failure = tr("Could not finalize %1: %2")
-                      .arg(request.destination, active->file->errorString());
-        retryable = false;
+    const QString partPath = partialPath(itemIndex);
+    if (failure.isEmpty()) {
+        active->file->close();
+        QFile::remove(request.destination);
+        if (!QFile::rename(partPath, request.destination)) {
+            failure = tr("Could not finalize %1").arg(request.destination);
+            retryable = false;
+        }
+    } else {
+        active->file->close();
     }
 
     const qint64 actualSize = active->received;
     cleanupDownload(reply);
     --m_slots;
 
+    const Item &failedItem = m_items.at(itemIndex);
+    const bool resumeUseful = failure.isEmpty() ? false
+        : (active->localError.isEmpty() && !wasCancelled
+           && (networkError != QNetworkReply::NoError || status < 200 || status >= 300)
+           && failedItem.attempts < m_maxAttempts && actualSize > 0
+           && (request.size < 0 || actualSize < request.size));
+    if (!resumeUseful)
+        QFile::remove(partPath);
+    else
+        m_items[itemIndex].progressed = actualSize;
+
     if (failure.isEmpty()) {
+        emit itemFinished(itemIndex, true);
         finishItem(itemIndex, actualSize);
         schedule();
         return;
@@ -400,6 +605,7 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
     }
 
     QFile::remove(request.destination);
+    emit itemFinished(itemIndex, false);
     failItem(itemIndex, failure, retryable);
 }
 
@@ -456,6 +662,8 @@ void DownloadManager::failAll(const QString &error)
     m_failed = true;
     m_error = error;
     m_queue.clear();
+    for (int i = 0; i < m_items.size(); ++i)
+        QFile::remove(partialPath(i));
     const auto replies = m_active.keys();
     for (QNetworkReply *reply : replies)
         reply->abort();
@@ -468,7 +676,7 @@ void DownloadManager::cleanupDownload(QNetworkReply *reply)
     if (!active)
         return;
     if (active->file) {
-        active->file->cancelWriting();
+        active->file->close();
         delete active->file;
     }
     reply->deleteLater();
@@ -506,7 +714,7 @@ void DownloadManager::finishIfDone()
         return;
     }
 
-    if (m_started && m_completed == m_total && !m_finishedEmitted) {
+    if (m_started && m_completed + m_itemCanceledCount == m_total && !m_finishedEmitted) {
         m_finishedEmitted = true;
         emitProgress(true);
         emit finished();

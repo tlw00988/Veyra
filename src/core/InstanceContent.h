@@ -56,8 +56,45 @@ bool setResourcePackEnabled(const QString &gameDir, const QString &file, bool en
 // priority in the game), -1 towards the front.
 bool moveResourcePack(const QString &gameDir, const QString &file, int offset);
 
+// Path of the pack.png of a pack extracted into the cache directory (empty
+// when the pack has no preview image).
+QString extractPackPreview(const QString &gameDir, const QString &subdir,
+                           const QString &file);
+
+// Shader packs are listed like resource packs but their selection is a single
+// entry in options.txt ("shaderPack:..."); their settings live in an optional
+// <pack>.txt next to the pack.
+struct ShaderPackInfo
+{
+    QString file;
+    bool directory = false;
+    QString description;
+    int packFormat = 0;
+    bool enabled = false;
+    bool hasConfig = false;
+};
+
+QVector<ShaderPackInfo> shaderPacks(const QString &gameDir);
+bool setShaderPackEnabled(const QString &gameDir, const QString &file, bool enabled);
+QString shaderPackConfig(const QString &gameDir, const QString &file);
+bool writeShaderPackConfig(const QString &gameDir, const QString &file,
+                           const QString &content);
+
 // The worlds of an instance (the directories below saves/).
 QStringList worlds(const QString &gameDir);
+bool renameWorld(const QString &gameDir, const QString &world, const QString &newName);
+bool deleteWorld(const QString &gameDir, const QString &world);
+// Packs a world directory into a zip archive; the entries are stored below
+// "<world>/" so a restore can recover the name.
+bool backupWorld(const QString &gameDir, const QString &world, const QString &archivePath,
+                 QString *error = nullptr);
+// Restores a world archive created by backupWorld (or any zip whose entries
+// live below a single top-level directory). Refuses to overwrite an existing
+// world.
+bool restoreWorld(const QString &gameDir, const QString &archivePath,
+                  QString *restoredName = nullptr, QString *error = nullptr);
+bool importWorldFolder(const QString &gameDir, const QString &sourceDir,
+                       QString *importedName = nullptr, QString *error = nullptr);
 
 struct DatapackInfo
 {
@@ -68,6 +105,12 @@ struct DatapackInfo
 // The data packs of a world: the entries of <world>/datapacks (enabled) and
 // of its "disabled" sub folder (not enabled).
 QVector<DatapackInfo> datapacks(const QString &gameDir, const QString &world);
+
+// Moves a data pack between <world>/datapacks and its "disabled" folder.
+// file is the name shown by datapacks(), including the "disabled/" prefix
+// for a disabled pack.
+bool setDatapackEnabled(const QString &gameDir, const QString &world, const QString &file,
+                        bool enabled);
 
 // Copies a pack archive into <gameDir>/<subdir> ("resourcepacks" or
 // "datapacks"). Returns false when the source does not exist or the copy

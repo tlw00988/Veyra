@@ -12,6 +12,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QCheckBox>
+#include <QFileDialog>
 #include <QProgressBar>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -110,14 +112,95 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     auto *signedButtons = new QHBoxLayout;
     m_renewButton = new AppButton(QString(), QStringLiteral("view-refresh"),
                                   QStringLiteral("secondary"), m_signedInCard);
+    m_reloginButton = new AppButton(QString(), QStringLiteral("system-users"),
+                                    QStringLiteral("secondary"), m_signedInCard);
     m_signOutButton = new AppButton(QString(), QString(), QStringLiteral("destructive"), m_signedInCard);
     signedButtons->addWidget(m_renewButton);
+    signedButtons->addWidget(m_reloginButton);
     signedButtons->addStretch(1);
     signedButtons->addWidget(m_signOutButton);
     m_signedInCard->body()->addLayout(signedButtons);
     layout->addWidget(m_signedInCard);
     connect(m_renewButton, &QPushButton::clicked, this, [this] { m_app->refreshMicrosoftSession(); });
+    connect(m_reloginButton, &QPushButton::clicked, this, [this] {
+        m_app->accounts()->reloginThirdParty(m_app->settings()->thirdPartyClientId());
+    });
     connect(m_signOutButton, &QPushButton::clicked, this, [this] { m_app->signOutMicrosoft(); });
+
+    // Appearance / skin and cape card.
+    m_appearanceCard = new AppCard(content);
+    m_appearanceTitle = makeHeadingLabel(QString(), m_appearanceCard);
+    m_appearanceCard->body()->addWidget(m_appearanceTitle);
+    auto *appearanceRow = new QHBoxLayout;
+    appearanceRow->setSpacing(16);
+    m_skinImage = new RemoteImage(160, 320, m_appearanceCard);
+    m_skinImage->setStyleSheet(QStringLiteral("QLabel { background: transparent; }"));
+    m_capeImage = new RemoteImage(160, 240, m_appearanceCard);
+    appearanceRow->addWidget(m_skinImage);
+    appearanceRow->addWidget(m_capeImage);
+    auto *appearanceCol = new QVBoxLayout;
+    appearanceCol->setSpacing(8);
+    m_slimCheck = new QCheckBox(m_appearanceCard);
+    m_uploadSkinButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                       QStringLiteral("secondary"), m_appearanceCard);
+    m_clearSkinButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                      m_appearanceCard);
+    m_uploadCapeButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                       QStringLiteral("secondary"), m_appearanceCard);
+    m_clearCapeButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                      m_appearanceCard);
+    m_appearanceStatus = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                   m_appearanceCard);
+    appearanceCol->addWidget(m_slimCheck);
+    appearanceCol->addWidget(m_uploadSkinButton);
+    appearanceCol->addWidget(m_clearSkinButton);
+    appearanceCol->addWidget(m_uploadCapeButton);
+    appearanceCol->addWidget(m_clearCapeButton);
+    appearanceCol->addWidget(m_appearanceStatus);
+    appearanceCol->addStretch(1);
+    appearanceRow->addLayout(appearanceCol, 1);
+    m_appearanceCard->body()->addLayout(appearanceRow);
+    layout->addWidget(m_appearanceCard);
+    connect(m_uploadSkinButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a skin texture"), QString(), tr("Skin texture (*.png)"));
+        if (!path.isEmpty())
+            m_app->accounts()->uploadSkin(QUrl::fromLocalFile(path), m_slimCheck->isChecked());
+    });
+    connect(m_clearSkinButton, &QPushButton::clicked, this, [this] {
+        m_app->accounts()->uploadSkin(QUrl(), false);
+    });
+    connect(m_uploadCapeButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a cape texture"), QString(), tr("Cape texture (*.png)"));
+        if (!path.isEmpty())
+            m_app->accounts()->uploadCape(QUrl::fromLocalFile(path));
+    });
+    connect(m_clearCapeButton, &QPushButton::clicked, this,
+            [this] { m_app->accounts()->clearCape(); });
+
+    // Favourite servers.
+    m_favoritesCard = new AppCard(content);
+    m_favoritesTitle = makeHeadingLabel(QString(), m_favoritesCard);
+    m_favoritesCard->body()->addWidget(m_favoritesTitle);
+    auto *favoriteRow = new QHBoxLayout;
+    favoriteRow->setSpacing(8);
+    m_favoriteField = new QLineEdit(m_favoritesCard);
+    m_addFavoriteButton = new AppButton(QString(), QStringLiteral("list-add"),
+                                        QStringLiteral("secondary"), m_favoritesCard);
+    favoriteRow->addWidget(m_favoriteField, 1);
+    favoriteRow->addWidget(m_addFavoriteButton);
+    m_favoritesCard->body()->addLayout(favoriteRow);
+    m_favoritesLayout = new QVBoxLayout;
+    m_favoritesLayout->setSpacing(2);
+    m_favoritesCard->body()->addLayout(m_favoritesLayout);
+    layout->addWidget(m_favoritesCard);
+    connect(m_addFavoriteButton, &QPushButton::clicked, this, [this] {
+        if (m_app->addFavoriteServer(m_favoriteField->text()))
+            m_favoriteField->clear();
+    });
+    connect(m_favoriteField, &QLineEdit::returnPressed, this,
+            [this] { m_addFavoriteButton->click(); });
 
     // Security card.
     m_securityCard = new AppCard(content);
@@ -370,6 +453,8 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     connect(accounts, &AccountManager::injectorProgressChanged, this, &AccountsPage::refresh);
     connect(accounts, &AccountManager::clientIdConfiguredChanged, this, &AccountsPage::refresh);
     connect(m_app, &AppController::uiLanguageChanged, this, &AccountsPage::retranslateUi);
+    connect(m_app->settings(), &Settings::favoriteServersChanged, this, &AccountsPage::refresh);
+    connect(accounts, &AccountManager::actionStatusChanged, this, &AccountsPage::refresh);
     auto syncThirdPartyFields = [this] {
         auto *settings = m_app->settings();
         if (!m_oauthClientField->hasFocus()) {
@@ -426,6 +511,16 @@ void AccountsPage::retranslateUi()
     m_securityText2->setText(
         tr("Signing in with Microsoft and owning Minecraft: Java Edition are verified separately: the Xbox Live and Minecraft Services entitlement checks must both succeed."));
     m_renewButton->setText(tr("Renew session"));
+    m_reloginButton->setText(tr("Sign in again"));
+    m_appearanceTitle->setText(tr("Skin and cape"));
+    m_slimCheck->setText(tr("Slim (Alex) skin model"));
+    m_uploadSkinButton->setText(tr("Upload skin…"));
+    m_clearSkinButton->setText(tr("Clear skin"));
+    m_uploadCapeButton->setText(tr("Upload cape…"));
+    m_clearCapeButton->setText(tr("Clear cape"));
+    m_favoritesTitle->setText(tr("Favourite servers"));
+    m_favoriteField->setPlaceholderText(tr("Server address, for example play.example.com"));
+    m_addFavoriteButton->setText(tr("Add"));
     m_signOutButton->setText(tr("Sign out"));
     m_copyCodeButton->setText(tr("Copy code"));
     m_openBrowserButton->setText(tr("Open browser"));
@@ -529,6 +624,54 @@ void AccountsPage::refresh()
     m_signedInCard->setVisible(signedIn);
     m_securityCard->setVisible(signedIn);
     refreshSignedIn();
+
+    m_appearanceCard->setVisible(signedIn);
+    if (signedIn) {
+        m_skinImage->setImageUrl(accounts->skinUrl());
+        m_capeImage->setImageUrl(accounts->capeUrl());
+        const bool canManageSkin = !accounts->offlineMode();
+        m_uploadSkinButton->setEnabled(canManageSkin && !accounts->skinActionRunning());
+        m_clearSkinButton->setEnabled(canManageSkin && !accounts->skinActionRunning());
+        m_uploadCapeButton->setEnabled(canManageSkin && !accounts->skinActionRunning());
+        m_clearCapeButton->setEnabled(canManageSkin && !accounts->skinActionRunning());
+        m_slimCheck->setChecked(accounts->slimSkin());
+        QString skinStatus = accounts->actionError().isEmpty()
+            ? accounts->actionStatus() : accounts->actionError();
+        if (skinStatus.isEmpty() && accounts->offlineMode())
+            skinStatus = tr("Offline accounts have no skin service.");
+        m_appearanceStatus->setText(skinStatus);
+    }
+    m_reloginButton->setVisible(signedIn && accounts->thirdPartyAccount());
+
+    m_favoritesCard->setVisible(true);
+    UiUtil::clearLayout(m_favoritesLayout);
+    const QStringList favorites = m_app->settings()->favoriteServers();
+    if (favorites.isEmpty()) {
+        m_favoritesLayout->addWidget(makeLabel(tr("No favourite servers yet."),
+                                               QStringLiteral("muted")));
+    }
+    for (const QString &server : favorites) {
+        auto *row = new ListRow(false, m_favoritesCard);
+        row->row()->addWidget(new IconLabel(QStringLiteral("network-server"), 18,
+                                            QStringLiteral("muted"), row));
+        auto *label = makeLabel(server, QStringLiteral("text"));
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        row->row()->addWidget(label, 1);
+        auto *play = new AppButton(tr("Play"), QStringLiteral("media-playback-start"),
+                                   QStringLiteral("secondary"), row);
+        play->setEnabled(!m_app->activeInstanceId().isEmpty() && signedIn);
+        connect(play, &QPushButton::clicked, this, [this, server] {
+            if (!m_app->activeInstanceId().isEmpty())
+                m_app->playInstanceQuickPlay(m_app->activeInstanceId(), QString(), server);
+        });
+        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
+        connect(remove, &QPushButton::clicked, this, [this, server] {
+            m_app->removeFavoriteServer(server);
+        });
+        row->row()->addWidget(play);
+        row->row()->addWidget(remove);
+        m_favoritesLayout->addWidget(row);
+    }
 
     m_deviceCard->setVisible(awaiting);
     if (awaiting) {

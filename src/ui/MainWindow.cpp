@@ -19,7 +19,10 @@
 #include "ui/pages/ShaderPacksPage.h"
 
 #include <QApplication>
+#include <QAction>
 #include <QCloseEvent>
+#include <QMenu>
+#include <QSystemTrayIcon>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -258,6 +261,8 @@ MainWindow::MainWindow(AppController *app, QWidget *parent)
         close();
     });
 
+    setupTray();
+
     // Connections.
     connect(m_app, &AppController::uiLanguageChanged, this, &MainWindow::retranslateUi);
     connect(m_app, &AppController::activeInstanceChanged, this, &MainWindow::refreshSidebar);
@@ -274,7 +279,35 @@ MainWindow::MainWindow(AppController *app, QWidget *parent)
     connect(m_app, &AppController::installStarted, this,
             [this] { navigate(QStringLiteral("instances")); });
     connect(m_app, &AppController::installCompleted, this,
-            [this](const QString &) { navigate(QStringLiteral("instances")); });
+            [this](const QString &) {
+                navigate(QStringLiteral("instances"));
+                showNotification(tr("Installation finished"), tr("Minecraft was installed successfully."));
+            });
+    connect(m_app, &AppController::gameRunningChanged, this, [this] {
+        const bool running = m_app->gameRunning();
+        if (running && !m_gameWasRunning) {
+            showNotification(tr("Minecraft is running"), tr("The game was started."));
+        } else if (!running && m_gameWasRunning) {
+            const QString error = m_app->launchError();
+            if (error.isEmpty()) {
+                showNotification(tr("Minecraft exited"), tr("The game exited normally."));
+            } else {
+                showNotification(tr("Minecraft exited"), error);
+                m_app->refreshLogBrowser();
+            }
+            QApplication::alert(this);
+        }
+        m_gameWasRunning = running;
+        updateTaskbarProgress();
+    });
+    connect(m_app, &AppController::downloadChanged, this, [this] {
+        updateActivityBar();
+        updateTaskbarProgress();
+    });
+    connect(m_app, &AppController::launchErrorChanged, this, [this] {
+        m_activityBar->setVisible(m_app->downloadActive());
+        updateTaskbarProgress();
+    });
     if (Theme::instance())
         connect(Theme::instance(), &Theme::themeChanged, this, &MainWindow::applyTheme);
 
@@ -332,7 +365,21 @@ void MainWindow::openInstallDialogWith(const QString &arg)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (m_allowClose || (!m_app->gameRunning() && !m_app->installer()->isRunning())) {
+    if (m_allowClose || m_trayQuitRequested) {
+        event->accept();
+        return;
+    }
+    if (m_app->settings()->minimizeToTray() && m_tray && m_tray->isVisible()) {
+        event->ignore();
+        hide();
+        if (!m_trayHintShown) {
+            m_trayHintShown = true;
+            showNotification(tr("Veyra is still running"),
+                             tr("The launcher was minimized to the system tray."));
+        }
+        return;
+    }
+    if (!m_app->gameRunning() && !m_app->installer()->isRunning()) {
         event->accept();
         return;
     }
@@ -441,5 +488,92 @@ void MainWindow::retranslateUi()
     m_profileCancel->setText(tr("Cancel"));
     m_quitDialog->setTitle(tr("Close Veyra?"));
     m_quitCancel->setText(tr("Cancel"));
+    if (m_trayShowAction)
+        m_trayShowAction->setText(tr("Show Veyra"));
+    if (m_trayQuitAction)
+        m_trayQuitAction->setText(tr("Quit Veyra"));
     refreshSidebar();
+    updateTrayText();
+    updateTaskbarProgress();
+}
+
+void MainWindow::setupTray()
+{
+    m_tray = new QSystemTrayIcon(this);
+    const QColor accent = UiUtil::colorForRole(QStringLiteral("accent"));
+    m_tray->setIcon(QIcon(UiUtil::tintedPixmap(QStringLiteral("applications-games"), accent, 32)));
+    m_trayMenu = new QMenu(this);
+    m_trayShowAction = m_trayMenu->addAction(QString());
+    m_trayQuitAction = m_trayMenu->addAction(QString());
+    connect(m_trayShowAction, &QAction::triggered, this, [this] {
+        showNormal();
+        raise();
+        activateWindow();
+    });
+    connect(m_trayQuitAction, &QAction::triggered, this, [this] {
+        m_trayQuitRequested = true;
+        m_allowClose = true;
+        if (m_app->gameRunning())
+            m_app->stopGame();
+        if (m_app->installer()->isRunning())
+            m_app->cancelInstall();
+        qApp->quit();
+    });
+    m_tray->setContextMenu(m_trayMenu);
+    connect(m_tray, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason reason) {
+                if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+                    if (isVisible()) {
+                        showNormal();
+                        raise();
+                        activateWindow();
+                    } else {
+                        showNormal();
+                        raise();
+                        activateWindow();
+                    }
+                }
+            });
+    m_tray->show();
+    updateTrayText();
+}
+
+void MainWindow::updateTrayText()
+{
+    if (!m_tray)
+        return;
+    QString tooltip = tr("Veyra Launcher");
+    if (m_app->gameRunning())
+        tooltip += QStringLiteral(" — ") + tr("Minecraft is running");
+    else if (m_app->downloadActive()) {
+        tooltip += QStringLiteral(" — ") + m_app->downloadTitle();
+        if (m_app->downloadProgress() >= 0.0)
+            tooltip += QStringLiteral(" %1%").arg(int(m_app->downloadProgress() * 100.0));
+    }
+    m_tray->setToolTip(tooltip);
+}
+
+void MainWindow::updateTaskbarProgress()
+{
+    const bool showProgress = m_app->settings()->taskbarProgress()
+                              && m_app->downloadActive()
+                              && m_app->downloadProgress() >= 0.0;
+    const int percent = showProgress ? int(qBound(0.0, m_app->downloadProgress(), 1.0) * 100.0)
+                                     : -1;
+    setProperty("taskbarProgress", percent);
+    const QString base = tr("Veyra Launcher");
+    if (showProgress)
+        setWindowTitle(tr("%1 — %2%").arg(base).arg(percent));
+    else
+        setWindowTitle(base);
+    updateTrayText();
+}
+
+void MainWindow::showNotification(const QString &title, const QString &message)
+{
+    if (!m_app->settings()->notificationsEnabled() || !m_tray || !m_tray->isVisible()
+        || !QSystemTrayIcon::supportsMessages()) {
+        return;
+    }
+    m_tray->showMessage(title, message, m_tray->icon(), 5000);
 }

@@ -21,6 +21,7 @@
 #include <QVariantMap>
 
 class QTimer;
+class QNetworkAccessManager;
 
 class AppController : public QObject
 {
@@ -92,6 +93,22 @@ class AppController : public QObject
                    NOTIFY loaderInstallerLogChanged)
     Q_PROPERTY(bool loaderInstallerLogAvailable READ loaderInstallerLogAvailable
                    NOTIFY loaderInstallerLogChanged)
+    // Online modpack browser and modpack update check.
+    Q_PROPERTY(QVariantList modpackResults READ modpackResults NOTIFY modpackResultsChanged)
+    Q_PROPERTY(bool modpackSearchRunning READ modpackSearchRunning NOTIFY modpackResultsChanged)
+    Q_PROPERTY(QVariantList modpackUpdates READ modpackUpdates NOTIFY modpackUpdatesChanged)
+    Q_PROPERTY(bool modpackUpdateRunning READ modpackUpdateRunning NOTIFY modpackUpdatesChanged)
+    // Mod management notices (missing dependencies / conflicts) and groups.
+    Q_PROPERTY(QVariantList modNotices READ modNotices NOTIFY modNoticesChanged)
+    // Log and crash report browser of the active instance.
+    Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logBrowserChanged)
+    Q_PROPERTY(QVariantList crashEntries READ crashEntries NOTIFY logBrowserChanged)
+    Q_PROPERTY(QString selectedLogPath READ selectedLogPath NOTIFY selectedLogChanged)
+    Q_PROPERTY(QString selectedLogText READ selectedLogText NOTIFY selectedLogChanged)
+    Q_PROPERTY(QStringList selectedLogHighlights READ selectedLogHighlights NOTIFY selectedLogChanged)
+    Q_PROPERTY(bool logUploadRunning READ logUploadRunning NOTIFY logUploadChanged)
+    Q_PROPERTY(QString logUploadUrl READ logUploadUrl NOTIFY logUploadChanged)
+    Q_PROPERTY(QString logUploadError READ logUploadError NOTIFY logUploadChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -155,6 +172,19 @@ public:
     QString downloadDetail() const { return m_downloadDetail; }
     QString loaderInstallerLog() const { return m_loaderInstallerLog; }
     bool loaderInstallerLogAvailable() const { return m_loaderInstallerLogAvailable; }
+    QVariantList modpackResults() const { return m_modpackResults; }
+    bool modpackSearchRunning() const { return m_modpackSearchRunning; }
+    QVariantList modpackUpdates() const { return m_modpackUpdates; }
+    bool modpackUpdateRunning() const { return m_modpackUpdateRunning; }
+    QVariantList modNotices() const { return m_modNotices; }
+    QVariantList logEntries() const { return m_logEntries; }
+    QVariantList crashEntries() const { return m_crashEntries; }
+    QString selectedLogPath() const { return m_selectedLogPath; }
+    QString selectedLogText() const { return m_selectedLogText; }
+    QStringList selectedLogHighlights() const { return m_selectedLogHighlights; }
+    bool logUploadRunning() const { return m_logUploadRunning; }
+    QString logUploadUrl() const { return m_logUploadUrl; }
+    QString logUploadError() const { return m_logUploadError; }
 
     Q_INVOKABLE void startInstall(const QString &versionId, const QString &instanceName,
                                   const QString &loaderType = QString(),
@@ -227,6 +257,42 @@ public:
     Q_INVOKABLE void cancelMicrosoftSignIn();
     Q_INVOKABLE void signOutMicrosoft();
     Q_INVOKABLE void refreshMicrosoftSession();
+
+    // World management of the active instance.
+    Q_INVOKABLE bool renameWorld(const QString &world, const QString &newName);
+    Q_INVOKABLE bool deleteWorld(const QString &world);
+    Q_INVOKABLE bool backupWorld(const QString &world, const QString &archivePath);
+    Q_INVOKABLE bool restoreWorld(const QString &archivePath);
+    Q_INVOKABLE bool importWorldFolder(const QString &sourceDir);
+    Q_INVOKABLE bool setDatapackEnabled(const QString &file, bool enabled);
+    Q_INVOKABLE bool setShaderPackEnabled(const QString &file, bool enabled);
+    Q_INVOKABLE QString shaderPackConfig(const QString &file) const;
+    Q_INVOKABLE bool saveShaderPackConfig(const QString &file, const QString &content);
+    Q_INVOKABLE QString packPreview(const QString &subdir, const QString &file);
+    // Log / crash browser.
+    Q_INVOKABLE void refreshLogBrowser();
+    Q_INVOKABLE void openLogEntry(const QString &path);
+    Q_INVOKABLE void uploadSelectedLog();
+    // Mod management: enable/disable, optional dependencies, notices.
+    Q_INVOKABLE bool setModEnabled(const QString &fileName, bool enabled);
+    Q_INVOKABLE int setAllModsEnabled(bool enabled);
+    Q_INVOKABLE void installModWithOptionals(const QString &projectId,
+                                             const QStringList &optionalProjectIds);
+    // Modrinth modpack browser / installer and updater.
+    Q_INVOKABLE void searchModpacks(const QString &query);
+    Q_INVOKABLE void installModpackProject(const QString &projectId,
+                                           const QString &instanceName = QString());
+    Q_INVOKABLE void checkModpackUpdates();
+    Q_INVOKABLE void updateModpack(const QString &instanceId);
+    // Per-instance launch settings.
+    Q_INVOKABLE bool setInstanceLaunchSettings(const QString &id, int memoryMb,
+                                               const QString &customJvmArgs,
+                                               const QString &customGameArgs);
+    // Account favourites and launch validation.
+    Q_INVOKABLE bool addFavoriteServer(const QString &server);
+    Q_INVOKABLE bool removeFavoriteServer(const QString &server);
+    Q_INVOKABLE QString validateAccountForLaunch() const;
+    Q_INVOKABLE bool hasModpackUpdate(const QString &instanceId) const;
 
     Q_INVOKABLE bool renameInstance(const QString &id, const QString &name);
     Q_INVOKABLE void duplicateInstance(const QString &id, const QString &name);
@@ -306,6 +372,12 @@ signals:
     void uiLanguageChanged();
     void downloadChanged();
     void loaderInstallerLogChanged();
+    void modpackResultsChanged();
+    void modpackUpdatesChanged();
+    void modNoticesChanged();
+    void logBrowserChanged();
+    void selectedLogChanged();
+    void logUploadChanged();
     void transferProgressChanged();
     void installCompleted(const QString &instanceId);
     void installStarted();
@@ -336,6 +408,10 @@ private:
     void updateLoaderInstallerLog();
     // Uses the proxy of the settings for every download.
     void applyProxy();
+    void continueModpackDownload();
+    void continueModpackUpdateDownload();
+    void finishModpackUpdateCheck();
+    void updateModNotices();
 public:
     // Loads the translation of the current language and installs it in the
     // application.
@@ -357,6 +433,7 @@ private:
     ModpackInstaller *m_modpacks = nullptr;
     QTranslator *m_translator = nullptr;
     QTimer *m_logTimer = nullptr;
+    QTimer *m_modUpdateTimer = nullptr;
     InstanceTransfer *m_transfers = nullptr;
 
     void buildInstallPlan(const ModrinthVersion &version);
@@ -473,6 +550,35 @@ private:
     QString m_statusMessage;
     QString m_gameLogText;
     QString m_gameLogLevel = QStringLiteral("ALL");
+    QVariantList m_modpackResults;
+    bool m_modpackSearchRunning = false;
+    QVariantList m_modpackUpdates;
+    bool m_modpackUpdateRunning = false;
+    QHash<QString, QHash<QString, QVariantMap>> m_modpackUpdateInstances; // projectId -> instanceId -> row
+    QHash<QString, ModrinthVersion> m_modpackNewest;
+    QVariantList m_modpackCollectedRows;
+    QString m_modpackInstallProjectId;
+    QString m_modpackInstallName;
+    ModrinthVersion m_modpackInstallVersion;
+    QString m_modpackInstallVersionId;
+    DownloadManager *m_modpackDownload = nullptr;
+    bool m_modpackDownloadIsUpdate = false;
+    QString m_modpackUpdateInstanceId;
+    QString m_pendingModpackProjectId;
+    QString m_pendingModpackVersionId;
+    QString m_pendingModpackVersionNumber;
+    QString m_pendingModpackProjectName;
+    QVariantList m_modNotices;
+    QVariantList m_logEntries;
+    QVariantList m_crashEntries;
+    QString m_selectedLogPath;
+    QString m_selectedLogText;
+    QStringList m_selectedLogHighlights;
+    bool m_logUploadRunning = false;
+    QString m_logUploadUrl;
+    QString m_logUploadError;
+    QNetworkAccessManager *m_logUploadNetwork = nullptr;
+    QStringList m_quickInstallOptional;
     // After a manual clear, the view shows only the log lines that are
     // written afterwards: the positions of each source at clear time.
     QHash<QString, qint64> m_gameLogClearLauncher;  // per instance id

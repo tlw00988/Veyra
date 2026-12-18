@@ -126,6 +126,20 @@ private:
     AppButton *m_openLogFileButton = nullptr;
     QPlainTextEdit *m_logView = nullptr;
     QLabel *m_commandPreview = nullptr;
+    QComboBox *m_logSourceCombo = nullptr;
+    QLineEdit *m_logSearch = nullptr;
+    AppButton *m_uploadLogButton = nullptr;
+    QLabel *m_uploadLogResult = nullptr;
+
+    AppCard *m_launchSettingsCard = nullptr;
+    QLabel *m_launchSettingsTitle = nullptr;
+    QSpinBox *m_instanceMemorySpin = nullptr;
+    QLineEdit *m_instanceJvmArgsField = nullptr;
+    QLineEdit *m_instanceGameArgsField = nullptr;
+    AppButton *m_saveLaunchSettingsButton = nullptr;
+    QLabel *m_instanceMemoryLabel = nullptr;
+    QLabel *m_instanceJvmArgsLabel = nullptr;
+    QLabel *m_instanceGameArgsLabel = nullptr;
 
     // Install dialog.
     AppDialog *m_installDialog = nullptr;

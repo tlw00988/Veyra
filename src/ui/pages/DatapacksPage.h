@@ -41,6 +41,11 @@ private:
     QLabel *m_worldTitle = nullptr;
     QLabel *m_worldDesc = nullptr;
     QComboBox *m_worldCombo = nullptr;
+    AppButton *m_renameWorldButton = nullptr;
+    AppButton *m_deleteWorldButton = nullptr;
+    AppButton *m_backupWorldButton = nullptr;
+    AppButton *m_restoreWorldButton = nullptr;
+    AppButton *m_importWorldButton = nullptr;
     AppCard *m_worldCard = nullptr;
     AppCard *m_packsCard = nullptr;
     QLabel *m_packsTitle = nullptr;

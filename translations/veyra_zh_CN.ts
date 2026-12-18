@@ -28,8 +28,96 @@
         <translation>免密码登录只支持 LittleSkin；%1 请使用用户名和密码登录。</translation>
     </message>
     <message>
+        <source>There is no stored session to renew.</source>
+        <translation>没有可续期的已保存会话。</translation>
+    </message>
+    <message>
+        <source>An offline session needs no renewal.</source>
+        <translation>离线会话无需续期。</translation>
+    </message>
+    <message>
+        <source>Renewing the session of %1…</source>
+        <translation>正在续期 %1 的会话…</translation>
+    </message>
+    <message>
         <source>Playing offline as %1.</source>
         <translation>正在以 %1 的身份离线游玩。</translation>
+    </message>
+    <message>
+        <source>Sign in before launching Minecraft.</source>
+        <translation>启动 Minecraft 前请先登录。</translation>
+    </message>
+    <message>
+        <source>The third party account has no authentication server.</source>
+        <translation>第三方账户没有身份验证服务器。</translation>
+    </message>
+    <message>
+        <source>The third party session has expired. Sign in again.</source>
+        <translation>第三方会话已过期，请重新登录。</translation>
+    </message>
+    <message>
+        <source>Minecraft: Java Edition ownership has not been verified for this account.</source>
+        <translation>尚未验证此账户是否拥有 Minecraft: Java Edition。</translation>
+    </message>
+    <message>
+        <source>The stored Microsoft session is empty. Sign in again.</source>
+        <translation>已保存的 Microsoft 会话为空，请重新登录。</translation>
+    </message>
+    <message>
+        <source>The request was rejected (HTTP %1).</source>
+        <translation>请求被拒绝（HTTP %1）。</translation>
+    </message>
+    <message>
+        <source>Skins can only be uploaded for a Microsoft account.</source>
+        <translation>只能为 Microsoft 账户上传皮肤。</translation>
+    </message>
+    <message>
+        <source>There is no valid Minecraft session to upload a skin.</source>
+        <translation>没有可用于上传皮肤的有效 Minecraft 会话。</translation>
+    </message>
+    <message>
+        <source>The selected skin file cannot be read.</source>
+        <translation>无法读取所选皮肤文件。</translation>
+    </message>
+    <message>
+        <source>Uploading the skin…</source>
+        <translation>正在上传皮肤…</translation>
+    </message>
+    <message>
+        <source>The skin was uploaded.</source>
+        <translation>皮肤已上传。</translation>
+    </message>
+    <message>
+        <source>Capes can only be managed for a Microsoft account.</source>
+        <translation>只能为 Microsoft 账户管理披风。</translation>
+    </message>
+    <message>
+        <source>The selected cape file cannot be read.</source>
+        <translation>无法读取所选披风文件。</translation>
+    </message>
+    <message>
+        <source>Uploading the cape…</source>
+        <translation>正在上传披风…</translation>
+    </message>
+    <message>
+        <source>The cape was uploaded.</source>
+        <translation>披风已上传。</translation>
+    </message>
+    <message>
+        <source>Removing the cape…</source>
+        <translation>正在移除披风…</translation>
+    </message>
+    <message>
+        <source>The cape was removed.</source>
+        <translation>披风已移除。</translation>
+    </message>
+    <message>
+        <source>The selected account is not a third party account.</source>
+        <translation>所选账户不是第三方账户。</translation>
+    </message>
+    <message>
+        <source>No OAuth client ID is configured for this third party server.</source>
+        <translation>此第三方服务器未配置 OAuth 客户端 ID。</translation>
     </message>
     <message>
         <source>Signed out.</source>
@@ -235,6 +323,62 @@
         <translation>第三方登录（Yggdrasil）</translation>
     </message>
     <message>
+        <source>Select a skin texture</source>
+        <translation>选择皮肤贴图</translation>
+    </message>
+    <message>
+        <source>Skin texture (*.png)</source>
+        <translation>皮肤贴图 (*.png)</translation>
+    </message>
+    <message>
+        <source>Select a cape texture</source>
+        <translation>选择披风贴图</translation>
+    </message>
+    <message>
+        <source>Cape texture (*.png)</source>
+        <translation>披风贴图 (*.png)</translation>
+    </message>
+    <message>
+        <source>Sign in again</source>
+        <translation>重新登录</translation>
+    </message>
+    <message>
+        <source>Skin and cape</source>
+        <translation>皮肤与披风</translation>
+    </message>
+    <message>
+        <source>Slim (Alex) skin model</source>
+        <translation>纤细（Alex）皮肤模型</translation>
+    </message>
+    <message>
+        <source>Upload skin…</source>
+        <translation>上传皮肤…</translation>
+    </message>
+    <message>
+        <source>Clear skin</source>
+        <translation>清除皮肤</translation>
+    </message>
+    <message>
+        <source>Upload cape…</source>
+        <translation>上传披风…</translation>
+    </message>
+    <message>
+        <source>Clear cape</source>
+        <translation>清除披风</translation>
+    </message>
+    <message>
+        <source>Favourite servers</source>
+        <translation>收藏的服务器</translation>
+    </message>
+    <message>
+        <source>Server address, for example play.example.com</source>
+        <translation>服务器地址，例如 play.example.com</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>添加</translation>
+    </message>
+    <message>
         <source>Sign in with an account of a Yggdrasil server such as LittleSkin. The account is used for the skins and for the servers of that server, it does not replace a Microsoft account.</source>
         <translation>使用 Yggdrasil 服务器（如 LittleSkin）的账号登录。该账号用于加载材质和加入该服务器的游戏，它不会替代微软账号。</translation>
     </message>
@@ -323,6 +467,18 @@
         <translation>用浏览器登录</translation>
     </message>
     <message>
+        <source>Offline accounts have no skin service.</source>
+        <translation>离线账户没有皮肤服务。</translation>
+    </message>
+    <message>
+        <source>No favourite servers yet.</source>
+        <translation>还没有收藏的服务器。</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>开始游戏</translation>
+    </message>
+    <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>
@@ -392,6 +548,26 @@
     <message>
         <source>%1 shader pack(s) found.</source>
         <translation>找到 %1 个光影包。</translation>
+    </message>
+    <message>
+        <source>No modpacks matched the search.</source>
+        <translation>没有匹配搜索的整合包。</translation>
+    </message>
+    <message>
+        <source>%1 modpack(s) found.</source>
+        <translation>找到 %1 个整合包。</translation>
+    </message>
+    <message>
+        <source>All modpacks are up to date.</source>
+        <translation>所有整合包均为最新。</translation>
+    </message>
+    <message>
+        <source>%1 modpack update(s) available.</source>
+        <translation>有 %1 个整合包更新可用。</translation>
+    </message>
+    <message>
+        <source>No version of this modpack is available.</source>
+        <translation>此整合包没有可用版本。</translation>
     </message>
     <message>
         <source>No version of this data pack is compatible with the instance.</source>
@@ -750,6 +926,114 @@
         <translation>另一个模组操作正在进行中。</translation>
     </message>
     <message>
+        <source>The world could not be renamed.</source>
+        <translation>无法重命名世界。</translation>
+    </message>
+    <message>
+        <source>The world could not be deleted.</source>
+        <translation>无法删除世界。</translation>
+    </message>
+    <message>
+        <source>The world could not be backed up.</source>
+        <translation>无法备份世界。</translation>
+    </message>
+    <message>
+        <source>The world was backed up to %1.</source>
+        <translation>世界已备份到 %1。</translation>
+    </message>
+    <message>
+        <source>The world could not be restored.</source>
+        <translation>无法恢复世界。</translation>
+    </message>
+    <message>
+        <source>The world %1 was restored.</source>
+        <translation>已恢复世界 %1。</translation>
+    </message>
+    <message>
+        <source>The world folder could not be imported.</source>
+        <translation>无法导入世界文件夹。</translation>
+    </message>
+    <message>
+        <source>The world %1 was imported.</source>
+        <translation>已导入世界 %1。</translation>
+    </message>
+    <message>
+        <source>The data pack state could not be changed.</source>
+        <translation>无法更改数据包状态。</translation>
+    </message>
+    <message>
+        <source>The shader pack state could not be changed.</source>
+        <translation>无法更改光影包状态。</translation>
+    </message>
+    <message>
+        <source>The shader pack configuration could not be saved.</source>
+        <translation>无法保存光影包配置。</translation>
+    </message>
+    <message>
+        <source>unknown mod</source>
+        <translation>未知模组</translation>
+    </message>
+    <message>
+        <source>%1 requires a missing dependency (%2).</source>
+        <translation>%1 缺少必需的前置依赖（%2）。</translation>
+    </message>
+    <message>
+        <source>%1 is incompatible with %2.</source>
+        <translation>%1 与 %2 不兼容。</translation>
+    </message>
+    <message>
+        <source>Searching Modrinth for modpacks…</source>
+        <translation>正在 Modrinth 搜索整合包…</translation>
+    </message>
+    <message>
+        <source>Looking up the modpack versions…</source>
+        <translation>正在查找整合包版本…</translation>
+    </message>
+    <message>
+        <source>The modpack has no downloadable file.</source>
+        <translation>此整合包没有可下载的文件。</translation>
+    </message>
+    <message>
+        <source>Importing the modpack…</source>
+        <translation>正在导入整合包…</translation>
+    </message>
+    <message>
+        <source>Downloading the modpack… %1</source>
+        <translation>正在下载整合包… %1</translation>
+    </message>
+    <message>
+        <source>Downloading the modpack…</source>
+        <translation>正在下载整合包…</translation>
+    </message>
+    <message>
+        <source>No modpack instances to check.</source>
+        <translation>没有可检查更新的整合包实例。</translation>
+    </message>
+    <message>
+        <source>Checking %1 modpack(s) for updates…</source>
+        <translation>正在检查 %1 个整合包的更新…</translation>
+    </message>
+    <message>
+        <source>The modpack update has no downloadable file.</source>
+        <translation>此整合包更新没有可下载的文件。</translation>
+    </message>
+    <message>
+        <source>Downloading the modpack update… %1</source>
+        <translation>正在下载整合包更新… %1</translation>
+    </message>
+    <message>
+        <source>Downloading the modpack update…</source>
+        <translation>正在下载整合包更新…</translation>
+    </message>
+    <message>
+        <source>Select a log to upload.</source>
+        <translation>请选择要上传的日志。</translation>
+    </message>
+    <message>
+        <source>The log could not be uploaded.</source>
+        <translation>无法上传日志。</translation>
+    </message>
+    <message>
         <source>The change could not be written to options.txt.</source>
         <translation>无法写入 options.txt，修改未保存。</translation>
     </message>
@@ -1048,6 +1332,14 @@
         <translation>已被游戏禁用</translation>
     </message>
     <message>
+        <source>Disable</source>
+        <translation>禁用</translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation>启用</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>删除</translation>
     </message>
@@ -1070,6 +1362,58 @@
     <message>
         <source>Search Modrinth for data packs…</source>
         <translation>在 Modrinth 上搜索数据包…</translation>
+    </message>
+    <message>
+        <source>Rename world</source>
+        <translation>重命名世界</translation>
+    </message>
+    <message>
+        <source>New world name:</source>
+        <translation>新世界名称：</translation>
+    </message>
+    <message>
+        <source>Delete world</source>
+        <translation>删除世界</translation>
+    </message>
+    <message>
+        <source>Delete the world “%1” permanently?</source>
+        <translation>永久删除世界“%1”吗？</translation>
+    </message>
+    <message>
+        <source>Back up world</source>
+        <translation>备份世界</translation>
+    </message>
+    <message>
+        <source>World archive (*.zip)</source>
+        <translation>世界压缩包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>Restore world backup</source>
+        <translation>恢复世界备份</translation>
+    </message>
+    <message>
+        <source>Import world folder</source>
+        <translation>导入世界文件夹</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Back up</source>
+        <translation>备份</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>恢复</translation>
+    </message>
+    <message>
+        <source>Import folder</source>
+        <translation>导入文件夹</translation>
     </message>
     <message>
         <source>Search</source>
@@ -1111,6 +1455,10 @@
 <context>
     <name>DownloadManager</name>
     <message>
+        <source>No download URL was given.</source>
+        <translation>未提供下载 URL。</translation>
+    </message>
+    <message>
         <source>Cannot write %1: %2</source>
         <translation>无法写入 %1：%2</translation>
     </message>
@@ -1139,8 +1487,8 @@
         <translation>%1 的 SHA-1 校验不符</translation>
     </message>
     <message>
-        <source>Could not finalize %1: %2</source>
-        <translation>无法完成写入 %1：%2</translation>
+        <source>Could not finalize %1</source>
+        <translation>无法完成 %1</translation>
     </message>
 </context>
 <context>
@@ -1419,6 +1767,58 @@
         <translation>直接进入…</translation>
     </message>
     <message>
+        <source>Use global setting</source>
+        <translation>使用全局设置</translation>
+    </message>
+    <message>
+        <source>Log uploaded: %1</source>
+        <translation>日志已上传：%1</translation>
+    </message>
+    <message>
+        <source>Uploading the log…</source>
+        <translation>正在上传日志…</translation>
+    </message>
+    <message>
+        <source>Upload</source>
+        <translation>上传</translation>
+    </message>
+    <message>
+        <source>Select the log or crash report to show</source>
+        <translation>选择要显示的日志或崩溃报告</translation>
+    </message>
+    <message>
+        <source>Filter the log…</source>
+        <translation>筛选日志…</translation>
+    </message>
+    <message>
+        <source>Launch settings for this instance</source>
+        <translation>此实例的启动设置</translation>
+    </message>
+    <message>
+        <source>Memory</source>
+        <translation>内存</translation>
+    </message>
+    <message>
+        <source>Extra JVM arguments</source>
+        <translation>额外 JVM 参数</translation>
+    </message>
+    <message>
+        <source>Extra game arguments</source>
+        <translation>额外游戏参数</translation>
+    </message>
+    <message>
+        <source>Inherit the global JVM arguments</source>
+        <translation>继承全局 JVM 参数</translation>
+    </message>
+    <message>
+        <source>Inherit the global game arguments</source>
+        <translation>继承全局游戏参数</translation>
+    </message>
+    <message>
+        <source>Save launch settings</source>
+        <translation>保存启动设置</translation>
+    </message>
+    <message>
         <source>Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang&apos;s metadata.</source>
         <translation>Veyra 会下载官方客户端、库、资源和本地库，然后根据 Mojang 的元数据校验它们。</translation>
     </message>
@@ -1489,6 +1889,10 @@
     <message>
         <source>Leave empty to use the name of the modpack.</source>
         <translation>留空则使用整合包自身的名称。</translation>
+    </message>
+    <message>
+        <source>Current log</source>
+        <translation>当前日志</translation>
     </message>
     <message>
         <source>Modpack instance</source>
@@ -1976,8 +2380,36 @@
         <translation>Veyra 启动器</translation>
     </message>
     <message>
+        <source>Installation finished</source>
+        <translation>安装完成</translation>
+    </message>
+    <message>
+        <source>Minecraft was installed successfully.</source>
+        <translation>Minecraft 已成功安装。</translation>
+    </message>
+    <message>
         <source>Minecraft is running</source>
         <translation>Minecraft 正在运行</translation>
+    </message>
+    <message>
+        <source>The game was started.</source>
+        <translation>游戏已启动。</translation>
+    </message>
+    <message>
+        <source>Minecraft exited</source>
+        <translation>Minecraft 已退出</translation>
+    </message>
+    <message>
+        <source>The game exited normally.</source>
+        <translation>游戏正常退出。</translation>
+    </message>
+    <message>
+        <source>Veyra is still running</source>
+        <translation>Veyra 仍在运行</translation>
+    </message>
+    <message>
+        <source>The launcher was minimized to the system tray.</source>
+        <translation>启动器已最小化到系统托盘。</translation>
     </message>
     <message>
         <source>Installation in progress</source>
@@ -2098,6 +2530,18 @@
     <message>
         <source>Close Veyra?</source>
         <translation>关闭 Veyra？</translation>
+    </message>
+    <message>
+        <source>Show Veyra</source>
+        <translation>显示 Veyra</translation>
+    </message>
+    <message>
+        <source>Quit Veyra</source>
+        <translation>退出 Veyra</translation>
+    </message>
+    <message>
+        <source>%1 — %2%</source>
+        <translation>%1 — %2%</translation>
     </message>
 </context>
 <context>
@@ -2439,6 +2883,26 @@
         <translation>移除加载器不会删除已安装的模组。没有对应的加载器它们无法被加载，请一并移除。</translation>
     </message>
     <message>
+        <source>Enable all</source>
+        <translation>全部启用</translation>
+    </message>
+    <message>
+        <source>Disable all</source>
+        <translation>全部禁用</translation>
+    </message>
+    <message>
+        <source>Modpacks</source>
+        <translation>整合包</translation>
+    </message>
+    <message>
+        <source>Search Modrinth for modpacks…</source>
+        <translation>在 Modrinth 搜索整合包…</translation>
+    </message>
+    <message>
+        <source>Check modpack updates</source>
+        <translation>检查整合包更新</translation>
+    </message>
+    <message>
         <source>Mod details</source>
         <translation>模组详情</translation>
     </message>
@@ -2537,6 +3001,14 @@
     <message>
         <source>Update</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>Disable</source>
+        <translation>禁用</translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation>启用</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -2856,6 +3328,10 @@
         <translation>打开目录</translation>
     </message>
     <message>
+        <source>Drag to reorder the enabled packs</source>
+        <translation>拖动以调整已启用资源包的顺序</translation>
+    </message>
+    <message>
         <source>Format %1 · %2</source>
         <translation>格式 %1 · %2</translation>
     </message>
@@ -3031,6 +3507,62 @@
         <translation>以 Linux 为主、基于 Qt 6 / Qt Widgets 的桌面应用</translation>
     </message>
     <message>
+        <source>Custom JVM arguments</source>
+        <translation>自定义 JVM 参数</translation>
+    </message>
+    <message>
+        <source>Extra arguments passed to Java for every instance. Use quotes to group values.</source>
+        <translation>传递给每个实例的 Java 额外参数。使用引号组合包含空格的值。</translation>
+    </message>
+    <message>
+        <source>Custom game arguments</source>
+        <translation>自定义游戏参数</translation>
+    </message>
+    <message>
+        <source>Extra arguments appended to the Minecraft command line.</source>
+        <translation>追加到 Minecraft 命令行的额外参数。</translation>
+    </message>
+    <message>
+        <source>Download concurrency</source>
+        <translation>下载并发数</translation>
+    </message>
+    <message>
+        <source>Maximum number of files downloaded in parallel (1-16).</source>
+        <translation>同时下载的最大文件数（1-16）。</translation>
+    </message>
+    <message>
+        <source>Desktop integration</source>
+        <translation>桌面集成</translation>
+    </message>
+    <message>
+        <source>Minimize to the system tray</source>
+        <translation>最小化到系统托盘</translation>
+    </message>
+    <message>
+        <source>Show desktop notifications</source>
+        <translation>显示桌面通知</translation>
+    </message>
+    <message>
+        <source>Show download progress on the taskbar</source>
+        <translation>在任务栏显示下载进度</translation>
+    </message>
+    <message>
+        <source>Optimize the game window and process tree</source>
+        <translation>优化游戏窗口和进程树</translation>
+    </message>
+    <message>
+        <source>Scheduled mod update checks</source>
+        <translation>定时检查模组更新</translation>
+    </message>
+    <message>
+        <source>Check for mod updates automatically every</source>
+        <translation>每隔以下时间自动检查模组更新</translation>
+    </message>
+    <message>
+        <source> h</source>
+        <translation> 小时</translation>
+    </message>
+    <message>
         <source>Environment override is active.</source>
         <translation>环境变量覆盖已生效。</translation>
     </message>
@@ -3089,10 +3621,6 @@
     <message>
         <source>Platform</source>
         <translation>平台</translation>
-    </message>
-    <message>
-        <source>Current limitations: Java runtimes are not downloaded automatically; only official Mojang metadata is supported; mod loaders are not managed yet; Microsoft sign-in requires your own Azure client ID.</source>
-        <translation>当前限制：不会自动下载 Java 运行时；仅支持官方 Mojang 元数据；模组加载器尚未纳入统一管理；微软登录需要你自己的 Azure 客户端 ID。</translation>
     </message>
     <message>
         <source>Open configuration folder</source>
@@ -3184,6 +3712,38 @@
     <message>
         <source>Search results</source>
         <translation>搜索结果</translation>
+    </message>
+    <message>
+        <source>Shader pack settings</source>
+        <translation>光影包设置</translation>
+    </message>
+    <message>
+        <source>Pack settings are stored next to the shader pack and read by the shader loader.</source>
+        <translation>光影包设置保存在光影包旁边，由光影加载器读取。</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Disable</source>
+        <translation>禁用</translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation>启用</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>Settings of %1</source>
+        <translation>%1 的设置</translation>
     </message>
     <message>
         <source>by %1 · %2 downloads</source>

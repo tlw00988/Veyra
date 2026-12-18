@@ -34,6 +34,8 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     layout->addWidget(m_errorBanner);
     m_statusBanner = new MessageBanner(QStringLiteral("info"), content);
     layout->addWidget(m_statusBanner);
+    m_noticesBanner = new MessageBanner(QStringLiteral("warning"), content);
+    layout->addWidget(m_noticesBanner);
 
     m_download = new DownloadProgress(content);
     layout->addWidget(m_download);
@@ -181,7 +183,11 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_checkUpdatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
                                          QStringLiteral("secondary"), m_installedCard);
     m_updateAllButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_installedCard);
+    m_enableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
+    m_disableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
     installedHeader->addWidget(m_installedTitle, 1);
+    installedHeader->addWidget(m_enableAllButton);
+    installedHeader->addWidget(m_disableAllButton);
     installedHeader->addWidget(m_checkUpdatesButton);
     installedHeader->addWidget(m_updateAllButton);
     m_installedCard->body()->addLayout(installedHeader);
@@ -191,6 +197,39 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     layout->addWidget(m_installedCard);
     connect(m_checkUpdatesButton, &QPushButton::clicked, this, [this] { m_app->checkModUpdates(); });
     connect(m_updateAllButton, &QPushButton::clicked, this, [this] { m_app->updateAllMods(); });
+    connect(m_enableAllButton, &QPushButton::clicked, this, [this] { m_app->setAllModsEnabled(true); });
+    connect(m_disableAllButton, &QPushButton::clicked, this, [this] { m_app->setAllModsEnabled(false); });
+
+    // Modpack browser / updates card.
+    m_modpackCard = new AppCard(content);
+    m_modpackTitle = makeHeadingLabel(QString(), m_modpackCard);
+    m_modpackCard->body()->addWidget(m_modpackTitle);
+    auto *modpackSearchRow = new QHBoxLayout;
+    modpackSearchRow->setSpacing(8);
+    m_modpackSearchField = new QLineEdit(m_modpackCard);
+    m_modpackSearchButton = new AppButton(QString(), QStringLiteral("edit-find"),
+                                          QStringLiteral("secondary"), m_modpackCard);
+    m_modpackUpdatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
+                                           QStringLiteral("secondary"), m_modpackCard);
+    modpackSearchRow->addWidget(m_modpackSearchField, 1);
+    modpackSearchRow->addWidget(m_modpackSearchButton);
+    modpackSearchRow->addWidget(m_modpackUpdatesButton);
+    m_modpackCard->body()->addLayout(modpackSearchRow);
+    m_modpackUpdatesLayout = new QVBoxLayout;
+    m_modpackUpdatesLayout->setSpacing(2);
+    m_modpackCard->body()->addLayout(m_modpackUpdatesLayout);
+    m_modpackResultsLayout = new QVBoxLayout;
+    m_modpackResultsLayout->setSpacing(2);
+    m_modpackCard->body()->addLayout(m_modpackResultsLayout);
+    layout->addWidget(m_modpackCard);
+    connect(m_modpackSearchButton, &QPushButton::clicked, this, [this] {
+        m_app->searchModpacks(m_modpackSearchField->text());
+    });
+    connect(m_modpackSearchField, &QLineEdit::returnPressed, this, [this] {
+        m_app->searchModpacks(m_modpackSearchField->text());
+    });
+    connect(m_modpackUpdatesButton, &QPushButton::clicked, this,
+            [this] { m_app->checkModpackUpdates(); });
 
     m_empty = new EmptyState(QStringLiteral("system-search"), content);
     layout->addWidget(m_empty);
@@ -317,6 +356,9 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     connect(m_app, &AppController::installedModsChanged, this, &ModsPage::refresh);
     connect(m_app, &AppController::recommendedModsChanged, this, &ModsPage::refresh);
     connect(m_app, &AppController::modUpdatesChanged, this, &ModsPage::refresh);
+    connect(m_app, &AppController::modNoticesChanged, this, &ModsPage::refresh);
+    connect(m_app, &AppController::modpackResultsChanged, this, &ModsPage::refresh);
+    connect(m_app, &AppController::modpackUpdatesChanged, this, &ModsPage::refresh);
     connect(m_app, &AppController::modStatusChanged, this, &ModsPage::refreshTransient);
     connect(m_app, &AppController::modSearchRunningChanged, this, &ModsPage::refreshTransient);
     connect(m_app, &AppController::loaderVersionsChanged, this, &ModsPage::refresh);
@@ -376,6 +418,12 @@ void ModsPage::retranslateUi()
     m_installedTitle->setText(tr("Installed mods"));
     m_checkUpdatesButton->setText(tr("Check for updates"));
     m_updateAllButton->setText(tr("Update all"));
+    m_enableAllButton->setText(tr("Enable all"));
+    m_disableAllButton->setText(tr("Disable all"));
+    m_modpackTitle->setText(tr("Modpacks"));
+    m_modpackSearchField->setPlaceholderText(tr("Search Modrinth for modpacks…"));
+    m_modpackSearchButton->setText(tr("Search"));
+    m_modpackUpdatesButton->setText(tr("Check modpack updates"));
     m_loaderVersionLabel->setText(QString());
     m_installLoaderButton->setText(tr("Install loader"));
     m_loaderLogDialog->setTitle(tr("Log of the mod loader installer"));
@@ -462,10 +510,16 @@ void ModsPage::refreshTransient()
     m_statusBanner->setMessage(
         !app->modStatus().isEmpty() && app->modError().isEmpty() ? app->modStatus() : QString(),
         QString(), QStringLiteral("info"));
+    QStringList noticeLines;
+    for (const QVariant &value : app->modNotices())
+        noticeLines.append(value.toMap().value(QStringLiteral("message")).toString());
+    m_noticesBanner->setMessage(noticeLines.join(QLatin1Char('\n')));
+    m_noticesBanner->setVisible(!noticeLines.isEmpty() && hasInstance);
     m_download->setProgress(mods->isBusy(), tr("Installing mods"),
                             !mods->progressText().isEmpty() ? mods->progressText() : mods->status(),
                             mods->progress(), tr("Cancel"));
     m_searchButton->setEnabled(!app->modSearchRunning());
+    m_modpackSearchButton->setEnabled(!app->modpackSearchRunning());
     m_updateAllButton->setVisible(!app->modUpdates().isEmpty());
     m_updateAllButton->setEnabled(!mods->isBusy());
     const bool busy = app->loaders()->isBusy();
@@ -538,7 +592,56 @@ void ModsPage::refresh()
         m_empty->setContent(QStringLiteral("system-search"), tr("No mods yet"),
                             tr("Search Modrinth and install a mod to get started."));
     }
+    rebuildModpackSection();
     refreshTransient();
+}
+
+void ModsPage::rebuildModpackSection()
+{
+    UiUtil::clearLayout(m_modpackUpdatesLayout);
+    UiUtil::clearLayout(m_modpackResultsLayout);
+    for (const QVariant &value : m_app->modpackUpdates()) {
+        const QVariantMap data = value.toMap();
+        auto *row = new ListRow(false, m_modpackCard);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        col->addWidget(makeLabel(data.value(QStringLiteral("instanceName")).toString(),
+                                 QStringLiteral("text"), QStringLiteral("demi")));
+        col->addWidget(makeLabel(tr("%1 → %2")
+                                     .arg(data.value(QStringLiteral("from")).toString(),
+                                          data.value(QStringLiteral("to")).toString()),
+                                 QStringLiteral("muted"), QString(), -1.0));
+        row->row()->addLayout(col, 1);
+        auto *update = new AppButton(tr("Update"), QString(), QStringLiteral("primary"), row);
+        const QString instanceId = data.value(QStringLiteral("instanceId")).toString();
+        connect(update, &QPushButton::clicked, this,
+                [this, instanceId] { m_app->updateModpack(instanceId); });
+        row->row()->addWidget(update);
+        m_modpackUpdatesLayout->addWidget(row);
+    }
+    for (const QVariant &value : m_app->modpackResults()) {
+        const QVariantMap data = value.toMap();
+        auto *row = new ListRow(false, m_modpackCard);
+        auto *icon = new ProjectIcon(QStringLiteral("package-x-generic"), QStringLiteral("faint"),
+                                     36, row);
+        icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
+        row->row()->addWidget(icon);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        col->addWidget(makeLabel(data.value(QStringLiteral("title")).toString(),
+                                 QStringLiteral("text"), QStringLiteral("demi")));
+        auto *desc = new ElidedLabel(data.value(QStringLiteral("description")).toString(),
+                                     Qt::ElideRight, row);
+        desc->setTone(QStringLiteral("muted"));
+        col->addWidget(desc);
+        row->row()->addLayout(col, 1);
+        auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("secondary"), row);
+        const QString id = data.value(QStringLiteral("id")).toString();
+        connect(install, &QPushButton::clicked, this,
+                [this, id] { m_app->installModpackProject(id); });
+        row->row()->addWidget(install);
+        m_modpackResultsLayout->addWidget(row);
+    }
 }
 
 void ModsPage::rebuildLoaderVersions()
@@ -800,8 +903,14 @@ void ModsPage::rebuildInstalled()
         desc->setTone(QStringLiteral("faint"));
         col->addWidget(desc);
         row->row()->addLayout(col, 1);
-        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
+        const bool enabled = data.value(QStringLiteral("enabled")).toBool();
+        auto *toggle = new AppButton(enabled ? tr("Disable") : tr("Enable"), QString(),
+                                     QStringLiteral("secondary"), row);
         const QString fileName = data.value(QStringLiteral("fileName")).toString();
+        connect(toggle, &QPushButton::clicked, this,
+                [this, fileName, enabled] { m_app->setModEnabled(fileName, !enabled); });
+        row->row()->addWidget(toggle);
+        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
         connect(remove, &QPushButton::clicked, this, [this, fileName] { m_app->removeMod(fileName); });
         row->row()->addWidget(remove);
         m_installedLayout->addWidget(row);

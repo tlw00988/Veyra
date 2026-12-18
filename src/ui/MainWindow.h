@@ -8,6 +8,9 @@ class ActivityBar;
 class AppButton;
 class ElidedLabel;
 class QPushButton;
+class QSystemTrayIcon;
+class QMenu;
+class QAction;
 class AppDialog;
 class IconLabel;
 class NavButton;
@@ -38,6 +41,10 @@ private:
     void showProfileDialog();
     void rebuildProfileDialog();
     void applyTheme();
+    void setupTray();
+    void updateTrayText();
+    void updateTaskbarProgress();
+    void showNotification(const QString &title, const QString &message);
 
     AppController *m_app = nullptr;
 
@@ -46,6 +53,13 @@ private:
     QStringList m_pageOrder;
     QString m_currentPage = QStringLiteral("overview");
     bool m_allowClose = false;
+    bool m_gameWasRunning = false;
+    bool m_trayHintShown = false;
+    bool m_trayQuitRequested = false;
+    QSystemTrayIcon *m_tray = nullptr;
+    QMenu *m_trayMenu = nullptr;
+    QAction *m_trayShowAction = nullptr;
+    QAction *m_trayQuitAction = nullptr;
 
     QLabel *m_brandTitle = nullptr;
     QLabel *m_brandSubtitle = nullptr;

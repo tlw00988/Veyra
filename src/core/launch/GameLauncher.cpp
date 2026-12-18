@@ -8,6 +8,13 @@
 #include <QTimer>
 
 #include <csignal>
+#if defined(Q_OS_UNIX)
+#include <unistd.h>
+#include <signal.h>
+#endif
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -53,6 +60,7 @@ GameLauncher::GameLauncher(QObject *parent)
         if (m_process.state() != QProcess::NotRunning) {
             appendLog(tr("The game did not exit in time; terminating it."));
             m_process.kill();
+            cleanupProcessTree();
         }
     });
 
@@ -73,6 +81,7 @@ GameLauncher::GameLauncher(QObject *parent)
     connect(&m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int exitCode, QProcess::ExitStatus status) {
                 m_launching = false;
+                m_processGrouped = false;
                 m_killTimer->stop();
                 m_exitCode = exitCode;
                 // A nonzero exit code is an orderly termination of a broken
@@ -117,6 +126,7 @@ GameLauncher::~GameLauncher()
             m_process.kill();
             m_process.waitForFinished(1000);
         }
+        cleanupProcessTree();
     }
     if (m_logFile.isOpen())
         m_logFile.close();
@@ -285,12 +295,42 @@ bool GameLauncher::launch(const LaunchPlan &plan, const QString &logFilePath)
     appendLog(tr("Launching Minecraft"));
     appendLog(plan.redactedCommand());
 
+    m_desktopOptimized = plan.desktopOptimizations;
+    m_processGrouped = false;
+#if defined(Q_OS_WIN)
+    if (plan.desktopOptimizations) {
+        m_process.setCreateProcessArgumentsModifier(
+            [](QProcess::CreateProcessArguments *arguments) {
+                arguments->flags |= CREATE_NO_WINDOW;
+                arguments->flags |= CREATE_NEW_PROCESS_GROUP;
+            });
+    }
+#elif defined(Q_OS_UNIX)
+    if (plan.desktopOptimizations) {
+        m_process.setChildProcessModifier([] {
+            ::setsid();
+        });
+        m_processGrouped = true;
+    }
+#endif
     m_process.setProgram(plan.program);
     m_process.setArguments(plan.arguments);
     m_process.setWorkingDirectory(plan.workingDirectory);
     m_process.setProcessEnvironment(plan.environment);
     m_process.start();
     return true;
+}
+
+void GameLauncher::cleanupProcessTree()
+{
+#if defined(Q_OS_UNIX)
+    if (m_processGrouped) {
+        const qint64 pid = m_process.processId();
+        if (pid > 0)
+            ::kill(-static_cast<pid_t>(pid), SIGKILL);
+        m_processGrouped = false;
+    }
+#endif
 }
 
 void GameLauncher::stop()
