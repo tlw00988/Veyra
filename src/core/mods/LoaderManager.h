@@ -68,7 +68,10 @@ public:
     double progress() const { return m_progress; }
     QString progressText() const { return m_progressText; }
     QString installerLog() const;
-    bool installerLogAvailable() const { return !m_installerLogPath.isEmpty(); }
+    bool installerLogAvailable() const
+    {
+        return !m_installerLogPath.isEmpty() && m_installerLogFailed;
+    }
     QString installerLogPath() const { return m_installerLogPath; }
 
     static QString profilePath(const QString &instanceId);
@@ -136,6 +139,7 @@ private:
     double m_progress = 0.0;
     QString m_progressText;
     QString m_installerLogPath;
+    bool m_installerLogFailed = false;
     QString m_proxyUrl;
     bool m_busy = false;
     bool m_cancelRequested = false;

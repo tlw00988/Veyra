@@ -2706,7 +2706,7 @@ void AppController::applyProxy()
 void AppController::updateLoaderInstallerLog()
 {
     const QString log = m_loaders->installerLog();
-    const bool available = !log.isEmpty();
+    const bool available = m_loaders->installerLogAvailable() && !log.isEmpty();
     if (available == m_loaderInstallerLogAvailable && log == m_loaderInstallerLog)
         return;
     m_loaderInstallerLog = log;

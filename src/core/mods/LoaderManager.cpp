@@ -321,6 +321,10 @@ void LoaderManager::install(const QString &type, const QString &gameVersion,
     m_launchVersionId.clear();
     m_cancelRequested = false;
     m_outstandingHashes = 0;
+    if (m_installerLogFailed) {
+        m_installerLogFailed = false;
+        emit installerLogChanged();
+    }
 
     m_busy = true;
     setError({});
@@ -621,8 +625,9 @@ void LoaderManager::onInstallerDownloaded(const QString &installerPath)
     const QString logPath = QDir(m_gameDir)
                                 .filePath(QFileInfo(installerPath).fileName()
                                           + QStringLiteral(".log"));
-    if (m_installerLogPath != logPath) {
+    if (m_installerLogPath != logPath || m_installerLogFailed) {
         m_installerLogPath = logPath;
+        m_installerLogFailed = false;
         emit installerLogChanged();
     }
     if (m_cancelRequested) {
@@ -756,6 +761,10 @@ void LoaderManager::onInstallerFinished(int exitCode)
         return;
     }
     if (exitCode != 0) {
+        if (!m_installerLogFailed) {
+            m_installerLogFailed = true;
+            emit installerLogChanged();
+        }
         fail(tr("The %1 installer failed with the exit code %2. The log of the installer "
                 "shows the reason.")
                  .arg(m_type).arg(exitCode));
@@ -806,6 +815,10 @@ void LoaderManager::onInstallerFinished(int exitCode)
     }
 
     if (found.isEmpty()) {
+        if (!m_installerLogFailed) {
+            m_installerLogFailed = true;
+            emit installerLogChanged();
+        }
         fail(tr("The %1 installer did not create a version for Minecraft %2.")
                  .arg(m_type, m_gameVersion));
         return;
