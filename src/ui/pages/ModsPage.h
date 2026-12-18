@@ -48,9 +48,11 @@ private:
     PageHeader *m_header = nullptr;
     MessageBanner *m_noInstanceBanner = nullptr;
     MessageBanner *m_errorBanner = nullptr;
-    MessageBanner *m_loaderLogBanner = nullptr;
     MessageBanner *m_statusBanner = nullptr;
     QLabel *m_loaderHint = nullptr;
+    QWidget *m_loaderLogRow = nullptr;
+    QLabel *m_loaderLogHint = nullptr;
+    AppButton *m_loaderLogButton = nullptr;
     DownloadProgress *m_download = nullptr;
 
     AppCard *m_instanceCard = nullptr;

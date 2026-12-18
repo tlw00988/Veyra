@@ -116,14 +116,18 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
 
     auto *listCard = new QFrame(m_splitRow);
     listCard->setObjectName(QStringLiteral("appCard"));
-    listCard->setFixedWidth(280);
+    listCard->setMinimumWidth(220);
+    listCard->setMaximumWidth(300);
+    listCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     auto *listCardLayout = new QVBoxLayout(listCard);
     listCardLayout->setContentsMargins(8, 8, 8, 8);
     listCardLayout->setSpacing(4);
     m_instanceList = new QListWidget(listCard);
     m_instanceList->setSpacing(2);
+    m_instanceList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_instanceList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     listCardLayout->addWidget(m_instanceList);
-    splitLayout->addWidget(listCard);
+    splitLayout->addWidget(listCard, 1);
     connect(m_instanceList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *current) {
         if (!current)
             return;
@@ -142,7 +146,7 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_detailLayout->setContentsMargins(0, 0, 0, 0);
     m_detailLayout->setSpacing(18);
     m_detailScroll->setWidget(m_detailContent);
-    splitLayout->addWidget(m_detailScroll, 1);
+    splitLayout->addWidget(m_detailScroll, 3);
     layout->addWidget(m_splitRow, 1);
 
     // Detail card.
@@ -171,15 +175,53 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     detailHead->addLayout(detailTextCol, 1);
     m_launchingLabel = makeLabel(QString(), QStringLiteral("muted"));
     detailHead->addWidget(m_launchingLabel);
-    m_stopButton = new AppButton(QString(), QStringLiteral("media-playback-stop"),
-                                 QStringLiteral("destructive"), m_detailCard);
-    m_playButton = new AppButton(QString(), QStringLiteral("media-playback-start"),
-                                 QStringLiteral("primary"), m_detailCard);
-    m_jumpButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_detailCard);
-    detailHead->addWidget(m_stopButton);
-    detailHead->addWidget(m_playButton);
-    detailHead->addWidget(m_jumpButton);
     m_detailCard->body()->addLayout(detailHead);
+
+    // Primary actions and quick pack shortcuts.
+    auto *actionsWidget = new QWidget(m_detailCard);
+    auto *actions = new FlowLayout(actionsWidget, 8, 8);
+    m_playButton = new AppButton(QString(), QStringLiteral("media-playback-start"),
+                                 QStringLiteral("primary"), actionsWidget);
+    m_jumpButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), actionsWidget);
+    m_stopButton = new AppButton(QString(), QStringLiteral("media-playback-stop"),
+                                 QStringLiteral("destructive"), actionsWidget);
+    m_openFolderButton = new AppButton(QString(), QStringLiteral("folder-open"),
+                                       QStringLiteral("secondary"), actionsWidget);
+    m_logsButton = new AppButton(QString(), QStringLiteral("text-x-generic"),
+                                 QStringLiteral("secondary"), actionsWidget);
+    m_resourceButton = new AppButton(QString(), QStringLiteral("image-x-generic"),
+                                     QStringLiteral("secondary"), actionsWidget);
+    m_shaderButton = new AppButton(QString(), QStringLiteral("applications-graphics"),
+                                   QStringLiteral("secondary"), actionsWidget);
+    actions->addWidget(m_playButton);
+    actions->addWidget(m_jumpButton);
+    actions->addWidget(m_stopButton);
+    actions->addWidget(m_openFolderButton);
+    actions->addWidget(m_logsButton);
+    actions->addWidget(m_resourceButton);
+    actions->addWidget(m_shaderButton);
+    m_detailCard->body()->addWidget(actionsWidget);
+
+    // Instance management actions, kept visually quiet.
+    auto *manageWidget = new QWidget(m_detailCard);
+    auto *manage = new FlowLayout(manageWidget, 8, 8);
+    m_renameButton = new AppButton(QString(), QStringLiteral("edit-rename"),
+                                   QStringLiteral("quiet"), manageWidget);
+    m_duplicateButton = new AppButton(QString(), QStringLiteral("edit-copy"),
+                                      QStringLiteral("quiet"), manageWidget);
+    m_exportButton = new AppButton(QString(), QStringLiteral("document-save"),
+                                   QStringLiteral("quiet"), manageWidget);
+    m_exportMrpackButton = new AppButton(QString(), QStringLiteral("document-save"),
+                                         QStringLiteral("quiet"), manageWidget);
+    m_removeButton = new AppButton(QString(), QStringLiteral("edit-delete"),
+                                   QStringLiteral("destructive"), manageWidget);
+    manage->addWidget(m_renameButton);
+    manage->addWidget(m_duplicateButton);
+    manage->addWidget(m_exportButton);
+    manage->addWidget(m_exportMrpackButton);
+    manage->addWidget(m_removeButton);
+    m_detailCard->body()->addWidget(manageWidget);
+
     connect(m_stopButton, &QPushButton::clicked, this, [this] { m_app->stopGame(); });
     connect(m_playButton, &QPushButton::clicked, this,
             [this] { m_app->playInstance(m_app->activeInstanceId()); });
@@ -188,35 +230,14 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         m_quickPlayServer->clear();
         m_quickPlayDialog->show();
     });
-
-    auto *flowWidget = new QWidget(m_detailCard);
-    auto *flow = new FlowLayout(flowWidget, 8, 8);
-    m_openFolderButton = new AppButton(QString(), QStringLiteral("folder-open"),
-                                       QStringLiteral("secondary"), flowWidget);
-    m_logsButton = new AppButton(QString(), QStringLiteral("text-x-generic"),
-                                 QStringLiteral("secondary"), flowWidget);
-    m_renameButton = new AppButton(QString(), QStringLiteral("edit-rename"),
-                                   QStringLiteral("quiet"), flowWidget);
-    m_duplicateButton = new AppButton(QString(), QStringLiteral("edit-copy"),
-                                      QStringLiteral("quiet"), flowWidget);
-    m_exportButton = new AppButton(QString(), QStringLiteral("document-save"),
-                                   QStringLiteral("quiet"), flowWidget);
-    m_exportMrpackButton = new AppButton(QString(), QStringLiteral("document-save"),
-                                         QStringLiteral("quiet"), flowWidget);
-    m_removeButton = new AppButton(QString(), QStringLiteral("edit-delete"),
-                                   QStringLiteral("destructive"), flowWidget);
-    flow->addWidget(m_openFolderButton);
-    flow->addWidget(m_logsButton);
-    flow->addWidget(m_renameButton);
-    flow->addWidget(m_duplicateButton);
-    flow->addWidget(m_exportButton);
-    flow->addWidget(m_exportMrpackButton);
-    flow->addWidget(m_removeButton);
-    m_detailCard->body()->addWidget(flowWidget);
     connect(m_openFolderButton, &QPushButton::clicked, this,
             [this] { m_app->openInstanceFolder(m_app->activeInstanceId()); });
     connect(m_logsButton, &QPushButton::clicked, this,
             [this] { m_app->openInstanceLogFolder(m_app->activeInstanceId()); });
+    connect(m_resourceButton, &QPushButton::clicked, this,
+            [this] { m_app->openResourcePackFolder(m_app->activeInstanceId()); });
+    connect(m_shaderButton, &QPushButton::clicked, this,
+            [this] { m_app->openShaderPackFolder(m_app->activeInstanceId()); });
     connect(m_renameButton, &QPushButton::clicked, this, [this] {
         m_renameField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString());
         m_renameDialog->show();
@@ -245,21 +266,6 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
                                   .arg(m_removeName));
         m_removeDialog->show();
     });
-
-    auto *packButtons = new QHBoxLayout;
-    packButtons->setSpacing(8);
-    m_resourceButton = new AppButton(QString(), QStringLiteral("image-x-generic"),
-                                     QStringLiteral("secondary"), m_detailCard);
-    m_shaderButton = new AppButton(QString(), QStringLiteral("applications-graphics"),
-                                   QStringLiteral("secondary"), m_detailCard);
-    packButtons->addWidget(m_resourceButton);
-    packButtons->addWidget(m_shaderButton);
-    packButtons->addStretch(1);
-    m_detailCard->body()->addLayout(packButtons);
-    connect(m_resourceButton, &QPushButton::clicked, this,
-            [this] { m_app->openResourcePackFolder(m_app->activeInstanceId()); });
-    connect(m_shaderButton, &QPushButton::clicked, this,
-            [this] { m_app->openShaderPackFolder(m_app->activeInstanceId()); });
     m_detailLayout->addWidget(m_detailCard);
 
     // Prerequisites card.
@@ -314,26 +320,31 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
 
     // Log card.
     m_logCard = new AppCard(m_detailContent);
-    auto *logHeader = new QHBoxLayout;
-    logHeader->setSpacing(8);
+    auto *logTitleRow = new QHBoxLayout;
+    logTitleRow->setSpacing(8);
     m_logTitle = makeHeadingLabel(QString(), m_logCard);
     m_logPill = new StatusPill(QString(), QStringLiteral("neutral"), QString(), m_logCard);
-    m_logLevelBox = new QComboBox(m_logCard);
+    logTitleRow->addWidget(m_logTitle);
+    logTitleRow->addWidget(m_logPill);
+    logTitleRow->addStretch(1);
+    m_logCard->body()->addLayout(logTitleRow);
+
+    auto *logActionsWidget = new QWidget(m_logCard);
+    auto *logHeader = new FlowLayout(logActionsWidget, 8, 8);
+    m_logLevelBox = new QComboBox(logActionsWidget);
     m_logLevelBox->addItems({ QStringLiteral("ALL"), QStringLiteral("DEBUG"), QStringLiteral("INFO"),
                               QStringLiteral("WARN"), QStringLiteral("ERROR") });
-    m_logLevelBox->setFixedWidth(120);
+    m_logLevelBox->setFixedWidth(110);
     m_copyLogButton = new AppButton(QString(), QStringLiteral("edit-copy"),
-                                    QStringLiteral("secondary"), m_logCard);
-    m_clearLogButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_logCard);
+                                    QStringLiteral("secondary"), logActionsWidget);
+    m_clearLogButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), logActionsWidget);
     m_openLogFileButton = new AppButton(QString(), QStringLiteral("document-open"),
-                                        QStringLiteral("secondary"), m_logCard);
-    logHeader->addWidget(m_logTitle, 1);
-    logHeader->addWidget(m_logPill);
+                                        QStringLiteral("secondary"), logActionsWidget);
     logHeader->addWidget(m_logLevelBox);
     logHeader->addWidget(m_copyLogButton);
     logHeader->addWidget(m_clearLogButton);
     logHeader->addWidget(m_openLogFileButton);
-    m_logCard->body()->addLayout(logHeader);
+    m_logCard->body()->addWidget(logActionsWidget);
     m_logView = new QPlainTextEdit(m_logCard);
     m_logView->setReadOnly(true);
     m_logView->setFixedHeight(210);
@@ -1144,6 +1155,21 @@ void InstancesPage::refreshInstanceList()
         const QVariantMap data = m_app->instances()->findById(id);
         auto *item = new QListWidgetItem(m_instanceList);
         item->setData(Qt::UserRole, id);
+        item->setSizeHint(QSize(200, 68));
+
+        auto *row = new QWidget(m_instanceList);
+        auto *rowLayout = new QVBoxLayout(row);
+        rowLayout->setContentsMargins(8, 6, 8, 6);
+        rowLayout->setSpacing(1);
+        const bool active = id == activeId;
+        auto *title = new ElidedLabel(data.value(QStringLiteral("name")).toString(),
+                                      Qt::ElideRight, row);
+        title->setTone(QStringLiteral("text"));
+        if (active) {
+            QFont font = title->font();
+            font.setWeight(QFont::DemiBold);
+            title->setFont(font);
+        }
         QString subtitle = data.value(QStringLiteral("versionId")).toString() + QStringLiteral(" · ")
                            + typeLabel(data.value(QStringLiteral("versionType")).toString());
         const QString loaderType = data.value(QStringLiteral("loaderType")).toString();
@@ -1151,16 +1177,23 @@ void InstancesPage::refreshInstanceList()
             subtitle += QStringLiteral(" · ") + loaderType + QStringLiteral(" ")
                         + data.value(QStringLiteral("loaderVersion")).toString();
         }
+        auto *subtitleLabel = new ElidedLabel(subtitle, Qt::ElideRight, row);
+        subtitleLabel->setTone(QStringLiteral("muted"));
+        QFont small = subtitleLabel->font();
+        small.setPointSizeF(qMax(7.5, QApplication::font().pointSizeF() - 1.0));
+        subtitleLabel->setFont(small);
+        rowLayout->addWidget(title);
+        rowLayout->addWidget(subtitleLabel);
         const QString lastPlayed = data.value(QStringLiteral("lastPlayedText")).toString();
-        item->setText(data.value(QStringLiteral("name")).toString() + QStringLiteral("\n")
-                      + subtitle + (lastPlayed.isEmpty() ? QString() : QStringLiteral("\n") + lastPlayed));
-        item->setSizeHint(QSize(240, 64));
-        if (id == activeId) {
-            m_instanceList->setCurrentItem(item);
-            QFont font = item->font();
-            font.setWeight(QFont::DemiBold);
-            item->setFont(font);
+        if (!lastPlayed.isEmpty()) {
+            auto *date = new ElidedLabel(lastPlayed, Qt::ElideRight, row);
+            date->setTone(QStringLiteral("faint"));
+            date->setFont(small);
+            rowLayout->addWidget(date);
         }
+        m_instanceList->setItemWidget(item, row);
+        if (active)
+            m_instanceList->setCurrentItem(item);
     }
     m_instanceList->blockSignals(false);
 }

@@ -32,9 +32,6 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
 
     m_errorBanner = new MessageBanner(QStringLiteral("critical"), content);
     layout->addWidget(m_errorBanner);
-    m_loaderLogBanner = new MessageBanner(QStringLiteral("warning"), content);
-    layout->addWidget(m_loaderLogBanner);
-    connect(m_loaderLogBanner, &MessageBanner::actionClicked, this, &ModsPage::openLoaderLog);
     m_statusBanner = new MessageBanner(QStringLiteral("info"), content);
     layout->addWidget(m_statusBanner);
 
@@ -105,6 +102,18 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_loaderHint = makeLabel(QString(), QStringLiteral("faint"), QString(), -1.0, true);
     m_instanceCard->body()->addWidget(m_loaderHint);
 
+    m_loaderLogRow = new QWidget(m_instanceCard);
+    auto *loaderLogLayout = new QHBoxLayout(m_loaderLogRow);
+    loaderLogLayout->setContentsMargins(0, 0, 0, 0);
+    loaderLogLayout->setSpacing(8);
+    m_loaderLogHint = makeLabel(QString(), QStringLiteral("warning"), QString(), -1.0, true);
+    m_loaderLogButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_loaderLogRow);
+    loaderLogLayout->addWidget(m_loaderLogHint, 0);
+    loaderLogLayout->addWidget(m_loaderLogButton, 0, Qt::AlignVCenter);
+    loaderLogLayout->addStretch(1);
+    m_instanceCard->body()->addWidget(m_loaderLogRow);
+    connect(m_loaderLogButton, &QPushButton::clicked, this, &ModsPage::openLoaderLog);
+
     m_loaderBusyLabel = makeLabel(QString(), QStringLiteral("muted"));
     m_instanceCard->body()->addWidget(m_loaderBusyLabel);
 
@@ -171,7 +180,7 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_installedTitle = makeHeadingLabel(QString(), m_installedCard);
     m_checkUpdatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
                                          QStringLiteral("secondary"), m_installedCard);
-    m_updateAllButton = new AppButton(QString(), QString(), QStringLiteral("primary"), m_installedCard);
+    m_updateAllButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_installedCard);
     installedHeader->addWidget(m_installedTitle, 1);
     installedHeader->addWidget(m_checkUpdatesButton);
     installedHeader->addWidget(m_updateAllButton);
@@ -342,11 +351,12 @@ void ModsPage::retranslateUi()
             ? tr("Select an instance on the Instances page to manage its mods.")
             : QString(),
         tr("Open instances"), QStringLiteral("warning"));
-    m_loaderLogBanner->setMessage(
+    m_loaderLogRow->setVisible(m_app->loaderInstallerLogAvailable());
+    m_loaderLogHint->setText(
         m_app->loaderInstallerLogAvailable()
             ? tr("The log of the mod loader installer explains what went wrong.")
-            : QString(),
-        tr("Show log"), QStringLiteral("warning"));
+            : QString());
+    m_loaderLogButton->setText(tr("Show log"));
     m_loaderHint->setText(
         !m_app->activeInstance().value(QStringLiteral("loaderType")).toString().isEmpty()
             ? tr("Removing the loader keeps the installed mods. They cannot be loaded without their loader, so remove them as well.")
@@ -467,11 +477,12 @@ void ModsPage::refresh()
         hasInstance ? QString() : tr("Select an instance on the Instances page to manage its mods."),
         hasInstance ? QString() : tr("Open instances"), QStringLiteral("warning"));
     m_errorBanner->setMessage(app->modError(), QString(), QStringLiteral("critical"));
-    m_loaderLogBanner->setMessage(
+    m_loaderLogRow->setVisible(app->loaderInstallerLogAvailable());
+    m_loaderLogHint->setText(
         app->loaderInstallerLogAvailable()
             ? tr("The log of the mod loader installer explains what went wrong.")
-            : QString(),
-        tr("Show log"), QStringLiteral("warning"));
+            : QString());
+    m_loaderLogButton->setText(tr("Show log"));
     m_statusBanner->setMessage(
         !app->modStatus().isEmpty() && app->modError().isEmpty() ? app->modStatus() : QString(),
         QString(), QStringLiteral("info"));
@@ -652,7 +663,7 @@ void ModsPage::rebuildRecommended()
         col->addWidget(title);
         col->addWidget(by);
         row->row()->addLayout(col, 1);
-        auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("primary"), row);
+        auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("secondary"), row);
         const QString id = data.value(QStringLiteral("id")).toString();
         connect(install, &QPushButton::clicked, this, [this, id] { m_app->installMod(id); });
         row->row()->addWidget(install);
@@ -686,8 +697,8 @@ void ModsPage::rebuildResults()
             ++shown;
         }
         auto *detailsButton = new AppButton(tr("Details"), QStringLiteral("document-view"),
-                                            QStringLiteral("secondary"), row);
-        auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("primary"), row);
+                                            QStringLiteral("quiet"), row);
+        auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("secondary"), row);
         const QString id = data.value(QStringLiteral("id")).toString();
         connect(detailsButton, &QPushButton::clicked, this,
                 [this, id] { m_app->showModDetails(id); });
@@ -727,7 +738,7 @@ void ModsPage::rebuildInstalled()
                                           data.value(QStringLiteral("to")).toString()),
                                  QStringLiteral("muted"), QString(), -1.0));
         rowLayout->addLayout(col, 1);
-        auto *update = new AppButton(tr("Update"), QString(), QStringLiteral("primary"), row);
+        auto *update = new AppButton(tr("Update"), QString(), QStringLiteral("secondary"), row);
         const QString projectId = data.value(QStringLiteral("projectId")).toString();
         connect(update, &QPushButton::clicked, this,
                 [this, projectId] { m_app->updateMod(projectId); });
