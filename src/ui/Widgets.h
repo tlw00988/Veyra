@@ -302,6 +302,20 @@ private:
     QLabel *m_image = nullptr;
     IconLabel *m_fallback = nullptr;
     int m_size = 40;
+    QString m_url;
+    QPointer<QNetworkReply> m_reply;
+};
+
+// A fixed-size image loaded asynchronously from the network.
+class RemoteImage : public QLabel
+{
+public:
+    explicit RemoteImage(int width, int height, QWidget *parent = nullptr);
+    void setImageUrl(const QString &url);
+
+private:
+    QSize m_size;
+    QString m_url;
     QPointer<QNetworkReply> m_reply;
 };
 

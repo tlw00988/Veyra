@@ -392,7 +392,7 @@ void MainWindow::refreshSidebar()
         detail = tr("Microsoft account");
     } else if (accounts->offlineMode()) {
         detail = tr("Offline session");
-    } else if (accounts->accountType() == tr("Yggdrasil")) {
+    } else if (accounts->thirdPartyAccount()) {
         detail = tr("Third party account");
     } else if (accounts->ownsMinecraft()) {
         detail = tr("Java Edition verified");

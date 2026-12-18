@@ -122,6 +122,8 @@ DatapacksPage::DatapacksPage(AppController *app, QWidget *parent)
     connect(m_app->game(), &GameLauncher::runningChanged, this, &DatapacksPage::refresh);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &DatapacksPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &DatapacksPage::refresh);
+    m_app->refreshDatapacks();
+    m_app->loadRecommendedDatapacks();
     refresh();
 }
 
@@ -144,6 +146,7 @@ void DatapacksPage::retranslateUi()
     m_searchField->setPlaceholderText(tr("Search Modrinth for data packs…"));
     m_searchButton->setText(tr("Search"));
     m_resultsTitle->setText(tr("Search results"));
+    m_searchButton->setEnabled(!m_app->datapackSearchRunning());
     refresh();
 }
 
@@ -166,8 +169,6 @@ void DatapacksPage::refresh()
     m_worldCombo->blockSignals(false);
     m_packsCard->setVisible(hasInstance && !packs.isEmpty());
     rebuildInstalled();
-    m_recommendedCard->setVisible(hasInstance && !worlds.isEmpty()
-                                  && !m_app->recommendedDatapacks().isEmpty());
     rebuildRecommended();
     m_searchCard->setVisible(hasInstance && !worlds.isEmpty());
     const QVariantList results = m_app->datapackResults();
@@ -212,10 +213,9 @@ void DatapacksPage::rebuildInstalled()
     }
 }
 
-QWidget *DatapacksPage::makeProjectRow(const QVariantMap &data, const QString &emptyText, QWidget *parent)
+QWidget *DatapacksPage::makeProjectRow(const QVariantMap &data, bool alt, QWidget *parent)
 {
-    Q_UNUSED(emptyText);
-    auto *row = new ListRow(false, parent);
+    auto *row = new ListRow(alt, parent);
     auto *icon = new ProjectIcon(QStringLiteral("drive-harddisk"), QStringLiteral("faint"), 40, row);
     icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
     row->row()->addWidget(icon);
@@ -244,13 +244,14 @@ QWidget *DatapacksPage::makeProjectRow(const QVariantMap &data, const QString &e
 
 void DatapacksPage::rebuildRecommended()
 {
+    const bool hasInstance = !m_app->activeInstanceId().isEmpty();
+    m_recommendedCard->setVisible(hasInstance && !m_app->instanceWorlds().isEmpty()
+                                  && !m_app->recommendedDatapacks().isEmpty());
     UiUtil::clearLayout(m_recommendedLayout);
     int index = 0;
     for (const QVariant &value : m_app->recommendedDatapacks()) {
-        QWidget *row = makeProjectRow(value.toMap(), QString(), m_recommendedCard);
-        if (index % 2 == 1)
-            row->setProperty("alt", true);
-        m_recommendedLayout->addWidget(row);
+        m_recommendedLayout->addWidget(
+            makeProjectRow(value.toMap(), index % 2 == 1, m_recommendedCard));
         ++index;
     }
 }
@@ -260,10 +261,12 @@ void DatapacksPage::rebuildResults()
     UiUtil::clearLayout(m_resultsLayout);
     int index = 0;
     for (const QVariant &value : m_app->datapackResults()) {
-        m_resultsLayout->addWidget(makeProjectRow(value.toMap(), QString(), m_resultsCard));
+        m_resultsLayout->addWidget(
+            makeProjectRow(value.toMap(), index % 2 == 1, m_resultsCard));
         ++index;
     }
     m_resultsCard->setVisible(!m_app->datapackResults().isEmpty());
+    m_searchButton->setEnabled(!m_app->datapackSearchRunning());
 }
 
 void DatapacksPage::rebuildResultsLayout()

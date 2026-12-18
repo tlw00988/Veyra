@@ -104,6 +104,8 @@ ShaderPacksPage::ShaderPacksPage(AppController *app, QWidget *parent)
     connect(m_app, &AppController::uiLanguageChanged, this, &ShaderPacksPage::retranslateUi);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ShaderPacksPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &ShaderPacksPage::refresh);
+    m_app->refreshShaderPacks();
+    m_app->loadRecommendedShaders();
     refresh();
 }
 
@@ -120,6 +122,7 @@ void ShaderPacksPage::retranslateUi()
     m_searchField->setPlaceholderText(tr("Search Modrinth for shader packs…"));
     m_searchButton->setText(tr("Search"));
     m_resultsTitle->setText(tr("Search results"));
+    m_searchButton->setEnabled(!m_app->shaderSearchRunning());
     refresh();
 }
 
@@ -142,6 +145,7 @@ void ShaderPacksPage::refresh()
     UiUtil::clearLayout(m_resultsLayout);
     if (!results.isEmpty())
         rebuildProjectList(m_resultsLayout, m_resultsCard, results);
+    m_searchButton->setEnabled(!m_app->shaderSearchRunning());
     m_empty->setContent(QStringLiteral("applications-graphics"), tr("Select an instance"),
                         tr("Select an instance to manage its shader packs."));
     m_empty->setVisible(!hasInstance);
@@ -170,9 +174,9 @@ void ShaderPacksPage::rebuildInstalled()
     }
 }
 
-QWidget *ShaderPacksPage::makeProjectRow(const QVariantMap &data, QWidget *parent)
+QWidget *ShaderPacksPage::makeProjectRow(const QVariantMap &data, bool alt, QWidget *parent)
 {
-    auto *row = new ListRow(false, parent);
+    auto *row = new ListRow(alt, parent);
     auto *icon = new ProjectIcon(QStringLiteral("applications-graphics"),
                                  QStringLiteral("faint"), 40, row);
     icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
@@ -205,7 +209,7 @@ void ShaderPacksPage::rebuildProjectList(QVBoxLayout *layout, QWidget *parent,
 {
     int index = 0;
     for (const QVariant &value : items) {
-        layout->addWidget(makeProjectRow(value.toMap(), parent));
+        layout->addWidget(makeProjectRow(value.toMap(), index % 2 == 1, parent));
         ++index;
     }
 }

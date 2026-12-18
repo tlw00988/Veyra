@@ -73,6 +73,7 @@ ResourcePacksPage::ResourcePacksPage(AppController *app, QWidget *parent)
     connect(m_app->game(), &GameLauncher::runningChanged, this, &ResourcePacksPage::refresh);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ResourcePacksPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &ResourcePacksPage::refresh);
+    m_app->refreshResourcePacks();
     refresh();
 }
 

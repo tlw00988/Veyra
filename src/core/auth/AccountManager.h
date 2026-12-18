@@ -88,6 +88,7 @@ public:
     bool offlineMode() const;
     bool canPlay() const;
     QString accountType() const;
+    bool thirdPartyAccount() const;
     QVariantList accounts() const;
     int accountCount() const;
     bool signingIn() const;

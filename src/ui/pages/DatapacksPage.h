@@ -29,7 +29,7 @@ private:
     void rebuildInstalled();
     void rebuildRecommended();
     void rebuildResults();
-    QWidget *makeProjectRow(const QVariantMap &data, const QString &emptyText, QWidget *parent);
+    QWidget *makeProjectRow(const QVariantMap &data, bool alt, QWidget *parent);
 
     AppController *m_app = nullptr;
     PageHeader *m_header = nullptr;

@@ -30,11 +30,12 @@ signals:
 
 private:
     void refresh();
+    void refreshTransient();
+    void updateLoaderLog();
     void rebuildRecommended();
     void rebuildResults();
     void rebuildInstalled();
     void rebuildLoaderVersions();
-    void rebuildLoaderArea();
     void refreshDetails();
     void refreshPlan();
     void selectLoader(const QString &type);
@@ -104,12 +105,14 @@ private:
     QComboBox *m_detailsVersionBox = nullptr;
     AppButton *m_detailsInstallButton = nullptr;
     QWidget *m_detailsCategories = nullptr;
+    QWidget *m_detailsGallery = nullptr;
     QTextBrowser *m_detailsBody = nullptr;
     AppButton *m_detailsIssues = nullptr;
     AppButton *m_detailsSource = nullptr;
     AppButton *m_detailsClose = nullptr;
 
     AppDialog *m_dependencyDialog = nullptr;
+    QLabel *m_dependencyHint = nullptr;
     QVBoxLayout *m_dependencyLayout = nullptr;
     AppButton *m_dependencyCancel = nullptr;
     AppButton *m_dependencyInstall = nullptr;

@@ -129,6 +129,7 @@ private:
 
     // Install dialog.
     AppDialog *m_installDialog = nullptr;
+    QLabel *m_installDescription = nullptr;
     QLineEdit *m_versionFilter = nullptr;
     AppButton *m_refreshVersionsButton = nullptr;
     class SettingRow *m_categoryRow = nullptr;
@@ -159,6 +160,11 @@ private:
 
     // Quick play dialog.
     AppDialog *m_quickPlayDialog = nullptr;
+    QLabel *m_quickPlayDescription = nullptr;
+    QLabel *m_quickPlayWorldTitle = nullptr;
+    QLabel *m_quickPlayWorldDescription = nullptr;
+    QLabel *m_quickPlayServerTitle = nullptr;
+    QLabel *m_quickPlayServerDescription = nullptr;
     QLineEdit *m_quickPlayWorld = nullptr;
     QLineEdit *m_quickPlayServer = nullptr;
     AppButton *m_quickPlayCancel = nullptr;
@@ -166,6 +172,13 @@ private:
 
     // Mrpack export dialog.
     AppDialog *m_mrpackDialog = nullptr;
+    QLabel *m_mrpackDescription = nullptr;
+    QLabel *m_mrpackNameTitle = nullptr;
+    QLabel *m_mrpackNameDescription = nullptr;
+    QLabel *m_mrpackVersionTitle = nullptr;
+    QLabel *m_mrpackVersionDescription = nullptr;
+    QLabel *m_mrpackFileTitle = nullptr;
+    QLabel *m_mrpackFileDescription = nullptr;
     QLineEdit *m_mrpackNameField = nullptr;
     QLineEdit *m_mrpackVersionField = nullptr;
     QLineEdit *m_mrpackField = nullptr;
@@ -181,6 +194,11 @@ private:
 
     // Modpack import dialog.
     AppDialog *m_modpackDialog = nullptr;
+    QLabel *m_modpackDescription = nullptr;
+    QLabel *m_modpackFileTitle = nullptr;
+    QLabel *m_modpackFileDescription = nullptr;
+    QLabel *m_modpackNameTitle = nullptr;
+    QLabel *m_modpackNameDescription = nullptr;
     QLineEdit *m_modpackPath = nullptr;
     QLineEdit *m_modpackName = nullptr;
     AppButton *m_modpackBrowse = nullptr;

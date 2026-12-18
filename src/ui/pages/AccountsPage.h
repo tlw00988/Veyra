@@ -30,6 +30,7 @@ private:
     void refreshAccountsList();
     void refreshSignedIn();
     void updateOfflineButton();
+    void updateSignInButtons();
 
     AppController *m_app = nullptr;
     PageHeader *m_header = nullptr;

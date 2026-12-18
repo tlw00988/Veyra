@@ -29,6 +29,7 @@
 #include <QProgressBar>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -133,7 +134,7 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
             return;
         const QString id = current->data(Qt::UserRole).toString();
         if (!id.isEmpty())
-            m_app->selectInstance(id);
+            QTimer::singleShot(0, this, [this, id] { m_app->selectInstance(id); });
     });
 
     m_detailScroll = new QScrollArea(m_splitRow);
@@ -240,16 +241,19 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
             [this] { m_app->openShaderPackFolder(m_app->activeInstanceId()); });
     connect(m_renameButton, &QPushButton::clicked, this, [this] {
         m_renameField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString());
+        refreshInstallDialog();
         m_renameDialog->show();
     });
     connect(m_duplicateButton, &QPushButton::clicked, this, [this] {
         m_duplicateField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString()
                                   + QStringLiteral(" (copy)"));
+        refreshInstallDialog();
         m_duplicateDialog->show();
     });
     connect(m_exportButton, &QPushButton::clicked, this, [this] {
         m_exportField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString()
                                    + QStringLiteral(".veyra-instance.zip"));
+        refreshInstallDialog();
         m_exportDialog->show();
     });
     connect(m_exportMrpackButton, &QPushButton::clicked, this, [this] {
@@ -257,6 +261,7 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         m_mrpackVersionField->setText(QStringLiteral("1.0.0"));
         m_mrpackField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString()
                                    + QStringLiteral(".mrpack"));
+        refreshInstallDialog();
         m_mrpackDialog->show();
     });
     connect(m_removeButton, &QPushButton::clicked, this, [this] {
@@ -370,7 +375,9 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     // Install dialog.
     m_installDialog = new AppDialog(QString(), this);
     m_installDialog->resize(600, 620);
-    m_installDialog->addBodyWidget(makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true));
+    m_installDescription = makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true);
+    m_installDescription->setObjectName(QStringLiteral("installDialogDescription"));
+    m_installDialog->addBodyWidget(m_installDescription);
     auto *filterRow = new QHBoxLayout;
     filterRow->setSpacing(8);
     m_versionFilter = new QLineEdit(m_installDialog);
@@ -400,6 +407,8 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_installDialog->body()->addWidget(m_versionsBusy, 0, Qt::AlignHCenter);
     m_versionsError = new MessageBanner(QStringLiteral("critical"), m_installDialog);
     m_installDialog->body()->addWidget(m_versionsError);
+    connect(m_versionsError, &MessageBanner::actionClicked, this,
+            [this] { m_app->refreshVersions(); });
     m_nameRow = new SettingRow(QString(), QString(), m_installDialog);
     m_nameTitle = m_nameRow->findChildren<QLabel *>().value(0);
     m_nameDescription = m_nameRow->findChildren<QLabel *>().value(1);
@@ -438,7 +447,6 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     connect(m_refreshVersionsButton, &QPushButton::clicked, this, [this] { m_app->refreshVersions(); });
     connect(m_versionFilter, &QLineEdit::textChanged, this, &InstancesPage::rebuildInstallDialog);
     connect(m_categoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-        m_versionCombo->setCurrentIndex(-1);
         rebuildInstallDialog();
     });
     connect(m_versionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
@@ -446,16 +454,18 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         m_loaderVersionCombo->clear();
         m_loaderVersionCombo->setCurrentIndex(-1);
         const QString loaderType = m_loaderCombo->currentData().toString();
-        if (!loaderType.isEmpty())
-            m_app->loadInstallLoaderVersions(loaderType, m_versionCombo->currentData().toString());
+        const QString versionId = m_versionCombo->currentData().toString();
+        if (!loaderType.isEmpty() && !versionId.isEmpty())
+            m_app->loadInstallLoaderVersions(loaderType, versionId);
     });
     connect(m_loaderCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
         m_installLoaderVersions.clear();
         m_loaderVersionCombo->clear();
         m_loaderVersionCombo->setCurrentIndex(-1);
         const QString loaderType = index > 0 ? m_loaderCombo->itemData(index).toString() : QString();
-        if (!loaderType.isEmpty())
-            m_app->loadInstallLoaderVersions(loaderType, m_versionCombo->currentData().toString());
+        const QString versionId = m_versionCombo->currentData().toString();
+        if (!loaderType.isEmpty() && !versionId.isEmpty())
+            m_app->loadInstallLoaderVersions(loaderType, versionId);
         refreshInstallDialog();
     });
     connect(m_installConfirm, &QPushButton::clicked, this, [this] {
@@ -471,18 +481,18 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     // Quick play dialog.
     m_quickPlayDialog = new AppDialog(QString(), this);
     m_quickPlayDialog->resize(480, 340);
-    m_quickPlayDialog->addBodyWidget(makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true));
+    m_quickPlayDescription = makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true);
+    m_quickPlayDialog->addBodyWidget(m_quickPlayDescription);
     auto *qpWorldRow = new SettingRow(QString(), QString(), m_quickPlayDialog);
-    qpWorldRow->findChildren<QLabel *>().value(0)->setText(tr("World"));
-    qpWorldRow->findChildren<QLabel *>().value(1)->setText(
-        tr("The folder name of the save below saves/, for example \"New World\"."));
+    m_quickPlayWorldTitle = qpWorldRow->findChildren<QLabel *>().value(0);
+    m_quickPlayWorldDescription = qpWorldRow->findChildren<QLabel *>().value(1);
     m_quickPlayWorld = new QLineEdit(qpWorldRow);
     m_quickPlayWorld->setFixedWidth(270);
     qpWorldRow->addControl(m_quickPlayWorld);
     m_quickPlayDialog->body()->addWidget(qpWorldRow);
-    auto *qpServerRow = new SettingRow(tr("Server address"),
-                                       tr("Jump into a multiplayer server instead, for example mc.example.com."),
-                                       m_quickPlayDialog);
+    auto *qpServerRow = new SettingRow(QString(), QString(), m_quickPlayDialog);
+    m_quickPlayServerTitle = qpServerRow->findChildren<QLabel *>().value(0);
+    m_quickPlayServerDescription = qpServerRow->findChildren<QLabel *>().value(1);
     m_quickPlayServer = new QLineEdit(qpServerRow);
     m_quickPlayServer->setFixedWidth(270);
     m_quickPlayServer->setPlaceholderText(QStringLiteral("mc.example.com"));
@@ -504,23 +514,25 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     // Mrpack dialog.
     m_mrpackDialog = new AppDialog(QString(), this);
     m_mrpackDialog->resize(540, 460);
-    m_mrpackDialog->addBodyWidget(makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true));
-    auto *mrNameRow = new SettingRow(tr("Pack name"),
-                                     tr("Shown in the Modrinth launcher and on import."),
-                                     m_mrpackDialog);
+    m_mrpackDescription = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true);
+    m_mrpackDialog->addBodyWidget(m_mrpackDescription);
+    auto *mrNameRow = new SettingRow(QString(), QString(), m_mrpackDialog);
+    m_mrpackNameTitle = mrNameRow->findChildren<QLabel *>().value(0);
+    m_mrpackNameDescription = mrNameRow->findChildren<QLabel *>().value(1);
     m_mrpackNameField = new QLineEdit(mrNameRow);
     m_mrpackNameField->setFixedWidth(270);
     mrNameRow->addControl(m_mrpackNameField);
     m_mrpackDialog->body()->addWidget(mrNameRow);
-    auto *mrVerRow = new SettingRow(tr("Pack version"),
-                                    tr("The version of the pack itself, not of Minecraft."),
-                                    m_mrpackDialog);
+    auto *mrVerRow = new SettingRow(QString(), QString(), m_mrpackDialog);
+    m_mrpackVersionTitle = mrVerRow->findChildren<QLabel *>().value(0);
+    m_mrpackVersionDescription = mrVerRow->findChildren<QLabel *>().value(1);
     m_mrpackVersionField = new QLineEdit(mrVerRow);
     m_mrpackVersionField->setFixedWidth(270);
     mrVerRow->addControl(m_mrpackVersionField);
     m_mrpackDialog->body()->addWidget(mrVerRow);
-    auto *mrFileRow = new SettingRow(tr("File"), tr("Where the .mrpack is written."),
-                                     m_mrpackDialog);
+    auto *mrFileRow = new SettingRow(QString(), QString(), m_mrpackDialog);
+    m_mrpackFileTitle = mrFileRow->findChildren<QLabel *>().value(0);
+    m_mrpackFileDescription = mrFileRow->findChildren<QLabel *>().value(1);
     auto *mrFileLayout = new QHBoxLayout;
     mrFileLayout->setSpacing(8);
     m_mrpackField = new QLineEdit(mrFileRow);
@@ -571,10 +583,11 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     // Modpack dialog.
     m_modpackDialog = new AppDialog(QString(), this);
     m_modpackDialog->resize(540, 420);
-    m_modpackDialog->addBodyWidget(makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true));
-    auto *mpFileRow = new SettingRow(tr("Modpack file"),
-                                     tr("You can also drag a .mrpack file onto this page."),
-                                     m_modpackDialog);
+    m_modpackDescription = makeLabel(QString(), QStringLiteral("muted"), QString(), 0.0, true);
+    m_modpackDialog->addBodyWidget(m_modpackDescription);
+    auto *mpFileRow = new SettingRow(QString(), QString(), m_modpackDialog);
+    m_modpackFileTitle = mpFileRow->findChildren<QLabel *>().value(0);
+    m_modpackFileDescription = mpFileRow->findChildren<QLabel *>().value(1);
     m_modpackPath = new QLineEdit(mpFileRow);
     m_modpackPath->setFixedWidth(320);
     m_modpackPath->setPlaceholderText(QStringLiteral(".mrpack path"));
@@ -586,9 +599,9 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     mpBrowseRow->addWidget(m_modpackBrowse);
     mpBrowseRow->addStretch(1);
     m_modpackDialog->body()->addLayout(mpBrowseRow);
-    auto *mpNameRow = new SettingRow(tr("Instance name"),
-                                     tr("Leave empty to use the name of the modpack."),
-                                     m_modpackDialog);
+    auto *mpNameRow = new SettingRow(QString(), QString(), m_modpackDialog);
+    m_modpackNameTitle = mpNameRow->findChildren<QLabel *>().value(0);
+    m_modpackNameDescription = mpNameRow->findChildren<QLabel *>().value(1);
     m_modpackName = new QLineEdit(mpNameRow);
     m_modpackName->setFixedWidth(260);
     m_modpackName->setPlaceholderText(tr("Modpack instance"));
@@ -616,7 +629,8 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     });
     connect(m_modpackPath, &QLineEdit::textChanged, this, [this] {
         m_modpackConfirm->setEnabled(!m_modpackPath->text().trimmed().isEmpty()
-                                     && !m_app->installer()->isRunning());
+                                     && !m_app->installer()->isRunning()
+                                     && !m_app->modpacks()->isRunning());
     });
 
     // Rename dialog.
@@ -666,7 +680,6 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_exportField = new QLineEdit(m_exportDialog);
     m_exportField->setPlaceholderText(QStringLiteral("/path/to/instance.zip"));
     m_exportDialog->addBodyWidget(m_exportField);
-    m_exportDialog->footer()->addWidget(new AppButton(QString(), QString(), QStringLiteral("secondary"), m_exportDialog));
     m_exportBrowse = new AppButton(QString(), QStringLiteral("document-open"),
                                    QStringLiteral("secondary"), m_exportDialog);
     m_exportDialog->footer()->addWidget(m_exportBrowse);
@@ -713,6 +726,23 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         m_importInstanceDialog->close();
         m_app->importInstance(m_importInstanceField->text().trimmed(), QString());
     });
+    connect(m_renameField, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_renameConfirm->setEnabled(!text.trimmed().isEmpty());
+    });
+    connect(m_duplicateField, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_duplicateConfirm->setEnabled(!text.trimmed().isEmpty());
+    });
+    connect(m_exportField, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_exportConfirm->setEnabled(!text.trimmed().isEmpty()
+                                    && !m_app->transfers()->isRunning());
+    });
+    connect(m_mrpackField, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_mrpackExport->setEnabled(!text.trimmed().isEmpty());
+    });
+    connect(m_importInstanceField, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_importInstanceConfirm->setEnabled(!text.trimmed().isEmpty()
+                                            && !m_app->transfers()->isRunning());
+    });
 
     // Connections for header buttons.
     connect(m_importModpackButton, &QPushButton::clicked, this, [this] { m_modpackDialog->show(); });
@@ -723,6 +753,7 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     retranslateUi();
 
     connect(m_app, &AppController::activeInstanceChanged, this, &InstancesPage::refresh);
+    connect(m_app, &AppController::modStatusChanged, this, &InstancesPage::refreshInstallDialog);
     connect(m_app, &AppController::activeInstanceJavaChanged, this, &InstancesPage::refresh);
     connect(m_app, &AppController::javaStatusChanged, this, &InstancesPage::refresh);
     connect(m_app, &AppController::launchErrorChanged, this, &InstancesPage::refresh);
@@ -743,6 +774,7 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         }
         if (m_loaderVersionCombo->count() > 0)
             m_loaderVersionCombo->setCurrentIndex(0);
+        m_loaderVersionCombo->setEnabled(!m_installLoaderVersions.isEmpty());
     });
     connect(m_app, &AppController::uiLanguageChanged, this, &InstancesPage::retranslateUi);
     connect(m_app->installer(), &VersionInstaller::runningChanged, this, &InstancesPage::refresh);
@@ -823,10 +855,8 @@ void InstancesPage::retranslateUi()
     m_openLogFileButton->setText(tr("Open log file"));
 
     m_installDialog->setTitle(tr("Install Minecraft"));
-    m_installDialog->findChildren<QLabel *>();
-    // Update the explanation label of the install dialog.
-    if (auto *hint = m_installDialog->findChild<QLabel *>(QStringLiteral("installDialogDescription")))
-        hint->setText(QString());
+    m_installDescription->setText(
+        tr("Veyra downloads the official client, libraries, assets and native libraries, then verifies them against Mojang's metadata."));
     m_versionFilter->setPlaceholderText(tr("Filter the list, e.g. '1.21' or 'a1.2'"));
     m_refreshVersionsButton->setText(tr("Refresh list"));
     m_categoryTitle->setText(tr("Version category"));
@@ -848,35 +878,67 @@ void InstancesPage::retranslateUi()
     m_loaderCombo->setItemText(4, tr("NeoForge"));
 
     m_quickPlayDialog->setTitle(tr("Jump straight in"));
+    m_quickPlayDescription->setText(
+        tr("Skip the Minecraft title screen (1.20 and newer). Fill in one of the two fields; leave both empty for a normal launch."));
+    m_quickPlayWorldTitle->setText(tr("World"));
+    m_quickPlayWorldDescription->setText(
+        tr("The folder name of the save below saves/, for example \"New World\"."));
     m_quickPlayWorld->setPlaceholderText(tr("Save folder name"));
+    m_quickPlayServerTitle->setText(tr("Server address"));
+    m_quickPlayServerDescription->setText(
+        tr("Jump into a multiplayer server instead, for example mc.example.com."));
+    m_quickPlayServer->setPlaceholderText(QStringLiteral("mc.example.com"));
     m_quickPlayCancel->setText(tr("Cancel"));
     m_quickPlayStart->setText(tr("Start"));
 
     m_mrpackDialog->setTitle(tr("Export as Modrinth modpack"));
+    m_mrpackDescription->setText(
+        tr("The mods that Modrinth knows are stored as downloads: the pack stays small and the files are hash-verified on import. Only the configuration and unknown mods are packed in. Worlds and logs never travel."));
+    m_mrpackNameTitle->setText(tr("Pack name"));
+    m_mrpackNameDescription->setText(tr("Shown in the Modrinth launcher and on import."));
+    m_mrpackVersionTitle->setText(tr("Pack version"));
+    m_mrpackVersionDescription->setText(tr("The version of the pack itself, not of Minecraft."));
+    m_mrpackFileTitle->setText(tr("File"));
+    m_mrpackFileDescription->setText(tr("Where the .mrpack is written."));
     m_mrpackBrowse->setText(tr("Browse…"));
     m_mrpackCancel->setText(tr("Cancel"));
     m_mrpackExport->setText(tr("Export"));
 
     m_removeDialog->setTitle(tr("Remove instance?"));
+    if (m_removeDialog->isVisible()) {
+        m_removeText->setText(tr("“%1” and its game directory will be deleted permanently, including worlds, options and logs.")
+                                  .arg(m_removeName));
+    }
     m_removeCancel->setText(tr("Cancel"));
     m_removeConfirm->setText(tr("Remove"));
 
     m_modpackDialog->setTitle(tr("Import a modpack"));
+    m_modpackDescription->setText(
+        tr("Modrinth modpacks (.mrpack) are imported with their Minecraft version, their mod loader and all mod files. The files are verified against the hashes of the pack."));
+    m_modpackFileTitle->setText(tr("Modpack file"));
+    m_modpackFileDescription->setText(tr("You can also drag a .mrpack file onto this page."));
+    m_modpackPath->setPlaceholderText(tr(".mrpack path"));
+    m_modpackNameTitle->setText(tr("Instance name"));
+    m_modpackNameDescription->setText(tr("Leave empty to use the name of the modpack."));
+    m_modpackName->setPlaceholderText(tr("Modpack instance"));
     m_modpackBrowse->setText(tr("Browse…"));
     m_modpackCancel->setText(tr("Cancel"));
     m_modpackConfirm->setText(tr("Import"));
 
     m_renameDialog->setTitle(tr("Rename instance"));
+    m_renameField->setPlaceholderText(tr("Instance name"));
     m_renameCancel->setText(tr("Cancel"));
     m_renameConfirm->setText(tr("Rename"));
 
     m_duplicateDialog->setTitle(tr("Duplicate instance"));
+    m_duplicateField->setPlaceholderText(tr("Instance name"));
     m_duplicateCancel->setText(tr("Cancel"));
     m_duplicateConfirm->setText(tr("Duplicate"));
     if (auto *hint = m_duplicateDialog->findChild<QLabel *>(QStringLiteral("duplicateHint")))
         hint->setText(tr("The game directory is copied, so the copy uses the same disk space as the original."));
 
     m_exportDialog->setTitle(tr("Export instance"));
+    m_exportField->setPlaceholderText(tr("/path/to/instance.zip"));
     m_exportBrowse->setText(tr("Browse…"));
     m_exportCancel->setText(tr("Cancel"));
     m_exportConfirm->setText(tr("Export"));
@@ -884,6 +946,7 @@ void InstancesPage::retranslateUi()
         hint->setText(tr("The game directory, the mods and the loader are written into a ZIP archive that can be imported again."));
 
     m_importInstanceDialog->setTitle(tr("Import instance"));
+    m_importInstanceField->setPlaceholderText(tr("/path/to/instance.veyra-instance.zip"));
     m_importInstanceBrowse->setText(tr("Browse…"));
     m_importInstanceCancel->setText(tr("Cancel"));
     m_importInstanceConfirm->setText(tr("Import"));
@@ -904,6 +967,7 @@ void InstancesPage::openDialog(const QString &name)
         m_mrpackVersionField->setText(QStringLiteral("1.0.0"));
         m_mrpackField->setText(m_app->activeInstance().value(QStringLiteral("name")).toString()
                                    + QStringLiteral(".mrpack"));
+        refreshInstallDialog();
         m_mrpackDialog->show();
     }
 }
@@ -995,6 +1059,7 @@ void InstancesPage::rebuildInstallDialog()
             continue;
         m_installOptions.append(version);
     }
+    const QString previousVersion = m_versionCombo->currentData().toString();
     QSignalBlocker blocker(m_versionCombo);
     m_versionCombo->clear();
     int selected = -1;
@@ -1006,10 +1071,21 @@ void InstancesPage::rebuildInstallDialog()
             selected = i;
     }
     if (m_versionCombo->count() > 0) {
-        const int previous = m_versionCombo->findData(m_versionCombo->property("previous").toString());
+        const int previous = previousVersion.isEmpty()
+                                 ? -1
+                                 : m_versionCombo->findData(previousVersion);
         m_versionCombo->setCurrentIndex(previous >= 0 ? previous : (selected >= 0 ? selected : 0));
     }
     blocker.unblock();
+    const QString currentVersion = m_versionCombo->currentData().toString();
+    if (currentVersion != previousVersion) {
+        m_installLoaderVersions.clear();
+        m_loaderVersionCombo->clear();
+        m_loaderVersionCombo->setCurrentIndex(-1);
+        const QString loaderType = m_loaderCombo->currentData().toString();
+        if (!loaderType.isEmpty() && !currentVersion.isEmpty())
+            m_app->loadInstallLoaderVersions(loaderType, currentVersion);
+    }
     refreshInstallDialog();
 }
 
@@ -1040,6 +1116,7 @@ void InstancesPage::refreshInstallDialog()
     m_versionsError->setMessage(versions->error(),
                                 versions->error().isEmpty() ? QString() : tr("Retry"),
                                 QStringLiteral("critical"));
+    m_modpackError->setMessage(m_app->modError(), QString(), QStringLiteral("critical"));
     m_refreshVersionsButton->setEnabled(!versions->isLoading());
     const QString versionId = m_versionCombo->currentData().toString();
     m_nameField->setPlaceholderText(versionId.isEmpty() ? tr("Minecraft")
@@ -1055,7 +1132,8 @@ void InstancesPage::refreshInstallDialog()
     m_importInstanceButton->setEnabled(!m_app->transfers()->isRunning());
     m_installButton->setEnabled(!m_app->installer()->isRunning());
     m_modpackConfirm->setEnabled(!m_modpackPath->text().trimmed().isEmpty()
-                                 && !m_app->installer()->isRunning());
+                                 && !m_app->installer()->isRunning()
+                                 && !m_app->modpacks()->isRunning());
     const bool transfersRunning = m_app->transfers()->isRunning();
     m_duplicateButton->setEnabled(!transfersRunning);
     m_exportButton->setEnabled(!transfersRunning);
@@ -1241,7 +1319,7 @@ void InstancesPage::refreshDetails()
         if (signedIn) {
             if (accounts->offlineMode())
                 detail = tr("Offline session");
-            else if (accounts->accountType() == tr("Yggdrasil"))
+            else if (accounts->thirdPartyAccount())
                 detail = tr("Third party account");
             else if (accounts->ownsMinecraft())
                 detail = tr("Java Edition ownership verified");
@@ -1269,9 +1347,10 @@ void InstancesPage::refreshLog()
     QString text = m_app->gameLogText();
     if (text.isEmpty())
         text = game->logText();
-    if (m_logView->toPlainText() != text)
+    if (m_logView->toPlainText() != text) {
         m_logView->setPlainText(text);
-    m_logView->verticalScrollBar()->setValue(m_logView->verticalScrollBar()->maximum());
+        m_logView->verticalScrollBar()->setValue(m_logView->verticalScrollBar()->maximum());
+    }
     m_logCard->setVisible(game->isRunning() || !game->logText().isEmpty() || !text.isEmpty());
     m_logPill->setPill(game->stateText(),
                        game->isRunning() ? QStringLiteral("positive")

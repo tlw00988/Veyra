@@ -31,6 +31,7 @@ private:
     PageHeader *m_header = nullptr;
 
     AppCard *m_javaCard = nullptr;
+    class IconLabel *m_javaIcon = nullptr;
     QLabel *m_javaTitle = nullptr;
     ElidedLabel *m_javaSummary = nullptr;
     QLabel *m_javaDetail = nullptr;

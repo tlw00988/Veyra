@@ -307,6 +307,7 @@ void OverviewPage::refresh()
                                        lastPlayed.isEmpty() ? tr("never") : lastPlayed));
         m_activePath->setFullText(active.value(QStringLiteral("gameDir")).toString());
         m_launchingLabel->setVisible(m_app->launching());
+        m_launchingLabel->setText(m_app->launching() ? tr("Starting…") : QString());
         m_stopButton->setVisible(m_app->gameRunning());
         m_playButton->setVisible(!m_app->gameRunning());
         m_playButton->setText(m_app->launching() ? tr("Starting…") : tr("Play"));
@@ -334,7 +335,7 @@ void OverviewPage::refresh()
         accountTitle = tr("Microsoft account");
     else if (accounts->offlineMode())
         accountTitle = tr("Offline session");
-    else if (accounts->accountType() == tr("Yggdrasil"))
+    else if (accounts->thirdPartyAccount())
         accountTitle = tr("Third party account");
     else
         accountTitle = tr("Microsoft account");
@@ -344,7 +345,7 @@ void OverviewPage::refresh()
     if (signedIn) {
         if (accounts->offlineMode())
             accountDetail = tr("Local session, no online features");
-        else if (accounts->accountType() == tr("Yggdrasil"))
+        else if (accounts->thirdPartyAccount())
             accountDetail = tr("Third party account");
         else if (accounts->ownsMinecraft())
             accountDetail = tr("Java Edition ownership verified");

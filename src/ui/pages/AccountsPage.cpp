@@ -278,10 +278,8 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
         m_app->accounts()->signInYggdrasilOauth(m_serverField->text(),
                                                 m_oauthClientField->text().trimmed());
     });
-    connect(m_oauthClientField, &QLineEdit::textChanged, this, [this] {
-        m_oauthSignInButton->setEnabled(!m_app->accounts()->signingIn()
-                                        && !m_oauthClientField->text().trimmed().isEmpty());
-    });
+    connect(m_oauthClientField, &QLineEdit::textChanged, this,
+            &AccountsPage::updateSignInButtons);
 
     m_thirdPartyCard->body()->addWidget(makeDivider(m_thirdPartyCard));
     m_codeFlowTitle = makeHeadingLabel(QString(), m_thirdPartyCard);
@@ -295,6 +293,8 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     connect(m_secretField, &QLineEdit::editingFinished, this, [this] {
         m_app->settings()->setThirdPartyClientSecret(m_secretField->text().trimmed());
     });
+    connect(m_secretField, &QLineEdit::textChanged, this,
+            &AccountsPage::updateSignInButtons);
     auto redirectLabels = addFieldRow(QString(), QString(), &m_redirectField, QString(), false,
                                       m_app->settings()->thirdPartyRedirectUri());
     m_redirectTitle = redirectLabels.value(0);
@@ -370,18 +370,42 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     connect(accounts, &AccountManager::injectorProgressChanged, this, &AccountsPage::refresh);
     connect(accounts, &AccountManager::clientIdConfiguredChanged, this, &AccountsPage::refresh);
     connect(m_app, &AppController::uiLanguageChanged, this, &AccountsPage::retranslateUi);
-    connect(m_app->settings(), &Settings::thirdPartyClientIdChanged, this, [this] {
+    auto syncThirdPartyFields = [this] {
+        auto *settings = m_app->settings();
         if (!m_oauthClientField->hasFocus()) {
             QSignalBlocker blocker(m_oauthClientField);
-            m_oauthClientField->setText(m_app->settings()->thirdPartyClientId());
+            m_oauthClientField->setText(settings->thirdPartyClientId());
         }
-    });
+        if (!m_secretField->hasFocus()) {
+            QSignalBlocker blocker(m_secretField);
+            m_secretField->setText(settings->thirdPartyClientSecret());
+        }
+        if (!m_redirectField->hasFocus()) {
+            QSignalBlocker blocker(m_redirectField);
+            m_redirectField->setText(settings->thirdPartyRedirectUri());
+        }
+        updateSignInButtons();
+    };
+    connect(m_app->settings(), &Settings::thirdPartyClientIdChanged, this, syncThirdPartyFields);
+    connect(m_app->settings(), &Settings::thirdPartyClientSecretChanged, this, syncThirdPartyFields);
+    connect(m_app->settings(), &Settings::thirdPartyRedirectUriChanged, this, syncThirdPartyFields);
     refresh();
 }
 
 void AccountsPage::updateOfflineButton()
 {
     m_offlineButton->setEnabled(!m_offlineName->text().trimmed().isEmpty());
+}
+
+void AccountsPage::updateSignInButtons()
+{
+    auto *accounts = m_app->accounts();
+    const bool signingIn = accounts->signingIn();
+    const bool hasClient = !m_oauthClientField->text().trimmed().isEmpty();
+    const bool hasSecret = !m_secretField->text().trimmed().isEmpty();
+    m_yggSignInButton->setEnabled(!signingIn);
+    m_oauthSignInButton->setEnabled(!signingIn && hasClient);
+    m_codeFlowSignInButton->setEnabled(!signingIn && hasClient && hasSecret);
 }
 
 void AccountsPage::retranslateUi()
@@ -522,12 +546,7 @@ void AccountsPage::refresh()
     if (signingIn && !awaiting)
         m_signingInStatus->setText(accounts->status());
 
-    m_yggSignInButton->setEnabled(!signingIn);
-    m_oauthSignInButton->setEnabled(!signingIn
-                                    && !m_oauthClientField->text().trimmed().isEmpty());
-    m_codeFlowSignInButton->setEnabled(!signingIn
-                                       && !m_oauthClientField->text().trimmed().isEmpty()
-                                       && !m_secretField->text().trimmed().isEmpty());
+    updateSignInButtons();
     updateOfflineButton();
     m_offlineCurrent->setVisible(accounts->offlineMode());
     m_offlineCurrent->setText(tr("Currently playing offline as %1.").arg(accounts->playerName()));
@@ -557,11 +576,14 @@ void AccountsPage::refreshAccountsList()
         auto *row = new ListRow(index % 2 == 1, m_storedCard);
         auto *col = new QVBoxLayout;
         col->setSpacing(2);
-        col->addWidget(makeLabel(QStringLiteral("%1 · %2")
-                                     .arg(data.value(QStringLiteral("name")).toString(),
-                                          data.value(QStringLiteral("type")).toString()),
+        col->addWidget(makeLabel(data.value(QStringLiteral("name")).toString(),
                                  QStringLiteral("text"), QStringLiteral("demi")));
-        col->addWidget(makeLabel(tr("UUID %1").arg(data.value(QStringLiteral("uuidShort")).toString()),
+        const QString type = data.value(QStringLiteral("type")).toString();
+        const QString server = data.value(QStringLiteral("server")).toString();
+        const QString uuidShort = data.value(QStringLiteral("uuidShort")).toString();
+        col->addWidget(makeLabel(server.isEmpty()
+                                     ? tr("%1 · %2").arg(type, uuidShort)
+                                     : tr("%1 · %2 · %3").arg(type, server, uuidShort),
                                  QStringLiteral("muted"), QString(), -1.0));
         row->row()->addLayout(col, 1);
         const bool offline = data.value(QStringLiteral("offline")).toBool();
@@ -577,7 +599,7 @@ void AccountsPage::refreshAccountsList()
         if (thirdParty)
             row->row()->addWidget(new StatusPill(tr("Third party account"), QStringLiteral("neutral"), QString(), row));
         if (!data.value(QStringLiteral("selected")).toBool()) {
-            auto *use = new AppButton(tr("Use"), QString(), QStringLiteral("secondary"), row);
+            auto *use = new AppButton(tr("Use"), QString(), QStringLiteral("primary"), row);
             connect(use, &QPushButton::clicked, this,
                     [this, id] { m_app->accounts()->selectAccount(id); });
             row->row()->addWidget(use);
@@ -613,7 +635,7 @@ void AccountsPage::refreshSignedIn()
     m_typePill->setPill(accounts->accountType(),
                         accounts->offlineMode() ? QStringLiteral("warning") : QStringLiteral("neutral"));
     const bool offline = accounts->offlineMode();
-    const bool third = accounts->accountType() == tr("Yggdrasil");
+    const bool third = accounts->thirdPartyAccount();
     m_ownershipPill->setVisible(!offline && !third);
     m_ownershipPill->setPill(accounts->ownsMinecraft() ? tr("Java Edition verified")
                                                        : tr("Ownership not verified"),

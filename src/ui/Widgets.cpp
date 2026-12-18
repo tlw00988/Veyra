@@ -836,7 +836,6 @@ SettingRow::SettingRow(const QString &title, const QString &description, QWidget
     m_controlLayout->setContentsMargins(0, 0, 0, 0);
     m_controlLayout->setSpacing(8);
     layout->addWidget(m_controlHost, 0, Qt::AlignVCenter);
-    m_description->setVisible(!description.isEmpty());
 }
 
 void SettingRow::setTitle(const QString &title)
@@ -1095,7 +1094,11 @@ ProjectIcon::ProjectIcon(const QString &fallbackIcon, const QString &fallbackRol
 
 void ProjectIcon::setIconUrl(const QString &url)
 {
+    if (url == m_url)
+        return;
+    m_url = url;
     if (url.isEmpty()) {
+        m_reply = nullptr;
         m_image->clear();
         m_image->setVisible(false);
         setFallbackVisible(true);
@@ -1120,19 +1123,15 @@ void ProjectIcon::setFallbackVisible(bool visible)
 
 void ProjectIcon::loadUrl(const QString &url)
 {
-    if (m_reply) {
-        m_reply->disconnect();
-        m_reply->abort();
-        m_reply = nullptr;
-    }
+    m_reply = nullptr;
     QNetworkReply *reply = sharedNetwork()->get(QNetworkRequest(QUrl(url)));
     m_reply = reply;
+    QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
         if (m_reply != reply)
             return;
         m_reply = nullptr;
         const QByteArray data = reply->readAll();
-        reply->deleteLater();
         QPixmap pixmap;
         if (reply->error() == QNetworkReply::NoError)
             pixmap.loadFromData(data);
@@ -1149,6 +1148,44 @@ void ProjectIcon::loadUrl(const QString &url)
         m_image->setPixmap(scaled.copy(crop));
         m_image->setVisible(true);
         setFallbackVisible(false);
+    });
+}
+
+// ---- RemoteImage ----
+
+RemoteImage::RemoteImage(int width, int height, QWidget *parent)
+    : QLabel(parent)
+    , m_size(width, height)
+{
+    setFixedSize(width, height);
+    setAlignment(Qt::AlignCenter);
+    setStyleSheet(QStringLiteral("QLabel { background: transparent; border: 1px solid transparent; }"));
+}
+
+void RemoteImage::setImageUrl(const QString &url)
+{
+    if (url == m_url)
+        return;
+    m_url = url;
+    m_reply = nullptr;
+    clear();
+    if (url.isEmpty())
+        return;
+    QNetworkReply *reply = sharedNetwork()->get(QNetworkRequest(QUrl(url)));
+    m_reply = reply;
+    QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_reply != reply)
+            return;
+        m_reply = nullptr;
+        QPixmap pixmap;
+        if (reply->error() == QNetworkReply::NoError)
+            pixmap.loadFromData(reply->readAll());
+        if (pixmap.isNull())
+            return;
+        const QPixmap scaled = pixmap.scaled(m_size, Qt::KeepAspectRatio,
+                                             Qt::SmoothTransformation);
+        setPixmap(scaled);
     });
 }
 

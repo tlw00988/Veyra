@@ -32,9 +32,9 @@ SettingsPage::SettingsPage(AppController *app, QWidget *parent)
     m_javaCard = new AppCard(content);
     auto *javaHeaderRow = new QHBoxLayout;
     javaHeaderRow->setSpacing(12);
-    auto *javaIcon = new IconLabel(QStringLiteral("utilities-terminal"), 24,
-                                   QStringLiteral("warning"), m_javaCard);
-    javaHeaderRow->addWidget(javaIcon, 0, Qt::AlignTop);
+    m_javaIcon = new IconLabel(QStringLiteral("utilities-terminal"), 24,
+                               QStringLiteral("warning"), m_javaCard);
+    javaHeaderRow->addWidget(m_javaIcon, 0, Qt::AlignTop);
     auto *javaText = new QVBoxLayout;
     javaText->setSpacing(2);
     m_javaTitle = makeHeadingLabel(QString(), m_javaCard);
@@ -329,6 +329,7 @@ void SettingsPage::refresh()
     auto *java = m_app->java();
 
     const bool ready = m_app->javaReady();
+    m_javaIcon->setRole(ready ? QStringLiteral("positive") : QStringLiteral("warning"));
     m_javaSummary->setFullText(m_app->javaSummary());
     m_javaDetail->setText(m_app->javaDetail());
     m_javaPill->setPill(ready ? tr("Ready") : tr("Unavailable"),

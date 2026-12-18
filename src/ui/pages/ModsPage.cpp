@@ -102,7 +102,7 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_loaderHint = makeLabel(QString(), QStringLiteral("faint"), QString(), -1.0, true);
     m_instanceCard->body()->addWidget(m_loaderHint);
 
-    m_loaderLogRow = new QWidget(m_instanceCard);
+    m_loaderLogRow = new QWidget(content);
     auto *loaderLogLayout = new QHBoxLayout(m_loaderLogRow);
     loaderLogLayout->setContentsMargins(0, 0, 0, 0);
     loaderLogLayout->setSpacing(8);
@@ -111,7 +111,7 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     loaderLogLayout->addWidget(m_loaderLogHint, 0);
     loaderLogLayout->addWidget(m_loaderLogButton, 0, Qt::AlignVCenter);
     loaderLogLayout->addStretch(1);
-    m_instanceCard->body()->addWidget(m_loaderLogRow);
+    layout->addWidget(m_loaderLogRow);
     connect(m_loaderLogButton, &QPushButton::clicked, this, &ModsPage::openLoaderLog);
 
     m_loaderBusyLabel = makeLabel(QString(), QStringLiteral("muted"));
@@ -251,6 +251,12 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     verLayout->addWidget(m_detailsInstallButton);
     verLayout->addStretch(1);
     m_detailsDialog->body()->addWidget(m_detailsVersionRow);
+    m_detailsCategories = new QWidget(m_detailsDialog);
+    new FlowLayout(m_detailsCategories, 4, 4);
+    m_detailsDialog->body()->addWidget(m_detailsCategories);
+    m_detailsGallery = new QWidget(m_detailsDialog);
+    new FlowLayout(m_detailsGallery, 8, 8);
+    m_detailsDialog->body()->addWidget(m_detailsGallery);
     connect(m_detailsInstallButton, &QPushButton::clicked, this, [this] {
         const QString id = m_detailsVersionBox->currentData().toString();
         if (!id.isEmpty())
@@ -279,12 +285,12 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_detailsClose = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_detailsDialog);
     m_detailsDialog->footer()->addWidget(m_detailsClose);
     connect(m_detailsClose, &QPushButton::clicked, m_detailsDialog, &QDialog::close);
-    connect(m_detailsDialog, &QDialog::finished, this, [this] { /* nothing */ });
 
     // Dependency confirmation dialog.
     m_dependencyDialog = new AppDialog(QString(), this);
     m_dependencyDialog->resize(480, 300);
-    m_dependencyDialog->body()->addWidget(makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true));
+    m_dependencyHint = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true);
+    m_dependencyDialog->body()->addWidget(m_dependencyHint);
     m_dependencyLayout = new QVBoxLayout;
     m_dependencyLayout->setSpacing(4);
     m_dependencyDialog->body()->addLayout(m_dependencyLayout);
@@ -311,10 +317,14 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     connect(m_app, &AppController::installedModsChanged, this, &ModsPage::refresh);
     connect(m_app, &AppController::recommendedModsChanged, this, &ModsPage::refresh);
     connect(m_app, &AppController::modUpdatesChanged, this, &ModsPage::refresh);
-    connect(m_app, &AppController::modStatusChanged, this, &ModsPage::refresh);
-    connect(m_app, &AppController::modSearchRunningChanged, this, &ModsPage::refresh);
+    connect(m_app, &AppController::modStatusChanged, this, &ModsPage::refreshTransient);
+    connect(m_app, &AppController::modSearchRunningChanged, this, &ModsPage::refreshTransient);
     connect(m_app, &AppController::loaderVersionsChanged, this, &ModsPage::refresh);
-    connect(m_app, &AppController::loaderInstallerLogChanged, this, &ModsPage::refresh);
+    connect(m_app, &AppController::loaderInstallerLogChanged, this, [this] {
+        updateLoaderLog();
+        if (m_loaderLogDialog->isVisible())
+            m_loaderLogEdit->setText(m_app->loaderInstallerLog());
+    });
     connect(m_app, &AppController::modDetailsChanged, this, [this] {
         if (!m_app->modDetails().value(QStringLiteral("id")).toString().isEmpty())
             openDetailsDialog();
@@ -328,12 +338,12 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
             m_dependencyDialog->close();
     });
     connect(m_app, &AppController::uiLanguageChanged, this, &ModsPage::retranslateUi);
-    connect(m_app->mods(), &ModManager::busyChanged, this, &ModsPage::refresh);
-    connect(m_app->mods(), &ModManager::progressChanged, this, &ModsPage::refresh);
-    connect(m_app->mods(), &ModManager::statusChanged, this, &ModsPage::refresh);
-    connect(m_app->loaders(), &LoaderManager::busyChanged, this, &ModsPage::refresh);
-    connect(m_app->loaders(), &LoaderManager::progressChanged, this, &ModsPage::refresh);
-    connect(m_app->loaders(), &LoaderManager::statusChanged, this, &ModsPage::refresh);
+    connect(m_app->mods(), &ModManager::busyChanged, this, &ModsPage::refreshTransient);
+    connect(m_app->mods(), &ModManager::progressChanged, this, &ModsPage::refreshTransient);
+    connect(m_app->mods(), &ModManager::statusChanged, this, &ModsPage::refreshTransient);
+    connect(m_app->loaders(), &LoaderManager::busyChanged, this, &ModsPage::refreshTransient);
+    connect(m_app->loaders(), &LoaderManager::progressChanged, this, &ModsPage::refreshTransient);
+    connect(m_app->loaders(), &LoaderManager::statusChanged, this, &ModsPage::refreshTransient);
     connect(m_app->loaders(), &LoaderManager::typeChanged, this, &ModsPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &ModsPage::refresh);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ModsPage::refresh);
@@ -351,12 +361,7 @@ void ModsPage::retranslateUi()
             ? tr("Select an instance on the Instances page to manage its mods.")
             : QString(),
         tr("Open instances"), QStringLiteral("warning"));
-    m_loaderLogRow->setVisible(m_app->loaderInstallerLogAvailable());
-    m_loaderLogHint->setText(
-        m_app->loaderInstallerLogAvailable()
-            ? tr("The log of the mod loader installer explains what went wrong.")
-            : QString());
-    m_loaderLogButton->setText(tr("Show log"));
+    updateLoaderLog();
     m_loaderHint->setText(
         !m_app->activeInstance().value(QStringLiteral("loaderType")).toString().isEmpty()
             ? tr("Removing the loader keeps the installed mods. They cannot be loaded without their loader, so remove them as well.")
@@ -383,36 +388,7 @@ void ModsPage::retranslateUi()
     m_detailsSource->setText(tr("Source"));
     m_detailsClose->setText(tr("Close"));
     m_dependencyDialog->setTitle(tr("Install this mod"));
-    auto labels = m_dependencyDialog->body()->parentWidget()->findChildren<QLabel *>();
-    // First body label is the dependency explanation.
-    for (QLabel *label : m_dependencyDialog->findChildren<QLabel *>()) {
-        if (label->text().contains(QStringLiteral("download contains"))
-            || label->property("dependencyHint").toBool()) {
-            label->setProperty("dependencyHint", true);
-            label->setText(tr("The download contains the following mods:"));
-            break;
-        }
-    }
-    // Set the explanation label explicitly if it has not been found.
-    QLabel *hint = nullptr;
-    for (QLabel *label : m_dependencyDialog->findChildren<QLabel *>()) {
-        if (label->property("dependencyHint").toBool()) {
-            hint = label;
-            break;
-        }
-    }
-    if (!hint) {
-        // The hint was created before the title; find the first non-heading label.
-        const QList<QLabel *> all = m_dependencyDialog->findChildren<QLabel *>();
-        for (QLabel *label : all) {
-            if (label != m_dependencyDialog->findChild<QLabel *>()
-                && label->text().isEmpty()) {
-                label->setProperty("dependencyHint", true);
-                label->setText(tr("The download contains the following mods:"));
-                break;
-            }
-        }
-    }
+    m_dependencyHint->setText(tr("The download contains the following mods:"));
     m_dependencyCancel->setText(tr("Cancel"));
     m_dependencyInstall->setText(tr("Install"));
     m_empty->setContent(QStringLiteral("system-search"), tr("No mods yet"),
@@ -434,6 +410,8 @@ void ModsPage::retranslateUi()
         change->setText(tr("Change loader"));
     if (auto *remove = m_changeRow->findChild<AppButton *>(QStringLiteral("removeLoaderButton")))
         remove->setText(tr("Remove loader"));
+    refreshPlan();
+    refreshDetails();
     refresh();
 }
 
@@ -466,6 +444,39 @@ void ModsPage::selectLoader(const QString &type)
     refresh();
 }
 
+void ModsPage::updateLoaderLog()
+{
+    const bool available = m_app->loaderInstallerLogAvailable();
+    m_loaderLogRow->setVisible(available);
+    m_loaderLogHint->setText(
+        available ? tr("The log of the mod loader installer explains what went wrong.") : QString());
+    m_loaderLogButton->setText(tr("Show log"));
+}
+
+void ModsPage::refreshTransient()
+{
+    auto *app = m_app;
+    const bool hasInstance = !app->activeInstanceId().isEmpty();
+    auto *mods = app->mods();
+    m_errorBanner->setMessage(app->modError(), QString(), QStringLiteral("critical"));
+    m_statusBanner->setMessage(
+        !app->modStatus().isEmpty() && app->modError().isEmpty() ? app->modStatus() : QString(),
+        QString(), QStringLiteral("info"));
+    m_download->setProgress(mods->isBusy(), tr("Installing mods"),
+                            !mods->progressText().isEmpty() ? mods->progressText() : mods->status(),
+                            mods->progress(), tr("Cancel"));
+    m_searchButton->setEnabled(!app->modSearchRunning());
+    m_updateAllButton->setVisible(!app->modUpdates().isEmpty());
+    m_updateAllButton->setEnabled(!mods->isBusy());
+    const bool busy = app->loaders()->isBusy();
+    for (AppButton *button : m_loaderPickerRow->findChildren<AppButton *>())
+        button->setEnabled(!busy);
+    m_loaderBusyLabel->setVisible(hasInstance && busy);
+    m_loaderBusyLabel->setText(hasInstance && busy ? tr("Working…") : QString());
+    m_installLoaderButton->setEnabled(m_loaderVersionBox->currentIndex() >= 0 && !busy);
+    updateLoaderLog();
+}
+
 void ModsPage::refresh()
 {
     auto *app = m_app;
@@ -476,33 +487,19 @@ void ModsPage::refresh()
     m_noInstanceBanner->setMessage(
         hasInstance ? QString() : tr("Select an instance on the Instances page to manage its mods."),
         hasInstance ? QString() : tr("Open instances"), QStringLiteral("warning"));
-    m_errorBanner->setMessage(app->modError(), QString(), QStringLiteral("critical"));
-    m_loaderLogRow->setVisible(app->loaderInstallerLogAvailable());
-    m_loaderLogHint->setText(
-        app->loaderInstallerLogAvailable()
-            ? tr("The log of the mod loader installer explains what went wrong.")
-            : QString());
-    m_loaderLogButton->setText(tr("Show log"));
-    m_statusBanner->setMessage(
-        !app->modStatus().isEmpty() && app->modError().isEmpty() ? app->modStatus() : QString(),
-        QString(), QStringLiteral("info"));
     m_loaderHint->setText(
         loaderType.isEmpty()
             ? QString()
             : tr("Removing the loader keeps the installed mods. They cannot be loaded without their loader, so remove them as well."));
     m_loaderHint->setVisible(!m_loaderHint->text().isEmpty());
 
-    auto *mods = app->mods();
-    m_download->setProgress(mods->isBusy(), tr("Installing mods"),
-                            !mods->progressText().isEmpty() ? mods->progressText() : mods->status(),
-                            mods->progress(), tr("Cancel"));
-
     m_instanceCard->setVisible(hasInstance);
     if (hasInstance) {
         const QString name = active.value(QStringLiteral("name")).toString();
         m_instanceTitle->setText(name.isEmpty() ? tr("No instance") : name);
-        m_instanceSubtitle->setText(tr("Minecraft %1")
-                                        .arg(active.value(QStringLiteral("versionId")).toString()));
+        const QString versionId = active.value(QStringLiteral("versionId")).toString();
+        m_instanceSubtitle->setText(tr("Minecraft %1").arg(versionId.isEmpty() ? QStringLiteral("?")
+                                                                               : versionId));
         if (!loaderType.isEmpty()) {
             m_loaderPill->setPill(QStringLiteral("%1 %2")
                                       .arg(loaderType,
@@ -515,21 +512,16 @@ void ModsPage::refresh()
         const bool pickerVisible = loaderType.isEmpty() || m_loaderPickerOpen;
         m_loaderPickerRow->setVisible(pickerVisible);
         m_changeRow->setVisible(!loaderType.isEmpty() && !m_loaderPickerOpen);
-        const bool busy = app->loaders()->isBusy();
-        for (AppButton *button : m_loaderPickerRow->findChildren<AppButton *>())
-            button->setEnabled(!busy);
-        m_loaderBusyLabel->setVisible(busy);
-        m_loaderBusyLabel->setText(busy ? tr("Working…") : QString());
         rebuildLoaderVersions();
         m_loaderVersionRow->setVisible(!app->loaderVersions().isEmpty());
         m_loaderVersionLabel->setText(tr("%1 version").arg(m_loaderType));
     } else {
         m_loaderPickerRow->hide();
         m_changeRow->hide();
+        m_loaderVersionRow->hide();
     }
 
     m_searchCard->setVisible(hasInstance && !loaderType.isEmpty());
-    m_searchButton->setEnabled(!app->modSearchRunning());
     const QVariantList recommended = app->recommendedMods();
     m_recommendedCard->setVisible(hasInstance && !loaderType.isEmpty() && !recommended.isEmpty());
     rebuildRecommended();
@@ -538,8 +530,6 @@ void ModsPage::refresh()
     rebuildResults();
     const QVariantList installed = app->installedMods();
     m_installedCard->setVisible(hasInstance && !installed.isEmpty());
-    m_updateAllButton->setVisible(!app->modUpdates().isEmpty());
-    m_updateAllButton->setEnabled(!mods->isBusy());
     rebuildInstalled();
     const bool showEmpty = hasInstance && !loaderType.isEmpty() && results.isEmpty()
                            && installed.isEmpty();
@@ -548,6 +538,7 @@ void ModsPage::refresh()
         m_empty->setContent(QStringLiteral("system-search"), tr("No mods yet"),
                             tr("Search Modrinth and install a mod to get started."));
     }
+    refreshTransient();
 }
 
 void ModsPage::rebuildLoaderVersions()
@@ -597,11 +588,42 @@ void ModsPage::refreshDetails()
     m_detailsInstallButton->setText(tr("Install"));
     m_detailsVersionLabel->setText(tr("Version"));
 
+    UiUtil::clearLayout(m_detailsCategories->layout());
+    const QStringList categories = details.value(QStringLiteral("categories")).toStringList();
+    for (const QString &category : categories) {
+        auto *chip = makeLabel(category, QStringLiteral("muted"), QString(), -1.0, false,
+                               m_detailsCategories);
+        chip->setStyleSheet(
+            QStringLiteral("QLabel { background: %1; border-radius: 3px; padding: 1px 5px; }")
+                .arg(UiUtil::roleColorName(QStringLiteral("surfaceAlt"))));
+        m_detailsCategories->layout()->addWidget(chip);
+    }
+    m_detailsCategories->setVisible(!categories.isEmpty());
+
+    UiUtil::clearLayout(m_detailsGallery->layout());
+    const QStringList gallery = details.value(QStringLiteral("gallery")).toStringList();
+    int galleryCount = 0;
+    for (const QString &url : gallery) {
+        if (galleryCount >= 6)
+            break;
+        auto *image = new RemoteImage(132, 88, m_detailsGallery);
+        image->setImageUrl(url);
+        m_detailsGallery->layout()->addWidget(image);
+        ++galleryCount;
+    }
+    m_detailsGallery->setVisible(galleryCount > 0);
+
     const QString html = details.value(QStringLiteral("bodyHtml")).toString();
     const QString body = details.value(QStringLiteral("body")).toString();
-    m_detailsBody->setHtml(html.isEmpty() ? body.toHtmlEscaped().replace(QLatin1Char('\n'),
-                                                                         QStringLiteral("<br>"))
-                                          : html);
+    m_detailsBody->setVisible(!html.isEmpty() || !body.isEmpty());
+    if (!html.isEmpty()) {
+        m_detailsBody->setHtml(html);
+    } else if (!body.isEmpty()) {
+        m_detailsBody->setHtml(body.toHtmlEscaped().replace(QLatin1Char('\n'),
+                                                            QStringLiteral("<br>")));
+    } else {
+        m_detailsBody->clear();
+    }
     const QString issues = details.value(QStringLiteral("issuesUrl")).toString();
     const QString source = details.value(QStringLiteral("sourceUrl")).toString();
     m_detailsIssues->setVisible(!issues.isEmpty());
@@ -645,9 +667,10 @@ void ModsPage::refreshPlan()
 void ModsPage::rebuildRecommended()
 {
     UiUtil::clearLayout(m_recommendedLayout);
+    int index = 0;
     for (const QVariant &value : m_app->recommendedMods()) {
         const QVariantMap data = value.toMap();
-        auto *row = new ListRow(false, m_recommendedCard);
+        auto *row = new ListRow(index % 2 == 1, m_recommendedCard);
         auto *icon = new ProjectIcon(QStringLiteral("text-x-generic"), QStringLiteral("faint"), 36, row);
         icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
         row->row()->addWidget(icon);
@@ -668,15 +691,17 @@ void ModsPage::rebuildRecommended()
         connect(install, &QPushButton::clicked, this, [this, id] { m_app->installMod(id); });
         row->row()->addWidget(install);
         m_recommendedLayout->addWidget(row);
+        ++index;
     }
 }
 
 void ModsPage::rebuildResults()
 {
     UiUtil::clearLayout(m_resultsLayout);
+    int index = 0;
     for (const QVariant &value : m_app->modResults()) {
         const QVariantMap data = value.toMap();
-        auto *row = new ListRow(false, m_resultsCard);
+        auto *row = new ListRow(index % 2 == 1, m_resultsCard);
         auto *col = new QVBoxLayout;
         col->setSpacing(2);
         auto *top = new QHBoxLayout;
@@ -685,17 +710,6 @@ void ModsPage::rebuildResults()
                                 QStringLiteral("text"), QStringLiteral("demi"));
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         top->addWidget(title, 1);
-        const QStringList categories = data.value(QStringLiteral("categories")).toStringList();
-        int shown = 0;
-        for (const QString &category : categories) {
-            if (shown >= 4)
-                break;
-            auto *chip = makeLabel(category, QStringLiteral("muted"), QString(), -1.0);
-            chip->setStyleSheet(QStringLiteral("QLabel { background: %1; border-radius: 3px; padding: 1px 5px; }")
-                                    .arg(UiUtil::roleColorName(QStringLiteral("surfaceAlt"))));
-            top->addWidget(chip);
-            ++shown;
-        }
         auto *detailsButton = new AppButton(tr("Details"), QStringLiteral("document-view"),
                                             QStringLiteral("quiet"), row);
         auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("secondary"), row);
@@ -706,6 +720,24 @@ void ModsPage::rebuildResults()
         top->addWidget(detailsButton);
         top->addWidget(install);
         col->addLayout(top);
+        const QStringList categories = data.value(QStringLiteral("categories")).toStringList();
+        if (!categories.isEmpty()) {
+            auto *chips = new QWidget(row);
+            new FlowLayout(chips, 4, 4);
+            int shown = 0;
+            for (const QString &category : categories) {
+                if (shown >= 8)
+                    break;
+                auto *chip = makeLabel(category, QStringLiteral("muted"), QString(), -1.0, false, chips);
+                chip->setStyleSheet(
+                    QStringLiteral("QLabel { background: %1; border-radius: 3px; padding: 1px 5px; }")
+                        .arg(UiUtil::roleColorName(QStringLiteral("surfaceAlt"))));
+                chips->layout()->addWidget(chip);
+                ++shown;
+            }
+            if (shown > 0)
+                col->addWidget(chips);
+        }
         auto *desc = makeLabel(data.value(QStringLiteral("description")).toString(),
                                QStringLiteral("muted"), QString(), -1.0, true);
         desc->setMaximumHeight(42);
@@ -716,6 +748,7 @@ void ModsPage::rebuildResults()
                                  QStringLiteral("faint"), QString(), -1.0));
         row->row()->addLayout(col, 1);
         m_resultsLayout->addWidget(row);
+        ++index;
     }
 }
 

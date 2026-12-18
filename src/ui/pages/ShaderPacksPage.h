@@ -25,7 +25,7 @@ private:
     void refresh();
     void rebuildInstalled();
     void rebuildProjectList(QVBoxLayout *layout, QWidget *parent, const QVariantList &items);
-    QWidget *makeProjectRow(const QVariantMap &data, QWidget *parent);
+    QWidget *makeProjectRow(const QVariantMap &data, bool alt, QWidget *parent);
 
     AppController *m_app = nullptr;
     PageHeader *m_header = nullptr;

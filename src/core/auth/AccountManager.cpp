@@ -226,6 +226,12 @@ QString AccountManager::accountType() const
     return tr("Microsoft");
 }
 
+bool AccountManager::thirdPartyAccount() const
+{
+    const StoredAccount *account = currentAccount();
+    return account && account->isThirdParty();
+}
+
 int AccountManager::accountCount() const
 {
     return m_accounts.size();
