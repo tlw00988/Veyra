@@ -2964,7 +2964,7 @@ void AppController::loadRecommendedDatapacks()
         return;
     m_recommendedDatapacksActive = true;
     m_modrinth->search({}, m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                       {QStringLiteral("datapack")}, 8, 0, QString(),
+                       {QStringLiteral("datapack")}, 8, 0, QStringLiteral("datapack"),
                        QStringLiteral("downloads"),
                        QStringLiteral("datapackRecommendations"));
 }
@@ -2982,7 +2982,7 @@ void AppController::searchDatapacks(const QString &query)
     emit datapackResultsChanged();
     setModStatus(tr("Searching Modrinth for data packs…"));
     m_modrinth->search(query, m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                       {QStringLiteral("datapack")}, 25, 0, QString(),
+                       {QStringLiteral("datapack")}, 25, 0, QStringLiteral("datapack"),
                        QStringLiteral("relevance"), QStringLiteral("datapackSearch"));
 }
 
@@ -3311,7 +3311,9 @@ void AppController::searchMods(const QString &query)
     m_modSearchRunning = true;
     emit modSearchRunningChanged();
     setModStatus(tr("Searching Modrinth…"));
-    m_modrinth->search(query, gameVersion, {loader}, 25, 0, QString(),
+    // Mod searches must be restricted to mods: without the project type
+    // Modrinth also ranks modpacks, shaders and resource packs in the hits.
+    m_modrinth->search(query, gameVersion, {loader}, 25, 0, QStringLiteral("mod"),
                       QStringLiteral("relevance"), QStringLiteral("modSearch"));
 }
 

@@ -1298,6 +1298,16 @@ void TestCore::modrinthUrlBuilding()
     QVERIFY(query.contains(QStringLiteral("facets=[[%22versions:26.3%22],[%22categories:fabric%22]]")));
     QVERIFY(query.contains(QStringLiteral("limit=25")));
 
+    // A project type facet keeps mod searches free of modpacks and other
+    // content types that share the loader category.
+    const QUrl typedSearch = ModrinthApi::searchUrl(QStringLiteral("sodium"),
+                                                     QStringLiteral("26.3"),
+                                                     {QStringLiteral("fabric")}, 25, 0,
+                                                     QStringLiteral("mod"));
+    QVERIFY(typedSearch.query(QUrl::FullyEncoded).contains(
+        QStringLiteral("facets=[[%22versions:26.3%22],[%22categories:fabric%22],"
+                       "[%22project_type:mod%22]]")));
+
     const QUrl versions = ModrinthApi::versionsUrl(QStringLiteral("AANobbMI"),
                                                     QStringLiteral("26.3"),
                                                     {QStringLiteral("fabric")});
