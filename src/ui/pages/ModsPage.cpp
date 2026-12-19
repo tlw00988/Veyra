@@ -7,13 +7,17 @@
 #include "ui/Widgets.h"
 
 #include <QComboBox>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollArea>
 #include <QTextBrowser>
 #include <QTextEdit>
+#include <QUrl>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 ModsPage::ModsPage(AppController *app, QWidget *parent)
     : QScrollArea(parent)
@@ -139,6 +143,79 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     });
     layout->addWidget(m_instanceCard);
 
+    // Installed mods are the primary management view; discovery stays below.
+    m_installedCard = new AppCard(content);
+    auto *installedHeader = new QHBoxLayout;
+    installedHeader->setSpacing(8);
+    m_installedTitle = makeHeadingLabel(QString(), m_installedCard);
+    m_installedCountLabel = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0);
+    m_openModsFolderButton = new AppButton(QString(), QStringLiteral("folder-open"),
+                                           QStringLiteral("secondary"), m_installedCard);
+    m_importModButton = new AppButton(QString(), QStringLiteral("document-open"),
+                                      QStringLiteral("secondary"), m_installedCard);
+    installedHeader->addWidget(m_installedTitle, 1);
+    installedHeader->addWidget(m_installedCountLabel);
+    installedHeader->addWidget(m_openModsFolderButton);
+    installedHeader->addWidget(m_importModButton);
+    m_installedCard->body()->addLayout(installedHeader);
+
+    auto *installedFilters = new QHBoxLayout;
+    installedFilters->setSpacing(8);
+    m_installedSearchField = new QLineEdit(m_installedCard);
+    m_installedStateBox = new QComboBox(m_installedCard);
+    m_installedSortBox = new QComboBox(m_installedCard);
+    m_installedStateBox->addItem(QString(), QStringLiteral("all"));
+    m_installedStateBox->addItem(QString(), QStringLiteral("enabled"));
+    m_installedStateBox->addItem(QString(), QStringLiteral("disabled"));
+    m_installedSortBox->addItem(QString(), QStringLiteral("name"));
+    m_installedSortBox->addItem(QString(), QStringLiteral("recent"));
+    installedFilters->addWidget(m_installedSearchField, 1);
+    installedFilters->addWidget(m_installedStateBox);
+    installedFilters->addWidget(m_installedSortBox);
+    m_installedCard->body()->addLayout(installedFilters);
+
+    auto *installedActions = new QHBoxLayout;
+    installedActions->setSpacing(8);
+    m_enableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
+    m_disableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
+    m_checkUpdatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
+                                         QStringLiteral("secondary"), m_installedCard);
+    m_updateAllButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_installedCard);
+    installedActions->addWidget(m_enableAllButton);
+    installedActions->addWidget(m_disableAllButton);
+    installedActions->addStretch(1);
+    installedActions->addWidget(m_checkUpdatesButton);
+    installedActions->addWidget(m_updateAllButton);
+    m_installedCard->body()->addLayout(installedActions);
+
+    m_installedLayout = new QVBoxLayout;
+    m_installedLayout->setSpacing(2);
+    m_installedCard->body()->addLayout(m_installedLayout);
+    layout->addWidget(m_installedCard);
+
+    connect(m_openModsFolderButton, &QPushButton::clicked, this,
+            [this] { m_app->openModFolder(); });
+    connect(m_importModButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a mod file"), QString(), tr("Mod files (*.jar)"));
+        if (!path.isEmpty())
+            m_app->importModFile(QUrl::fromLocalFile(path));
+    });
+    connect(m_installedSearchField, &QLineEdit::textChanged, this,
+            [this] { rebuildInstalled(); });
+    connect(m_installedStateBox, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this] { rebuildInstalled(); });
+    connect(m_installedSortBox, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this] { rebuildInstalled(); });
+    connect(m_checkUpdatesButton, &QPushButton::clicked, this,
+            [this] { m_app->checkModUpdates(); });
+    connect(m_updateAllButton, &QPushButton::clicked, this,
+            [this] { m_app->updateAllMods(); });
+    connect(m_enableAllButton, &QPushButton::clicked, this,
+            [this] { m_app->setAllModsEnabled(true); });
+    connect(m_disableAllButton, &QPushButton::clicked, this,
+            [this] { m_app->setAllModsEnabled(false); });
+
     // Search card.
     m_searchCard = new AppCard(content);
     auto *searchRow = new QHBoxLayout;
@@ -174,31 +251,6 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     m_resultsLayout->setSpacing(2);
     m_resultsCard->body()->addLayout(m_resultsLayout);
     layout->addWidget(m_resultsCard);
-
-    // Installed card.
-    m_installedCard = new AppCard(content);
-    auto *installedHeader = new QHBoxLayout;
-    installedHeader->setSpacing(8);
-    m_installedTitle = makeHeadingLabel(QString(), m_installedCard);
-    m_checkUpdatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
-                                         QStringLiteral("secondary"), m_installedCard);
-    m_updateAllButton = new AppButton(QString(), QString(), QStringLiteral("secondary"), m_installedCard);
-    m_enableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
-    m_disableAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
-    installedHeader->addWidget(m_installedTitle, 1);
-    installedHeader->addWidget(m_enableAllButton);
-    installedHeader->addWidget(m_disableAllButton);
-    installedHeader->addWidget(m_checkUpdatesButton);
-    installedHeader->addWidget(m_updateAllButton);
-    m_installedCard->body()->addLayout(installedHeader);
-    m_installedLayout = new QVBoxLayout;
-    m_installedLayout->setSpacing(2);
-    m_installedCard->body()->addLayout(m_installedLayout);
-    layout->addWidget(m_installedCard);
-    connect(m_checkUpdatesButton, &QPushButton::clicked, this, [this] { m_app->checkModUpdates(); });
-    connect(m_updateAllButton, &QPushButton::clicked, this, [this] { m_app->updateAllMods(); });
-    connect(m_enableAllButton, &QPushButton::clicked, this, [this] { m_app->setAllModsEnabled(true); });
-    connect(m_disableAllButton, &QPushButton::clicked, this, [this] { m_app->setAllModsEnabled(false); });
 
     // Modpack browser / updates card.
     m_modpackCard = new AppCard(content);
@@ -416,6 +468,25 @@ void ModsPage::retranslateUi()
         tr("The most downloaded mods that fit this instance, straight from Modrinth."));
     m_resultsTitle->setText(tr("Search results"));
     m_installedTitle->setText(tr("Installed mods"));
+    m_openModsFolderButton->setText(tr("Open folder"));
+    m_importModButton->setText(tr("Install from file"));
+    m_installedSearchField->setPlaceholderText(
+        tr("Filter by name, file, description or tag…"));
+    const QString stateFilter = m_installedStateBox->currentData().toString();
+    m_installedStateBox->blockSignals(true);
+    m_installedStateBox->clear();
+    m_installedStateBox->addItem(tr("All mods"), QStringLiteral("all"));
+    m_installedStateBox->addItem(tr("Enabled"), QStringLiteral("enabled"));
+    m_installedStateBox->addItem(tr("Disabled"), QStringLiteral("disabled"));
+    m_installedStateBox->setCurrentIndex(qMax(0, m_installedStateBox->findData(stateFilter)));
+    m_installedStateBox->blockSignals(false);
+    const QString sortOrder = m_installedSortBox->currentData().toString();
+    m_installedSortBox->blockSignals(true);
+    m_installedSortBox->clear();
+    m_installedSortBox->addItem(tr("Name (A–Z)"), QStringLiteral("name"));
+    m_installedSortBox->addItem(tr("Recently added"), QStringLiteral("recent"));
+    m_installedSortBox->setCurrentIndex(qMax(0, m_installedSortBox->findData(sortOrder)));
+    m_installedSortBox->blockSignals(false);
     m_checkUpdatesButton->setText(tr("Check for updates"));
     m_updateAllButton->setText(tr("Update all"));
     m_enableAllButton->setText(tr("Enable all"));
@@ -522,6 +593,12 @@ void ModsPage::refreshTransient()
     m_modpackSearchButton->setEnabled(!app->modpackSearchRunning());
     m_updateAllButton->setVisible(!app->modUpdates().isEmpty());
     m_updateAllButton->setEnabled(!mods->isBusy());
+    const bool hasMods = !app->installedMods().isEmpty();
+    m_enableAllButton->setEnabled(hasInstance && hasMods && !mods->isBusy());
+    m_disableAllButton->setEnabled(hasInstance && hasMods && !mods->isBusy());
+    m_checkUpdatesButton->setEnabled(hasInstance && hasMods && !mods->isBusy());
+    m_importModButton->setEnabled(hasInstance && !mods->isBusy());
+    m_openModsFolderButton->setEnabled(hasInstance);
     const bool busy = app->loaders()->isBusy();
     for (AppButton *button : m_loaderPickerRow->findChildren<AppButton *>())
         button->setEnabled(!busy);
@@ -583,14 +660,15 @@ void ModsPage::refresh()
     m_resultsCard->setVisible(hasInstance && !loaderType.isEmpty() && !results.isEmpty());
     rebuildResults();
     const QVariantList installed = app->installedMods();
-    m_installedCard->setVisible(hasInstance && !installed.isEmpty());
+    m_installedCard->setVisible(hasInstance);
     rebuildInstalled();
     const bool showEmpty = hasInstance && !loaderType.isEmpty() && results.isEmpty()
-                           && installed.isEmpty();
+                           && installed.isEmpty() && !app->modSearchRunning()
+                           && !m_searchField->text().trimmed().isEmpty();
     m_empty->setVisible(showEmpty);
     if (showEmpty) {
-        m_empty->setContent(QStringLiteral("system-search"), tr("No mods yet"),
-                            tr("Search Modrinth and install a mod to get started."));
+        m_empty->setContent(QStringLiteral("system-search"), tr("No search results"),
+                            tr("Try a different search or install a mod from a file."));
     }
     rebuildModpackSection();
     refreshTransient();
@@ -858,6 +936,69 @@ void ModsPage::rebuildResults()
 void ModsPage::rebuildInstalled()
 {
     UiUtil::clearLayout(m_installedLayout);
+    const QVariantList installed = m_app->installedMods();
+    int enabledCount = 0;
+    for (const QVariant &value : installed) {
+        if (value.toMap().value(QStringLiteral("enabled")).toBool())
+            ++enabledCount;
+    }
+
+    QList<QVariantMap> visibleMods;
+    const QString query = m_installedSearchField->text().trimmed();
+    const QString stateFilter = m_installedStateBox->currentData().toString();
+    for (const QVariant &value : installed) {
+        const QVariantMap data = value.toMap();
+        const bool enabled = data.value(QStringLiteral("enabled")).toBool();
+        if (stateFilter == QLatin1String("enabled") && !enabled)
+            continue;
+        if (stateFilter == QLatin1String("disabled") && enabled)
+            continue;
+
+        const QStringList categories = data.value(QStringLiteral("categories")).toStringList();
+        const QStringList searchable {
+            data.value(QStringLiteral("title")).toString(),
+            data.value(QStringLiteral("fileName")).toString(),
+            data.value(QStringLiteral("description")).toString(),
+            data.value(QStringLiteral("author")).toString(),
+        };
+        bool matches = query.isEmpty();
+        for (const QString &text : searchable)
+            matches = matches || text.contains(query, Qt::CaseInsensitive);
+        for (const QString &category : categories)
+            matches = matches || category.contains(query, Qt::CaseInsensitive);
+        if (matches)
+            visibleMods.append(data);
+    }
+
+    const QString sortOrder = m_installedSortBox->currentData().toString();
+    std::stable_sort(visibleMods.begin(), visibleMods.end(),
+                     [sortOrder](const QVariantMap &left, const QVariantMap &right) {
+        if (sortOrder == QLatin1String("recent")) {
+            const qint64 leftDate = left.value(QStringLiteral("installedAt")).toLongLong();
+            const qint64 rightDate = right.value(QStringLiteral("installedAt")).toLongLong();
+            if (leftDate != rightDate)
+                return leftDate > rightDate;
+        }
+        QString leftName = left.value(QStringLiteral("title")).toString();
+        QString rightName = right.value(QStringLiteral("title")).toString();
+        if (leftName.isEmpty())
+            leftName = left.value(QStringLiteral("fileName")).toString();
+        if (rightName.isEmpty())
+            rightName = right.value(QStringLiteral("fileName")).toString();
+        return QString::localeAwareCompare(leftName.toCaseFolded(),
+                                           rightName.toCaseFolded()) < 0;
+    });
+
+    if (visibleMods.size() == installed.size()) {
+        m_installedCountLabel->setText(
+            tr("%1 mods · %2 enabled · %3 disabled")
+                .arg(installed.size()).arg(enabledCount).arg(installed.size() - enabledCount));
+    } else {
+        m_installedCountLabel->setText(
+            tr("%1 shown of %2 · %3 enabled")
+                .arg(visibleMods.size()).arg(installed.size()).arg(enabledCount));
+    }
+
     for (const QVariant &value : m_app->modUpdates()) {
         const QVariantMap data = value.toMap();
         auto *row = new QFrame(m_installedCard);
@@ -881,9 +1022,17 @@ void ModsPage::rebuildInstalled()
         rowLayout->addWidget(update);
         m_installedLayout->addWidget(row);
     }
+
+    if (visibleMods.isEmpty()) {
+        const QString emptyText = installed.isEmpty()
+            ? tr("No mods installed. Install a file or search Modrinth below.")
+            : tr("No installed mods match these filters.");
+        m_installedLayout->addWidget(
+            makeLabel(emptyText, QStringLiteral("muted"), QString(), -1.0, true));
+    }
+
     int index = 0;
-    for (const QVariant &value : m_app->installedMods()) {
-        const QVariantMap data = value.toMap();
+    for (const QVariantMap &data : visibleMods) {
         auto *row = new ListRow(index % 2 == 1, m_installedCard);
         auto *icon = new ProjectIcon(QStringLiteral("text-x-generic"), QStringLiteral("faint"), 36, row);
         icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
@@ -894,11 +1043,32 @@ void ModsPage::rebuildInstalled()
                                 QStringLiteral("text"), QStringLiteral("demi"));
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         col->addWidget(title);
-        col->addWidget(makeLabel(data.value(QStringLiteral("versionNumber")).toString(),
+        const QString version = data.value(QStringLiteral("versionNumber")).toString();
+        col->addWidget(makeLabel(version.isEmpty() ? tr("Local file") : version,
                                  QStringLiteral("muted"), QString(), -1.0));
+
+        const QStringList categories = data.value(QStringLiteral("categories")).toStringList();
+        if (!categories.isEmpty()) {
+            auto *chips = new QWidget(row);
+            new FlowLayout(chips, 4, 4);
+            for (int i = 0; i < qMin(categories.size(), 6); ++i) {
+                auto *chip = makeLabel(categories.at(i), QStringLiteral("muted"),
+                                       QString(), -1.0, false, chips);
+                chip->setStyleSheet(
+                    QStringLiteral("QLabel { background: %1; border-radius: 3px; padding: 1px 5px; }")
+                        .arg(UiUtil::roleColorName(QStringLiteral("surfaceAlt"))));
+                chips->layout()->addWidget(chip);
+            }
+            col->addWidget(chips);
+        }
+
         QString description = data.value(QStringLiteral("description")).toString();
-        if (description.isEmpty())
-            description = data.value(QStringLiteral("fileName")).toString();
+        const QString fileName = data.value(QStringLiteral("fileName")).toString();
+        if (!fileName.isEmpty()) {
+            if (!description.isEmpty())
+                description.prepend(QStringLiteral(" · "));
+            description.prepend(fileName);
+        }
         auto *desc = new ElidedLabel(description, Qt::ElideMiddle, row);
         desc->setTone(QStringLiteral("faint"));
         col->addWidget(desc);
@@ -906,7 +1076,6 @@ void ModsPage::rebuildInstalled()
         const bool enabled = data.value(QStringLiteral("enabled")).toBool();
         auto *toggle = new AppButton(enabled ? tr("Disable") : tr("Enable"), QString(),
                                      QStringLiteral("secondary"), row);
-        const QString fileName = data.value(QStringLiteral("fileName")).toString();
         connect(toggle, &QPushButton::clicked, this,
                 [this, fileName, enabled] { m_app->setModEnabled(fileName, !enabled); });
         row->row()->addWidget(toggle);

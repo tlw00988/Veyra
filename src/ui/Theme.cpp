@@ -116,6 +116,10 @@ void Theme::rebuild()
     const QColor base = palette.color(QPalette::Active, QPalette::Base);
     const QColor windowText = palette.color(QPalette::Active, QPalette::WindowText);
     const QColor text = palette.color(QPalette::Active, QPalette::Text);
+    const bool dark = window.lightness() < 128;
+    const auto matchesColorScheme = [dark](const QColor &color) {
+        return color.isValid() && ((color.lightness() < 128) == dark);
+    };
 
     QColor accent = palette.color(QPalette::Active, QPalette::Highlight);
     if (!accent.isValid())
@@ -124,8 +128,15 @@ void Theme::rebuild()
         accent = windowText;
 
     QColor alternate = palette.color(QPalette::Active, QPalette::AlternateBase);
-    if (alternate == base)
-        alternate = palette.color(QPalette::Active, QPalette::Midlight);
+    if (!matchesColorScheme(alternate)) {
+        alternate = blend(window, base, 50);
+    } else if (alternate == base) {
+        const QColor midlight = palette.color(QPalette::Active, QPalette::Midlight);
+        // Midlight can be dark but still too bright for an alternate surface.
+        alternate = matchesColorScheme(midlight) && midlight != base
+                        ? midlight
+                        : blend(window, base, 50);
+    }
 
     QColor border = palette.color(QPalette::Active, QPalette::Mid);
     if (border == window || !border.isValid())
@@ -180,7 +191,7 @@ void Theme::rebuild()
         }
     }
 
-    m_dark = window.lightness() < 128;
+    m_dark = dark;
     if (m_dark) {
         // In a dark palette Base is darker than Window. The page uses the
         // deepest tone and cards are elevated above it.
@@ -199,8 +210,8 @@ void Theme::rebuild()
     m_textFaint = faint;
     m_border = border;
     m_hover = palette.color(QPalette::Active, QPalette::Button);
-    if (m_hover == window)
-        m_hover = palette.color(QPalette::Active, QPalette::Midlight);
+    if (m_hover == window || !matchesColorScheme(m_hover))
+        m_hover = alternate;
 
     m_selection = accent;
     m_selection.setAlpha(m_dark ? 70 : 48);

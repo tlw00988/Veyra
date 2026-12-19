@@ -2263,6 +2263,40 @@ int AppController::setAllModsEnabled(bool enabled)
     return changed;
 }
 
+bool AppController::importModFile(const QUrl &file)
+{
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before importing a mod."));
+        return false;
+    }
+    if (m_mods->isBusy()) {
+        setModStatus({}, tr("Wait for the current mod operation to finish before importing a file."));
+        return false;
+    }
+
+    const QString sourcePath = localFile(file);
+    QString error;
+    if (!ModManager::importLocalFile(m_activeInstanceId, activeGameDir(), sourcePath, &error)) {
+        setModStatus({}, error);
+        return false;
+    }
+    refreshModsForActiveInstance();
+    setModStatus(tr("Imported %1.").arg(QFileInfo(sourcePath).fileName()));
+    return true;
+}
+
+void AppController::openModFolder()
+{
+    const QString gameDir = activeGameDir();
+    if (m_activeInstanceId.isEmpty() || gameDir.isEmpty()) {
+        setModStatus({}, tr("Select an instance before opening its mod folder."));
+        return;
+    }
+    const QString path = ModManager::modsDirectory(gameDir);
+    if (!QDir().mkpath(path) || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        setModStatus({}, tr("Could not open the mod folder."));
+}
+
 void AppController::installModWithOptionals(const QString &projectId,
                                             const QStringList &optionalProjectIds)
 {

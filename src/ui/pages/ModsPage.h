@@ -85,6 +85,12 @@ private:
 
     AppCard *m_installedCard = nullptr;
     QLabel *m_installedTitle = nullptr;
+    QLabel *m_installedCountLabel = nullptr;
+    QLineEdit *m_installedSearchField = nullptr;
+    QComboBox *m_installedStateBox = nullptr;
+    QComboBox *m_installedSortBox = nullptr;
+    AppButton *m_openModsFolderButton = nullptr;
+    AppButton *m_importModButton = nullptr;
     AppButton *m_checkUpdatesButton = nullptr;
     AppButton *m_updateAllButton = nullptr;
     AppButton *m_enableAllButton = nullptr;

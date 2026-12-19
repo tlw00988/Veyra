@@ -276,6 +276,8 @@ public:
     // Mod management: enable/disable, optional dependencies, notices.
     Q_INVOKABLE bool setModEnabled(const QString &fileName, bool enabled);
     Q_INVOKABLE int setAllModsEnabled(bool enabled);
+    Q_INVOKABLE bool importModFile(const QUrl &file);
+    Q_INVOKABLE void openModFolder();
     Q_INVOKABLE void installModWithOptionals(const QString &projectId,
                                              const QStringList &optionalProjectIds);
     // Modrinth modpack browser / installer and updater.

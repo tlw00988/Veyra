@@ -982,6 +982,26 @@
         <translation>%1 与 %2 不兼容。</translation>
     </message>
     <message>
+        <source>Select an instance before importing a mod.</source>
+        <translation>导入模组前，请先选择实例。</translation>
+    </message>
+    <message>
+        <source>Wait for the current mod operation to finish before importing a file.</source>
+        <translation>请先等待当前模组操作完成，再导入文件。</translation>
+    </message>
+    <message>
+        <source>Imported %1.</source>
+        <translation>已导入 %1。</translation>
+    </message>
+    <message>
+        <source>Select an instance before opening its mod folder.</source>
+        <translation>打开模组目录前，请先选择实例。</translation>
+    </message>
+    <message>
+        <source>Could not open the mod folder.</source>
+        <translation>无法打开模组目录。</translation>
+    </message>
+    <message>
         <source>Searching Modrinth for modpacks…</source>
         <translation>正在 Modrinth 搜索整合包…</translation>
     </message>
@@ -2794,6 +2814,22 @@
         <translation>模组 %1 的文件名不合法。</translation>
     </message>
     <message>
+        <source>Choose a valid mod file with the .jar extension.</source>
+        <translation>请选择有效的 .jar 模组文件。</translation>
+    </message>
+    <message>
+        <source>A mod with the same file name is already installed.</source>
+        <translation>已存在同名模组文件。</translation>
+    </message>
+    <message>
+        <source>The mod file could not be copied into the instance.</source>
+        <translation>无法将模组文件复制到实例。</translation>
+    </message>
+    <message>
+        <source>The mod was copied, but its index could not be saved.</source>
+        <translation>模组文件已复制，但无法保存模组索引。</translation>
+    </message>
+    <message>
         <source>%1 is not compatible with the installed mod %2.</source>
         <translation>%1 与已安装的模组 %2 不兼容。</translation>
     </message>
@@ -2883,6 +2919,38 @@
         <translation>移除加载器不会删除已安装的模组。没有对应的加载器它们无法被加载，请一并移除。</translation>
     </message>
     <message>
+        <source>Open folder</source>
+        <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>Install from file</source>
+        <translation>从文件安装</translation>
+    </message>
+    <message>
+        <source>Filter by name, file, description or tag…</source>
+        <translation>按名称、文件名、描述或标签筛选…</translation>
+    </message>
+    <message>
+        <source>All mods</source>
+        <translation>全部模组</translation>
+    </message>
+    <message>
+        <source>Enabled</source>
+        <translation>已启用</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>已禁用</translation>
+    </message>
+    <message>
+        <source>Name (A–Z)</source>
+        <translation>名称（A–Z）</translation>
+    </message>
+    <message>
+        <source>Recently added</source>
+        <translation>最近添加</translation>
+    </message>
+    <message>
         <source>Enable all</source>
         <translation>全部启用</translation>
     </message>
@@ -2947,6 +3015,14 @@
         <translation>安装加载器</translation>
     </message>
     <message>
+        <source>Select a mod file</source>
+        <translation>选择模组文件</translation>
+    </message>
+    <message>
+        <source>Mod files (*.jar)</source>
+        <translation>模组文件 (*.jar)</translation>
+    </message>
+    <message>
         <source>Search Modrinth for mods…</source>
         <translation>在 Modrinth 上搜索模组…</translation>
     </message>
@@ -2969,6 +3045,14 @@
     <message>
         <source>Working…</source>
         <translation>处理中…</translation>
+    </message>
+    <message>
+        <source>No search results</source>
+        <translation>没有搜索结果</translation>
+    </message>
+    <message>
+        <source>Try a different search or install a mod from a file.</source>
+        <translation>尝试其他搜索词，或从文件安装模组。</translation>
     </message>
     <message>
         <source>Details</source>
@@ -3001,6 +3085,26 @@
     <message>
         <source>Update</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>%1 mods · %2 enabled · %3 disabled</source>
+        <translation>%1 个模组 · 已启用 %2 个 · 已禁用 %3 个</translation>
+    </message>
+    <message>
+        <source>%1 shown of %2 · %3 enabled</source>
+        <translation>显示 %1 / %2 个 · 已启用 %3 个</translation>
+    </message>
+    <message>
+        <source>No mods installed. Install a file or search Modrinth below.</source>
+        <translation>尚未安装模组。可从文件安装，或在下方搜索 Modrinth。</translation>
+    </message>
+    <message>
+        <source>No installed mods match these filters.</source>
+        <translation>没有符合这些筛选条件的已安装模组。</translation>
+    </message>
+    <message>
+        <source>Local file</source>
+        <translation>本地文件</translation>
     </message>
     <message>
         <source>Disable</source>

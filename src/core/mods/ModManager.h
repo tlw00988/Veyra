@@ -44,6 +44,8 @@ public:
 
 
     static QVariantList installedMods(const QString &instanceId, const QString &gameDir);
+    static bool importLocalFile(const QString &instanceId, const QString &gameDir,
+                                const QString &sourcePath, QString *error = nullptr);
 
     // Disabling a mod renames its file to "<name>.disabled" so the loader no
     // longer picks it up, without deleting the file or its index entry.

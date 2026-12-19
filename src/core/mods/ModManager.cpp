@@ -6,12 +6,14 @@
 #include "core/modrinth/ModrinthApi.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 
 namespace {
 
@@ -144,6 +146,7 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
 {
     const QJsonObject index = loadIndex(instanceId);
     QVariantList result;
+    QSet<QString> indexedFiles;
     const QJsonArray mods = index.value(QStringLiteral("mods")).toArray();
     const QString modsDir = modsDirectory(gameDir);
     for (const QJsonValue &value : mods) {
@@ -157,6 +160,7 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
             && QFileInfo::exists(QDir(modsDir).filePath(fileName + QStringLiteral(".disabled")));
         if (!enabledFile && !disabledFile)
             continue;
+        indexedFiles.insert(fileName.toCaseFolded());
         QVariantMap map;
         map.insert(QStringLiteral("fileName"), object.value(QStringLiteral("fileName")).toString());
         map.insert(QStringLiteral("title"), object.value(QStringLiteral("title")).toString());
@@ -176,7 +180,79 @@ QVariantList ModManager::installedMods(const QString &instanceId, const QString 
                        QJsonValue(dependencies).toVariant());
         result.append(map);
     }
+
+    const QFileInfoList files = QDir(modsDir).entryInfoList(
+        QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &info : files) {
+        const QString diskName = info.fileName();
+        const bool disabled = diskName.endsWith(QStringLiteral(".jar.disabled"),
+                                                Qt::CaseInsensitive);
+        const QString fileName = disabled
+            ? diskName.left(diskName.size() - QStringLiteral(".disabled").size())
+            : diskName;
+        if (!fileName.endsWith(QStringLiteral(".jar"), Qt::CaseInsensitive)
+            || indexedFiles.contains(fileName.toCaseFolded()))
+            continue;
+        indexedFiles.insert(fileName.toCaseFolded());
+
+        result.append(QVariantMap {
+            { QStringLiteral("fileName"), fileName },
+            { QStringLiteral("title"), QFileInfo(fileName).completeBaseName() },
+            { QStringLiteral("projectId"), QString() },
+            { QStringLiteral("versionId"), QString() },
+            { QStringLiteral("versionNumber"), QString() },
+            { QStringLiteral("sha1"), QString() },
+            { QStringLiteral("size"), info.size() },
+            { QStringLiteral("installedAt"), info.lastModified().toMSecsSinceEpoch() },
+            { QStringLiteral("enabled"), !disabled },
+        });
+    }
     return result;
+}
+
+bool ModManager::importLocalFile(const QString &instanceId, const QString &gameDir,
+                                 const QString &sourcePath, QString *error)
+{
+    if (error)
+        error->clear();
+
+    const QFileInfo source(sourcePath);
+    if (instanceId.isEmpty() || gameDir.isEmpty() || !source.isFile()
+        || source.suffix().compare(QStringLiteral("jar"), Qt::CaseInsensitive) != 0) {
+        if (error)
+            *error = tr("Choose a valid mod file with the .jar extension.");
+        return false;
+    }
+
+    const QString fileName = source.fileName();
+    const QString modsDir = modsDirectory(gameDir);
+    const QString destination = QDir(modsDir).filePath(fileName);
+    if (QFileInfo::exists(destination)
+        || QFileInfo::exists(destination + QStringLiteral(".disabled"))) {
+        if (error)
+            *error = tr("A mod with the same file name is already installed.");
+        return false;
+    }
+    if (!QDir().mkpath(modsDir) || !QFile::copy(source.absoluteFilePath(), destination)) {
+        if (error)
+            *error = tr("The mod file could not be copied into the instance.");
+        return false;
+    }
+
+    const QVariantMap entry = modToMap(fileName, source.completeBaseName(), QString(),
+                                       QString(), QString(), QString(), source.size(),
+                                       QDateTime::currentMSecsSinceEpoch());
+    QJsonObject index = loadIndex(instanceId);
+    QJsonArray entries = index.value(QStringLiteral("mods")).toArray();
+    entries.append(QJsonObject::fromVariantMap(entry));
+    index.insert(QStringLiteral("mods"), entries);
+    if (!saveIndex(instanceId, index)) {
+        QFile::remove(destination);
+        if (error)
+            *error = tr("The mod was copied, but its index could not be saved.");
+        return false;
+    }
+    return true;
 }
 
 QVariantList ModManager::modNotices(const QString &instanceId, const QString &gameDir)

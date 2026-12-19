@@ -463,6 +463,7 @@ private slots:
     void gameLogStreamParsing();
     void gameLogStreamParsingUppercase();
     void modIndexHandling();
+    void modManagerDiscoversAndImportsLocalMods();
     void byteFormatting();
     void markdownConversions();
     void downloadQueueCancelItemAndResume();
@@ -2799,6 +2800,67 @@ void TestCore::modIndexHandling()
     // A mod that was removed by hand is not listed any more.
     QVERIFY(QFile::remove(second));
     QCOMPARE(ModManager::installedMods(instanceId, gameDir).size(), 0);
+
+    qunsetenv("VEYRA_DATA_DIR");
+}
+
+void TestCore::modManagerDiscoversAndImportsLocalMods()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("VEYRA_DATA_DIR", dir.path().toUtf8());
+
+    const QString instanceId = QStringLiteral("mod-local-import-test");
+    const QString gameDir = dir.filePath(QStringLiteral("game"));
+    const QString modsDir = QDir(gameDir).filePath(QStringLiteral("mods"));
+    QVERIFY(QDir().mkpath(modsDir));
+
+    QFile unmanaged(QDir(modsDir).filePath(QStringLiteral("unmanaged.jar")));
+    QVERIFY(unmanaged.open(QIODevice::WriteOnly));
+    QCOMPARE(unmanaged.write("jar"), qint64(3));
+    unmanaged.close();
+    QFile disabled(QDir(modsDir).filePath(QStringLiteral("disabled.jar.disabled")));
+    QVERIFY(disabled.open(QIODevice::WriteOnly));
+    QCOMPARE(disabled.write("jar"), qint64(3));
+    disabled.close();
+    QFile ignored(QDir(modsDir).filePath(QStringLiteral("readme.txt")));
+    QVERIFY(ignored.open(QIODevice::WriteOnly));
+    ignored.close();
+
+    QVariantList mods = ModManager::installedMods(instanceId, gameDir);
+    QCOMPARE(mods.size(), 2);
+    bool foundDisabled = false;
+    for (const QVariant &value : mods) {
+        const QVariantMap mod = value.toMap();
+        if (mod.value(QStringLiteral("fileName")).toString()
+            == QStringLiteral("disabled.jar")) {
+            QVERIFY(!mod.value(QStringLiteral("enabled")).toBool());
+            foundDisabled = true;
+        }
+    }
+    QVERIFY(foundDisabled);
+
+    const QString sourcePath = dir.filePath(QStringLiteral("imported.jar"));
+    QFile source(sourcePath);
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    QCOMPARE(source.write("import"), qint64(6));
+    source.close();
+
+    QString error;
+    QVERIFY2(ModManager::importLocalFile(instanceId, gameDir, sourcePath, &error),
+             qPrintable(error));
+    QVERIFY(QFileInfo::exists(QDir(modsDir).filePath(QStringLiteral("imported.jar"))));
+    QCOMPARE(ModManager::installedMods(instanceId, gameDir).size(), 3);
+
+    QVERIFY(!ModManager::importLocalFile(instanceId, gameDir, sourcePath, &error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!ModManager::importLocalFile(
+        instanceId, gameDir, QDir(modsDir).filePath(QStringLiteral("readme.txt")), &error));
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(ModManager::installedMods(instanceId, gameDir).size(), 3);
+    QCOMPARE(ModManager::setAllModsEnabled(instanceId, gameDir, false), 2);
+    for (const QVariant &value : ModManager::installedMods(instanceId, gameDir))
+        QVERIFY(!value.toMap().value(QStringLiteral("enabled")).toBool());
 
     qunsetenv("VEYRA_DATA_DIR");
 }
