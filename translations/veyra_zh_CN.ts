@@ -2265,8 +2265,16 @@
         <translation>列出加载器版本需要指定 Minecraft 版本。</translation>
     </message>
     <message>
+        <source>Could not load the %1 versions: %2</source>
+        <translation>无法加载 %1 版本：%2</translation>
+    </message>
+    <message>
         <source>Could not load the %1 versions (HTTP %2).</source>
         <translation>无法加载 %1 版本（HTTP %2）。</translation>
+    </message>
+    <message>
+        <source>Could not load %1 loader versions: %2</source>
+        <translation>无法加载 %1 加载器版本：%2</translation>
     </message>
     <message>
         <source>Could not load %1 loader versions (HTTP %2).</source>
@@ -2283,6 +2291,10 @@
     <message>
         <source>Preparing the %1 loader…</source>
         <translation>正在准备 %1 加载器…</translation>
+    </message>
+    <message>
+        <source>Could not download the loader profile: %1</source>
+        <translation>无法下载加载器配置：%1</translation>
     </message>
     <message>
         <source>Could not download the loader profile (HTTP %1).</source>
@@ -2329,16 +2341,8 @@
         <translation>正在下载 %1 安装器…</translation>
     </message>
     <message>
-        <source>Could not download the %1 installer (HTTP %2).</source>
-        <translation>无法下载 %1 安装器（HTTP %2）。</translation>
-    </message>
-    <message>
         <source>The downloaded %1 installer is empty.</source>
         <translation>下载到的 %1 安装器是空的。</translation>
-    </message>
-    <message>
-        <source>Cannot store the installer: %1</source>
-        <translation>无法保存安装器：%1</translation>
     </message>
     <message>
         <source>A Java runtime is required to install the %1 loader.</source>
@@ -2379,6 +2383,26 @@
     <message>
         <source>Downloading the installer…</source>
         <translation>正在下载安装器…</translation>
+    </message>
+    <message>
+        <source>Could not download the %1 installer: %2</source>
+        <translation>无法下载 %1 安装器：%2</translation>
+    </message>
+    <message>
+        <source>Note: the installer libraries could not be prepared (%1); the installer downloads them itself.</source>
+        <translation>注意：无法准备安装器依赖库（%1）；安装器将自行下载。</translation>
+    </message>
+    <message>
+        <source>Note: the installer libraries could not be read (%1); the installer downloads them itself.</source>
+        <translation>注意：无法读取安装器依赖库清单（%1）；安装器将自行下载。</translation>
+    </message>
+    <message>
+        <source>Note: the installer libraries could not be downloaded (%1); the installer downloads them itself.</source>
+        <translation>注意：无法下载安装器依赖库（%1）；安装器将自行下载。</translation>
+    </message>
+    <message>
+        <source>Downloading %1 installer libraries…</source>
+        <translation>正在下载 %1 个安装器依赖库…</translation>
     </message>
     <message>
         <source>Running the installer…</source>

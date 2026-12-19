@@ -73,6 +73,8 @@ add_library(veyra_core STATIC
     src/core/Format.cpp
     src/core/Proxy.h
     src/core/Proxy.cpp
+    src/core/Mirrors.h
+    src/core/Mirrors.cpp
     src/core/Settings.h
     src/core/Settings.cpp
     src/core/Instance.h

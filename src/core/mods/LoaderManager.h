@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/minecraft/DownloadManager.h"
 #include "core/mods/LoaderProfile.h"
 
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QVariantList>
 
-class DownloadManager;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QProcess;
@@ -79,6 +79,14 @@ public:
 
     // The URL of the official installer of a loader version.
     static QString installerUrl(const QString &type, const QString &loaderVersion);
+    // The library downloads described by the install_profile.json packed into
+    // a Forge/NeoForge installer. The installer checks <gameDir>/libraries
+    // first and skips every file it finds there, so pre-fetching them through
+    // the mirrors lets the installer run without downloading from the official
+    // maven hosts itself.
+    static QVector<DownloadRequest> installerLibraryRequests(const QByteArray &installProfile,
+                                                             const QString &gameDir,
+                                                             QString *error = nullptr);
     // Parses a maven-metadata.xml and returns the versions that belong to a
     // Minecraft version.
     static QVariantList parseMavenVersions(const QByteArray &xml, const QString &type,
@@ -108,6 +116,10 @@ private:
 
     void downloadInstaller(const QString &type, const QString &loaderVersion);
     void onInstallerDownloaded(const QString &installerPath);
+    // Downloads the libraries of the installer profile before the installer
+    // runs; falls back to letting the installer fetch them itself when the
+    // profile cannot be read.
+    void prefetchInstallerLibraries(const QString &installerPath);
     void runInstaller(const QString &installerPath);
     void onInstallerFinished(int exitCode);
     void writeLauncherProfile(const QString &gameDir);

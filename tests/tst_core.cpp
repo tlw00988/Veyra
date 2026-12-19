@@ -1,4 +1,5 @@
 #include "core/Format.h"
+#include "core/Mirrors.h"
 
 #include <QRegularExpression>
 #include "core/JavaDetector.h"
@@ -471,6 +472,8 @@ private slots:
     void worldAndShaderManagement();
     void modEnableDisableAndNotices();
     void settingsDesktopAndUpdates();
+    void mirrorMapping();
+    void installerLibraryRequests();
 };
 
 void TestCore::manifestParsing()
@@ -2327,6 +2330,169 @@ void TestCore::loaderVersionDiscovery()
              QStringLiteral("1.20.1"));
     QCOMPARE(legacyNeo.at(1).toMap().value(QStringLiteral("version")).toString(),
              QStringLiteral("47.1.105"));
+}
+
+void TestCore::mirrorMapping()
+{
+    const QString bmcl = QStringLiteral("https://bmclapi2.bangbang93.com");
+    const QString mcim = QStringLiteral("https://mod.mcimirror.top");
+
+    // Mojang services: version manifest, version metadata, assets and
+    // libraries are served by BMCLAPI.
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")),
+             QStringList{bmcl + QStringLiteral("/mc/game/version_manifest_v2.json")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://piston-data.mojang.com/v1/objects/cafe/client.jar")),
+             QStringList{bmcl + QStringLiteral("/v1/objects/cafe/client.jar")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://resources.download.minecraft.net/ab/abcdef")),
+             QStringList{bmcl + QStringLiteral("/assets/ab/abcdef")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral("https://libraries.minecraft.net/ca/x.jar")),
+             QStringList{bmcl + QStringLiteral("/maven/ca/x.jar")});
+
+    // Loader maven repositories and metadata.
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.0/x.jar")),
+             QStringList{bmcl + QStringLiteral("/maven/net/fabricmc/fabric-loader/0.16.0/x.jar")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://meta.fabricmc.net/v2/versions/loader/1.21.1")),
+             QStringList{bmcl + QStringLiteral("/fabric-meta/v2/versions/loader/1.21.1")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.2.32/"
+                 "forge-1.20.1-47.2.32-installer.jar")),
+             QStringList{bmcl + QStringLiteral("/maven/net/minecraftforge/forge/1.20.1-47.2.32/"
+                                               "forge-1.20.1-47.2.32-installer.jar")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral("https://maven.minecraftforge.net")),
+             QStringList{bmcl + QStringLiteral("/maven")});
+
+    // NeoForge maven: BMCLAPI first, then the official ForgeCDN host, both
+    // without the /releases segment for BMCLAPI.
+    const QString neoInstaller = QStringLiteral(
+        "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.264/"
+        "neoforge-21.1.264-installer.jar");
+    QCOMPARE(Mirrors::mirrorUrls(neoInstaller),
+             (QStringList{bmcl + QStringLiteral("/maven/net/neoforged/neoforge/21.1.264/"
+                                                "neoforge-21.1.264-installer.jar"),
+                          QStringLiteral("https://neoforged.forgecdn.net/releases/net/neoforged/"
+                                         "neoforge/21.1.264/neoforge-21.1.264-installer.jar")}));
+    const QString legacyNeo = QStringLiteral(
+        "https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-47.1.106/"
+        "forge-1.20.1-47.1.106-installer.jar");
+    const QStringList legacyMirrors = Mirrors::allUrls(legacyNeo);
+    QCOMPARE(legacyMirrors.size(), 3);
+    QCOMPARE(legacyMirrors.first(), legacyNeo);
+    QCOMPARE(legacyMirrors.at(1),
+             bmcl + QStringLiteral("/maven/net/neoforged/forge/1.20.1-47.1.106/"
+                                   "forge-1.20.1-47.1.106-installer.jar"));
+    QVERIFY(legacyMirrors.at(2).startsWith(QStringLiteral("https://neoforged.forgecdn.net/")));
+
+    // Modrinth API and CDN through MCIM.
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://api.modrinth.com/v2/project/sodium")),
+             QStringList{mcim + QStringLiteral("/modrinth/v2/project/sodium")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://cdn.modrinth.com/data/AANobbMI/versions/abc/file.jar")),
+             QStringList{mcim + QStringLiteral("/data/AANobbMI/versions/abc/file.jar")});
+
+    // CurseForge API and edge CDN through MCIM; mediafilez is explicitly not
+    // mirrored by MCIM.
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://api.curseforge.com/v1/mods/238222")),
+             QStringList{mcim + QStringLiteral("/curseforge/v1/mods/238222")});
+    QCOMPARE(Mirrors::mirrorUrls(QStringLiteral(
+                 "https://edge.forgecdn.net/files/1234/567/mod.jar")),
+             QStringList{mcim + QStringLiteral("/files/1234/567/mod.jar")});
+    QVERIFY(Mirrors::mirrorUrls(QStringLiteral(
+                "https://mediafilez.forgecdn.net/files/1234/567/image.png")).isEmpty());
+
+    // Services without a mirror and URLs already pointing at a mirror are
+    // left alone. The primary URL is always first in allUrls().
+    QVERIFY(Mirrors::mirrorUrls(QStringLiteral(
+                "https://meta.quiltmc.org/v3/versions/loader/1.21.1")).isEmpty());
+    QVERIFY(Mirrors::mirrorUrls(QStringLiteral(
+                "https://api.github.com/repos/x/y/releases")).isEmpty());
+    QVERIFY(Mirrors::mirrorUrls(bmcl + QStringLiteral("/maven/ca/x.jar")).isEmpty());
+    QVERIFY(Mirrors::mirrorUrls(mcim + QStringLiteral("/data/x/y/z.jar")).isEmpty());
+    const QStringList untouched = Mirrors::allUrls(QStringLiteral("https://example.com/file"));
+    QCOMPARE(untouched, QStringList{QStringLiteral("https://example.com/file")});
+
+    // The Modrinth search URL is mirrored as a whole, including its query.
+    const QUrl search = ModrinthApi::searchUrl(QStringLiteral("sodium"),
+                                               QStringLiteral("1.21.1"),
+                                               {QStringLiteral("fabric")}, 20, 0);
+    const QStringList searchUrls = Mirrors::allUrls(search.toString());
+    QCOMPARE(searchUrls.size(), 2);
+    QVERIFY(searchUrls.at(0).startsWith(QStringLiteral("https://api.modrinth.com/v2/search?")));
+    QVERIFY(searchUrls.at(1).startsWith(
+        mcim + QStringLiteral("/modrinth/v2/search?")));
+}
+
+void TestCore::installerLibraryRequests()
+{
+    const QByteArray profile = R"json({
+        "libraries": [
+            {
+                "name": "net.neoforged:fancymodloader:4.0.45",
+                "downloads": {"artifact": {
+                    "path": "net/neoforged/fancymodloader/4.0.45/fancymodloader-4.0.45.jar",
+                    "url": "https://maven.neoforged.net/releases/net/neoforged/fancymodloader/4.0.45/fancymodloader-4.0.45.jar",
+                    "sha1": "aaaa",
+                    "size": 123
+                }}
+            },
+            {
+                "name": "commons-io:commons-io:2.15.1",
+                "url": "https://repo.maven.apache.org/maven2/",
+                "downloads": {"artifact": {
+                    "path": "commons-io/commons-io/2.15.1/commons-io-2.15.1.jar",
+                    "sha1": "bbbb"
+                }}
+            },
+            {"name": "no:artifact:1.0"}
+        ]
+    })json";
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QVector<DownloadRequest> requests =
+        LoaderManager::installerLibraryRequests(profile, dir.path());
+    QCOMPARE(requests.size(), 2);
+    QCOMPARE(requests.at(0).url,
+             QStringLiteral("https://maven.neoforged.net/releases/net/neoforged/fancymodloader/"
+                            "4.0.45/fancymodloader-4.0.45.jar"));
+    QCOMPARE(requests.at(0).destination,
+             dir.path() + QStringLiteral("/libraries/net/neoforged/fancymodloader/"
+                                         "4.0.45/fancymodloader-4.0.45.jar"));
+    QCOMPARE(requests.at(0).sha1, QStringLiteral("aaaa"));
+    QCOMPARE(requests.at(0).size, 123);
+    QCOMPARE(requests.at(1).url,
+             QStringLiteral("https://repo.maven.apache.org/maven2/commons-io/commons-io/"
+                            "2.15.1/commons-io-2.15.1.jar"));
+    QCOMPARE(requests.at(1).sha1, QStringLiteral("bbbb"));
+    QCOMPARE(requests.at(1).size, -1);
+    // Both libraries have mirror fallbacks available.
+    QCOMPARE(Mirrors::mirrorUrls(requests.at(0).url).size(), 2);
+    QCOMPARE(Mirrors::mirrorUrls(requests.at(1).url).size(), 1);
+
+    // Paths escaping the libraries directory are rejected.
+    const QByteArray traversal = R"json({
+        "libraries": [{
+            "name": "x:y:1",
+            "downloads": {"artifact": {
+                "path": "../../outside.jar",
+                "url": "https://example.com/outside.jar"
+            }}
+        }]
+    })json";
+    QString error;
+    QVERIFY(LoaderManager::installerLibraryRequests(traversal, dir.path(), &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+
+    // A broken profile is reported instead of silently installing nothing.
+    QVERIFY(LoaderManager::installerLibraryRequests(QByteArrayLiteral("not json"),
+                                                    dir.path(), &error).isEmpty());
+    QVERIFY(!error.isEmpty());
 }
 
 void TestCore::zipWriterRoundTrip()

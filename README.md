@@ -256,6 +256,16 @@ tests/              QtTest suite (tst_core.cpp)
   Existing files are re-verified before being reused; downloads use `QSaveFile` so a cancelled or
   failed transfer never leaves a truncated file behind. Retries with back-off are applied to
   transient server errors.
+* **Mirrors are fallbacks, never the primary source.** Official URLs are always tried first.
+  On network errors or non-2xx responses the launcher rotates through the community mirrors:
+  BMCLAPI for Mojang metadata/assets/libraries and the Fabric, Forge and NeoForge repositories,
+  ForgeCDN for the NeoForge repository, and MCIM for the Modrinth API/CDN and CurseForge
+  API/edge CDN (`mediafilez.forgecdn.net` is not mirrored by MCIM). The same fallback applies to
+  the Modrinth client, the version manifest, loader metadata, loader library downloads and every
+  `DownloadManager` request. For Forge and NeoForge the libraries from the installer's embedded
+  `install_profile.json` are downloaded (with hash validation and mirror fallback) into the
+  instance's `libraries/` directory before the official installer runs, so the installer reuses
+  them instead of depending only on the official maven hosts.
 * **One progress bar for every download.** The game installation, the loader installation, the mods,
   the modpacks, the instance copies and the authlib-injector all report their progress to the same
   place. `AppController` collects it (`downloadActive`, `downloadProgress`, `downloadTitle`,

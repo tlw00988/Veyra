@@ -1,5 +1,6 @@
 #include "ui/Widgets.h"
 
+#include "core/Mirrors.h"
 #include "ui/Theme.h"
 
 #include <QAbstractItemView>
@@ -1124,18 +1125,32 @@ void ProjectIcon::setFallbackVisible(bool visible)
 void ProjectIcon::loadUrl(const QString &url)
 {
     m_reply = nullptr;
-    QNetworkReply *reply = sharedNetwork()->get(QNetworkRequest(QUrl(url)));
+    QNetworkRequest request{QUrl(url)};
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = sharedNetwork()->get(request);
     m_reply = reply;
     QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         if (m_reply != reply)
             return;
         m_reply = nullptr;
-        const QByteArray data = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray data = reply->error() == QNetworkReply::NoError
+                && status >= 200 && status < 300
+            ? reply->readAll()
+            : QByteArray();
         QPixmap pixmap;
-        if (reply->error() == QNetworkReply::NoError)
+        if (!data.isEmpty())
             pixmap.loadFromData(data);
         if (pixmap.isNull()) {
+            // Community mirrors can serve an icon when the official CDN is
+            // unreachable.
+            const QStringList mirrors = Mirrors::mirrorUrls(url);
+            if (!mirrors.isEmpty()) {
+                loadUrl(mirrors.first());
+                return;
+            }
             m_image->setVisible(false);
             setFallbackVisible(true);
             return;
@@ -1171,18 +1186,34 @@ void RemoteImage::setImageUrl(const QString &url)
     clear();
     if (url.isEmpty())
         return;
-    QNetworkReply *reply = sharedNetwork()->get(QNetworkRequest(QUrl(url)));
+    loadUrl(url);
+}
+
+void RemoteImage::loadUrl(const QString &url)
+{
+    m_reply = nullptr;
+    QNetworkRequest request{QUrl(url)};
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = sharedNetwork()->get(request);
     m_reply = reply;
     QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         if (m_reply != reply)
             return;
         m_reply = nullptr;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QPixmap pixmap;
-        if (reply->error() == QNetworkReply::NoError)
+        if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300)
             pixmap.loadFromData(reply->readAll());
-        if (pixmap.isNull())
+        if (pixmap.isNull()) {
+            const QStringList mirrors = Mirrors::mirrorUrls(url);
+            if (!mirrors.isEmpty()) {
+                loadUrl(mirrors.first());
+                return;
+            }
             return;
+        }
         const QPixmap scaled = pixmap.scaled(m_size, Qt::KeepAspectRatio,
                                              Qt::SmoothTransformation);
         setPixmap(scaled);

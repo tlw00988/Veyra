@@ -1,9 +1,11 @@
 #include "core/mods/LoaderManager.h"
 
+#include "core/Mirrors.h"
 #include "core/Paths.h"
 #include "core/Format.h"
 #include "core/Proxy.h"
 #include "core/minecraft/DownloadManager.h"
+#include "core/minecraft/ZipExtractor.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -254,54 +256,47 @@ void LoaderManager::loadVersions(const QString &type, const QString &gameVersion
             url = QStringLiteral("%1/net/neoforged/forge/maven-metadata.xml").arg(kNeoForgeBase);
         else
             url = QStringLiteral("%1/net/neoforged/neoforge/maven-metadata.xml").arg(kNeoForgeBase);
-        QNetworkRequest request{QUrl(url)};
-        request.setHeader(QNetworkRequest::UserAgentHeader,
-                          QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
         if (m_reply) {
             m_reply->disconnect(this);
             m_reply->abort();
             m_reply->deleteLater();
+            m_reply = nullptr;
         }
-        m_reply = m_network.get(request);
-        QNetworkReply *reply = m_reply;
-        connect(reply, &QNetworkReply::finished, this, [this, reply, type, gameVersion] {
-            Q_UNUSED(gameVersion);
-            if (m_reply == reply)
-                m_reply = nullptr;
-            reply->deleteLater();
-
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        Mirrors::get(&m_network, this, QUrl(url), &m_reply,
+                     [this, type, gameVersion](int status, const QByteArray &payload,
+                                               const QString &networkError) {
+            if (status == 0 && !networkError.isEmpty()) {
+                setError(tr("Could not load the %1 versions: %2").arg(type, networkError));
+                emit failed(error());
+                return;
+            }
             if (status < 200 || status >= 300) {
                 setError(tr("Could not load the %1 versions (HTTP %2).").arg(type).arg(status));
                 emit failed(error());
                 return;
             }
-            const QVariantList versions = parseMavenVersions(reply->readAll(), type, gameVersion);
+            const QVariantList versions = parseMavenVersions(payload, type, gameVersion);
             emit versionsReady(type, versions);
         });
         return;
     }
 
     const QUrl url(baseFor(type) + QStringLiteral("/versions/loader/") + gameVersion.trimmed());
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
-    request.setRawHeader("Accept", "application/json");
 
     if (m_reply) {
         m_reply->disconnect(this);
         m_reply->abort();
         m_reply->deleteLater();
+        m_reply = nullptr;
     }
-    m_reply = m_network.get(request);
-    QNetworkReply *reply = m_reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, type, gameVersion] {
-        if (m_reply == reply)
-            m_reply = nullptr;
-        reply->deleteLater();
-
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray payload = reply->readAll();
+    Mirrors::get(&m_network, this, url, &m_reply,
+                 [this, type, gameVersion](int status, const QByteArray &payload,
+                                           const QString &networkError) {
+        if (status == 0 && !networkError.isEmpty()) {
+            setError(tr("Could not load %1 loader versions: %2").arg(type, networkError));
+            emit failed(error());
+            return;
+        }
         if (status < 200 || status >= 300) {
             setError(tr("Could not load %1 loader versions (HTTP %2).").arg(type).arg(status));
             emit failed(error());
@@ -381,25 +376,23 @@ void LoaderManager::fetchProfile(const QString &type, const QString &gameVersion
     setProgress(-1.0, tr("Looking up the loader profile…"));
     const QUrl url(baseFor(type) + QStringLiteral("/versions/loader/") + gameVersion
                    + QLatin1Char('/') + loaderVersion + QStringLiteral("/profile/json"));
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
-    request.setRawHeader("Accept", "application/json");
 
     if (m_reply) {
         m_reply->disconnect(this);
         m_reply->abort();
         m_reply->deleteLater();
+        m_reply = nullptr;
     }
-    m_reply = m_network.get(request);
-    QNetworkReply *reply = m_reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        if (m_reply == reply)
-            m_reply = nullptr;
-        reply->deleteLater();
-
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray payload = reply->readAll();
+    Mirrors::get(&m_network, this, url, &m_reply,
+                 [this](int status, const QByteArray &payload, const QString &networkError) {
+        if (m_cancelRequested) {
+            fail(tr("Loader installation canceled."));
+            return;
+        }
+        if (status == 0 && !networkError.isEmpty()) {
+            fail(tr("Could not download the loader profile: %1").arg(networkError));
+            return;
+        }
         if (status < 200 || status >= 300) {
             fail(tr("Could not download the loader profile (HTTP %1).").arg(status));
             return;
@@ -427,20 +420,18 @@ void LoaderManager::fetchMissingHashes()
         if (!library.sha1.isEmpty())
             continue;
         ++m_outstandingHashes;
-        const QUrl url(library.downloadUrl() + QStringLiteral(".sha1"));
-        QNetworkRequest request(url);
-        request.setHeader(QNetworkRequest::UserAgentHeader,
-                          QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
-        QNetworkReply *reply = m_network.get(request);
-        connect(reply, &QNetworkReply::finished, this, [this, reply] {
-            reply->deleteLater();
+        const QString officialUrl = library.downloadUrl() + QStringLiteral(".sha1");
+        Mirrors::get(&m_network, this, QUrl(officialUrl), nullptr,
+                     [this, officialUrl](int status, const QByteArray &payload, const QString &) {
             --m_outstandingHashes;
-            const QString hash = QString::fromLatin1(reply->readAll()).trimmed().toLower();
-            if (hash.size() == 40) {
-                for (LoaderLibrary &library : m_profile.libraries) {
-                    if (library.downloadUrl() + QStringLiteral(".sha1") == reply->request().url().toString()) {
-                        library.sha1 = hash;
-                        break;
+            if (status >= 200 && status < 300) {
+                const QString hash = QString::fromLatin1(payload).trimmed().toLower();
+                if (hash.size() == 40) {
+                    for (LoaderLibrary &library : m_profile.libraries) {
+                        if (library.downloadUrl() + QStringLiteral(".sha1") == officialUrl) {
+                            library.sha1 = hash;
+                            break;
+                        }
                     }
                 }
             }
@@ -561,51 +552,185 @@ void LoaderManager::downloadInstaller(const QString &type, const QString &loader
     setStatus(tr("Downloading the %1 installer…").arg(type));
     setProgress(-1.0, tr("Downloading the installer…"));
 
-    QNetworkRequest request{QUrl(url)};
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
-    if (m_reply) {
-        m_reply->disconnect(this);
-        m_reply->abort();
-        m_reply->deleteLater();
+    const QString directory = QDir(Paths::cacheDir())
+                                  .filePath(QStringLiteral("installers/") + type);
+    QDir().mkpath(directory);
+    const QString path = QDir(directory).filePath(
+        QStringLiteral("%1-%2-installer.jar").arg(type, loaderVersion));
+
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
     }
-    m_reply = m_network.get(request);
-    QNetworkReply *reply = m_reply;
-    connect(reply, &QNetworkReply::downloadProgress, this,
-            [this](qint64 received, qint64 total) {
+    m_downloads = new DownloadManager(this);
+    m_downloads->setConcurrency(1);
+    m_downloads->setMaxAttempts(4);
+    connect(m_downloads, &DownloadManager::finished, this, [this, path] {
+        if (m_cancelRequested) {
+            fail(tr("Loader installation canceled."));
+            return;
+        }
+        onInstallerDownloaded(path);
+    });
+    connect(m_downloads, &DownloadManager::failed, this, [this](const QString &error) {
+        fail(tr("Could not download the %1 installer: %2").arg(m_type, error));
+    });
+    connect(m_downloads, &DownloadManager::canceled, this, [this] {
+        m_cancelRequested = true;
+        fail(tr("Loader installation canceled."));
+    });
+    connect(m_downloads, &DownloadManager::progress, this,
+            [this](int, int, qint64 received, qint64 total) {
                 setProgress(total > 0 ? double(received) / double(total) : -1.0,
                             Format::download(0, 0, received, total));
             });
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        if (m_reply == reply)
-            m_reply = nullptr;
-        reply->deleteLater();
 
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status < 200 || status >= 300) {
-            fail(tr("Could not download the %1 installer (HTTP %2).").arg(m_type).arg(status));
-            return;
+    // Always fetch a fresh installer so a corrupt cached archive can never
+    // reach the installer or its prefetched profile.
+    QFile::remove(path);
+
+    DownloadRequest request;
+    request.url = url;
+    request.destination = path;
+    request.size = -1;
+    m_downloads->enqueue({request});
+    m_downloads->start();
+}
+
+QVector<DownloadRequest> LoaderManager::installerLibraryRequests(const QByteArray &installProfile,
+                                                                 const QString &gameDir,
+                                                                 QString *error)
+{
+    if (error)
+        error->clear();
+    QJsonParseError parseError{};
+    const QJsonDocument document = QJsonDocument::fromJson(installProfile, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        if (error) {
+            *error = parseError.error != QJsonParseError::NoError
+                ? parseError.errorString()
+                : QStringLiteral("the install profile is not a JSON object");
         }
-        const QByteArray payload = reply->readAll();
-        if (payload.isEmpty()) {
-            fail(tr("The downloaded %1 installer is empty.").arg(m_type));
-            return;
+        return {};
+    }
+
+    QVector<DownloadRequest> requests;
+    const QJsonArray libraries =
+        document.object().value(QStringLiteral("libraries")).toArray();
+    for (const QJsonValue &value : libraries) {
+        const QJsonObject entry = value.toObject();
+        const QJsonObject artifact = entry.value(QStringLiteral("downloads"))
+                                         .toObject()
+                                         .value(QStringLiteral("artifact"))
+                                         .toObject();
+        const QString path = artifact.value(QStringLiteral("path")).toString();
+        if (path.isEmpty())
+            continue;
+
+        // Reject paths that would write outside <gameDir>/libraries.
+        const QString cleanPath = QDir::cleanPath(path);
+        const bool driveLetter = cleanPath.size() >= 2 && cleanPath.at(1) == QLatin1Char(':')
+            && cleanPath.at(0).isLetter();
+        if (cleanPath.startsWith(QLatin1String("../")) || cleanPath == QLatin1String("..")
+            || cleanPath.startsWith(QLatin1Char('/')) || cleanPath.contains(QLatin1String("/../"))
+            || cleanPath.contains(QLatin1Char('\\')) || driveLetter) {
+            if (error)
+                *error = QStringLiteral("unsafe library path: %1").arg(path);
+            return {};
         }
 
-        const QString directory = QDir(Paths::cacheDir())
-                                      .filePath(QStringLiteral("installers/") + m_type);
-        QDir().mkpath(directory);
-        const QString path = QDir(directory).filePath(
-            QStringLiteral("%1-%2-installer.jar").arg(m_type, m_loaderVersion));
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            fail(tr("Cannot store the installer: %1").arg(file.errorString()));
+        // The repository of an entry without an absolute artifact URL is
+        // the maven root of the entry itself.
+        QString url = artifact.value(QStringLiteral("url")).toString();
+        if (url.isEmpty()) {
+            url = entry.value(QStringLiteral("url")).toString();
+            if (!url.isEmpty() && !url.endsWith(QLatin1Char('/')))
+                url += QLatin1Char('/');
+            url += path;
+        }
+        if (url.isEmpty())
+            continue;
+
+        DownloadRequest request;
+        request.url = url;
+        request.destination = QDir(gameDir).filePath(QStringLiteral("libraries/") + cleanPath);
+        request.sha1 = artifact.value(QStringLiteral("sha1")).toString();
+        const double size = artifact.value(QStringLiteral("size")).toDouble(-1);
+        request.size = size > 0 ? static_cast<qint64>(size) : -1;
+        requests.append(request);
+    }
+    return requests;
+}
+
+void LoaderManager::prefetchInstallerLibraries(const QString &installerPath)
+{
+    QString error;
+    QByteArray profile;
+    if (!ZipExtractor::readEntry(installerPath, QStringLiteral("install_profile.json"),
+                                 &profile, &error)) {
+        emit logMessage(
+            tr("Note: the installer libraries could not be prepared (%1); the installer "
+               "downloads them itself.")
+                .arg(error));
+        runInstaller(installerPath);
+        return;
+    }
+
+    const QVector<DownloadRequest> requests =
+        installerLibraryRequests(profile, m_gameDir, &error);
+    if (requests.isEmpty()) {
+        if (!error.isEmpty()) {
+            emit logMessage(
+                tr("Note: the installer libraries could not be read (%1); the installer "
+                   "downloads them itself.")
+                    .arg(error));
+        }
+        runInstaller(installerPath);
+        return;
+    }
+
+    if (m_downloads) {
+        m_downloads->disconnect(this);
+        m_downloads->cancel();
+        m_downloads->deleteLater();
+    }
+    m_downloads = new DownloadManager(this);
+    m_downloads->setConcurrency(6);
+    m_downloads->setMaxAttempts(4);
+    connect(m_downloads, &DownloadManager::finished, this, [this, installerPath] {
+        if (m_cancelRequested) {
+            fail(tr("Loader installation canceled."));
             return;
         }
-        file.write(payload);
-        file.close();
-        onInstallerDownloaded(path);
+        runInstaller(installerPath);
     });
+    connect(m_downloads, &DownloadManager::failed, this, [this, installerPath](const QString &error) {
+        if (m_cancelRequested) {
+            fail(tr("Loader installation canceled."));
+            return;
+        }
+        emit logMessage(
+            tr("Note: the installer libraries could not be downloaded (%1); the installer "
+               "downloads them itself.")
+                .arg(error));
+        runInstaller(installerPath);
+    });
+    connect(m_downloads, &DownloadManager::canceled, this, [this] {
+        m_cancelRequested = true;
+        fail(tr("Loader installation canceled."));
+    });
+    const int count = requests.size();
+    connect(m_downloads, &DownloadManager::progress, this,
+            [this, count](int completed, int total, qint64 received, qint64 bytesTotal) {
+                setStatus(tr("Downloading %1 installer libraries…").arg(count));
+                setProgress(bytesTotal > 0 ? double(received) / double(bytesTotal) : -1.0,
+                            Format::download(completed, total, received, bytesTotal));
+            });
+
+    setStatus(tr("Downloading %1 installer libraries…").arg(count));
+    m_downloads->enqueue(requests);
+    m_downloads->start();
 }
 
 void LoaderManager::writeLauncherProfile(const QString &gameDir)
@@ -670,13 +795,17 @@ void LoaderManager::onInstallerDownloaded(const QString &installerPath)
         fail(tr("Loader installation canceled."));
         return;
     }
+    if (QFileInfo(installerPath).size() <= 0) {
+        fail(tr("The downloaded %1 installer is empty.").arg(m_type));
+        return;
+    }
     if (m_javaPath.isEmpty()) {
         fail(tr("A Java runtime is required to install the %1 loader.").arg(m_type));
         return;
     }
 
     writeLauncherProfile(m_gameDir);
-    runInstaller(installerPath);
+    prefetchInstallerLibraries(installerPath);
 }
 
 void LoaderManager::runInstaller(const QString &installerPath)

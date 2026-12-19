@@ -24,33 +24,6 @@ QString assetObjectPath(const QString &assetsDir, const QString &hash)
         .filePath(hash.left(2) + QLatin1Char('/') + hash);
 }
 
-// Adds public BMCLAPI mirrors for the official Mojang hosts. The primary URL
-// is always tried first; DownloadManager rotates through the mirrors on
-// retries, so a blocked or slow official host still yields a verified file.
-void addDownloadMirrors(DownloadRequest &request)
-{
-    const QString &url = request.url;
-    QString mirror;
-    if (url.startsWith(QStringLiteral("https://libraries.minecraft.net/"))) {
-        mirror = QStringLiteral("https://bmclapi2.bangbang93.com/maven/")
-            + url.mid(QStringLiteral("https://libraries.minecraft.net/").size());
-    } else if (url.startsWith(QStringLiteral("https://resources.download.minecraft.net/"))) {
-        mirror = QStringLiteral("https://bmclapi2.bangbang93.com/assets/")
-            + url.mid(QStringLiteral("https://resources.download.minecraft.net/").size());
-    } else if (url.startsWith(QStringLiteral("https://piston-meta.mojang.com/"))) {
-        mirror = QStringLiteral("https://bmclapi2.bangbang93.com/")
-            + url.mid(QStringLiteral("https://piston-meta.mojang.com/").size());
-    } else if (url.startsWith(QStringLiteral("https://piston-data.mojang.com/"))) {
-        mirror = QStringLiteral("https://bmclapi2.bangbang93.com/")
-            + url.mid(QStringLiteral("https://piston-data.mojang.com/").size());
-    } else if (url.startsWith(QStringLiteral("https://launchermeta.mojang.com/"))) {
-        mirror = QStringLiteral("https://bmclapi2.bangbang93.com/")
-            + url.mid(QStringLiteral("https://launchermeta.mojang.com/").size());
-    }
-    if (!mirror.isEmpty() && !request.mirrors.contains(mirror))
-        request.mirrors.append(mirror);
-}
-
 bool writeMarker(const QString &instanceDir, QString *error)
 {
     const QString path = QDir(instanceDir).filePath(QStringLiteral(".veyra-installing"));
@@ -268,10 +241,7 @@ void VersionInstaller::startStage(const QVector<DownloadRequest> &requests, Stag
         emit canceled();
     });
 
-    QVector<DownloadRequest> withMirrors = requests;
-    for (DownloadRequest &request : withMirrors)
-        addDownloadMirrors(request);
-    manager->enqueue(withMirrors);
+    manager->enqueue(requests);
     manager->start();
 }
 

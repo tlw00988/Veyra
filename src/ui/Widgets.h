@@ -314,6 +314,7 @@ public:
     void setImageUrl(const QString &url);
 
 private:
+    void loadUrl(const QString &url);
     QSize m_size;
     QString m_url;
     QPointer<QNetworkReply> m_reply;

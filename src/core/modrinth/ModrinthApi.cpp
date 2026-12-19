@@ -1,5 +1,7 @@
 #include "core/modrinth/ModrinthApi.h"
 
+#include "core/Mirrors.h"
+
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QNetworkReply>
@@ -370,17 +372,29 @@ void ModrinthApi::abort()
 void ModrinthApi::get(const QUrl &url, const QString &requestId,
                       const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler)
 {
-    QNetworkRequest request(url);
+    const QStringList urls = Mirrors::allUrls(url.toString());
+    if (urls.isEmpty()) {
+        emit failed(tr("Modrinth returned an unexpected response."), requestId);
+        return;
+    }
+    getAttempt(urls, 0, requestId, handler);
+}
+
+void ModrinthApi::getAttempt(const QStringList &urls, int index, const QString &requestId,
+                             const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler)
+{
+    QNetworkRequest request{QUrl(urls.at(index))};
+    // The registered launcher name and version; MCIM (and Modrinth) identify
+    // clients by it.
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("VeyraLauncher/%1 (https://github.com/veyra-launcher)")
-                          .arg(QStringLiteral(VEYRA_VERSION)));
+                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
     request.setRawHeader("Accept", "application/json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply *reply = m_network.get(request);
     m_replies.insert(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, requestId, handler] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, urls, index, requestId, handler] {
         m_replies.remove(reply);
         reply->deleteLater();
 
@@ -389,11 +403,22 @@ void ModrinthApi::get(const QUrl &url, const QString &requestId,
         const QString networkError = reply->error() == QNetworkReply::NoError
             ? QString()
             : reply->errorString();
-
+        const bool canceled = reply->error() == QNetworkReply::OperationCanceledError;
+        const bool ok = reply->error() == QNetworkReply::NoError
+            && status >= 200 && status < 300;
         const QByteArray payload = reply->readAll();
+
         QJsonParseError parseError{};
         const QJsonDocument document = QJsonDocument::fromJson(payload, &parseError);
-        if (parseError.error != QJsonParseError::NoError) {
+        const bool validJson = parseError.error == QJsonParseError::NoError
+            && (document.isObject() || document.isArray());
+
+        if ((!ok || !validJson) && !canceled && index + 1 < urls.size()) {
+            getAttempt(urls, index + 1, requestId, handler);
+            return;
+        }
+
+        if (!validJson) {
             emit failed(networkError.isEmpty()
                             ? tr("Modrinth returned an invalid response: %1")
                                   .arg(parseError.errorString())
@@ -401,7 +426,6 @@ void ModrinthApi::get(const QUrl &url, const QString &requestId,
                         requestId);
             return;
         }
-
         if (document.isObject()) {
             handler(status, document.object(), QJsonArray(), networkError);
             return;

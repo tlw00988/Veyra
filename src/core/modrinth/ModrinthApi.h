@@ -87,8 +87,11 @@ signals:
     void failed(const QString &error, const QString &request);
 
 private:
-    void get(const QUrl &url, const QString &requestId,
-             const std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)> &handler);
+    using ResponseHandler =
+        std::function<void(int, const QJsonObject &, const QJsonArray &, const QString &)>;
+    void get(const QUrl &url, const QString &requestId, const ResponseHandler &handler);
+    void getAttempt(const QStringList &urls, int index, const QString &requestId,
+                    const ResponseHandler &handler);
     void abort();
 
     QNetworkAccessManager m_network;

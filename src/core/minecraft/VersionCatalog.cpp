@@ -1,5 +1,6 @@
 #include "core/minecraft/VersionCatalog.h"
 
+#include "core/Mirrors.h"
 #include "core/Paths.h"
 
 #include <QDateTime>
@@ -137,32 +138,20 @@ void VersionCatalog::refresh()
     setError({});
     setLoading(true);
 
-    QNetworkRequest request{QUrl(QString::fromLatin1(kManifestUrl))};
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
-    m_reply = m_network.get(request);
-
-    connect(m_reply, &QNetworkReply::finished, this, [this] {
-        QNetworkReply *reply = m_reply;
-        m_reply = nullptr;
-        reply->deleteLater();
+    Mirrors::get(&m_network, this, QUrl(QString::fromLatin1(kManifestUrl)), &m_reply,
+                 [this](int status, const QByteArray &data, const QString &networkError) {
         setLoading(false);
 
-        if (reply->error() != QNetworkReply::NoError) {
+        if (!networkError.isEmpty()) {
             setError(tr("Could not load the Minecraft version list: %1")
-                         .arg(reply->errorString()));
+                         .arg(networkError));
             return;
         }
-
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status >= 300) {
             setError(tr("The Minecraft version server returned HTTP %1.").arg(status));
             return;
         }
 
-        const QByteArray data = reply->readAll();
         QString parseError;
         const VersionManifest manifest = VersionManifest::parse(data, &parseError);
         if (!manifest.isValid()) {

@@ -1,3 +1,4 @@
+#include "core/Mirrors.h"
 #include "core/minecraft/DownloadManager.h"
 
 #include <QDir>
@@ -87,8 +88,14 @@ void DownloadManager::enqueue(const QVector<DownloadRequest> &requests)
         if (destinations.contains(request.destination))
             continue;
 
+        DownloadRequest normalized = request;
+        for (const QString &mirror : Mirrors::mirrorUrls(normalized.url)) {
+            if (mirror != normalized.url && !normalized.mirrors.contains(mirror))
+                normalized.mirrors.append(mirror);
+        }
+
         Item item;
-        item.request = request;
+        item.request = normalized;
         m_items.append(item);
         m_queue.enqueue(m_items.size() - 1);
         destinations.insert(request.destination);
@@ -547,12 +554,13 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
     } else if (networkError != QNetworkReply::NoError) {
         failure = tr("Network error while downloading %1: %2")
                       .arg(QUrl(request.url).fileName(), networkErrorText);
-        retryable = networkError != QNetworkReply::ContentNotFoundError
-            && networkError != QNetworkReply::AuthenticationRequiredError
-            && networkError != QNetworkReply::ProtocolInvalidOperationError;
+        retryable = networkError != QNetworkReply::AuthenticationRequiredError
+            && networkError != QNetworkReply::ProtocolInvalidOperationError
+            && (networkError != QNetworkReply::ContentNotFoundError
+                || !request.mirrors.isEmpty());
     } else if (status < 200 || status >= 300) {
         failure = tr("Server returned HTTP %1 for %2").arg(status).arg(QUrl(request.url).fileName());
-        retryable = isRetryableHttpStatus(status);
+        retryable = isRetryableHttpStatus(status) || !request.mirrors.isEmpty();
     } else if (request.size >= 0 && active->received != request.size) {
         failure = tr("Size mismatch for %1: expected %2 bytes, received %3")
                       .arg(QUrl(request.url).fileName())
