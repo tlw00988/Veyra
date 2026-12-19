@@ -100,6 +100,21 @@ LoaderProfile LoaderManager::loadProfile(const QString &instanceId)
     return LoaderProfile::fromJsonObject(document.object());
 }
 
+static bool isLegacyNeoForgeVersion(const QString &loaderVersion)
+{
+    const QString version = loaderVersion.trimmed();
+    return version.startsWith(QStringLiteral("47."))
+        || version.startsWith(QStringLiteral("1.20.1-47."));
+}
+
+static QString legacyNeoForgeMavenVersion(const QString &loaderVersion)
+{
+    const QString version = loaderVersion.trimmed();
+    if (version.startsWith(QStringLiteral("1.20.1-")))
+        return version;
+    return QStringLiteral("1.20.1-") + version;
+}
+
 QString LoaderManager::installerUrl(const QString &type, const QString &loaderVersion)
 {
     if (type == QLatin1String("forge")) {
@@ -107,6 +122,13 @@ QString LoaderManager::installerUrl(const QString &type, const QString &loaderVe
             .arg(kForgeBase, loaderVersion);
     }
     if (type == QLatin1String("neoforge")) {
+        // NeoForge for Minecraft 1.20.1 was still published under the
+        // net.neoforged:forge coordinates with "1.20.1-47.x" versions.
+        if (isLegacyNeoForgeVersion(loaderVersion)) {
+            const QString version = legacyNeoForgeMavenVersion(loaderVersion);
+            return QStringLiteral("%1/net/neoforged/forge/%2/forge-%2-installer.jar")
+                .arg(kNeoForgeBase, version);
+        }
         return QStringLiteral("%1/net/neoforged/neoforge/%2/neoforge-%2-installer.jar")
             .arg(kNeoForgeBase, loaderVersion);
     }
@@ -148,7 +170,10 @@ QString LoaderManager::minecraftVersionOfNeoForge(const QString &loaderVersion)
         return QStringLiteral("1.%1.%2").arg(major).arg(minor);
     }
     // The first NeoForge versions (47.x for Minecraft 1.20.1) do not carry
-    // the Minecraft version at all.
+    // the Minecraft version at all, and their Maven artifacts are named
+    // "1.20.1-47.x".
+    if (isLegacyNeoForgeVersion(loaderVersion))
+        return QStringLiteral("1.20.1");
     return {};
 }
 
@@ -172,6 +197,7 @@ QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QStr
     // sorted by themselves; the newest version comes first.
     for (const QString &version : versions) {
         QString minecraftVersion;
+        QString displayVersion = version;
         if (type == QLatin1String("forge")) {
             // Forge versions look like "1.21.1-52.1.20".
             const int dash = version.indexOf(QLatin1Char('-'));
@@ -182,6 +208,10 @@ QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QStr
             minecraftVersion = minecraftVersionOfNeoForge(version);
             if (minecraftVersion.isEmpty())
                 continue;
+            // The legacy 1.20.1 repository publishes "1.20.1-47.1.106";
+            // modpacks and the installer URL helper use "47.1.106".
+            if (version.startsWith(QStringLiteral("1.20.1-47.")))
+                displayVersion = version.mid(QStringLiteral("1.20.1-").size());
         } else {
             continue;
         }
@@ -191,7 +221,7 @@ QVariantList LoaderManager::parseMavenVersions(const QByteArray &xml, const QStr
 
         QVariantMap map;
         map.insert(QStringLiteral("type"), type);
-        map.insert(QStringLiteral("version"), version);
+        map.insert(QStringLiteral("version"), displayVersion);
         map.insert(QStringLiteral("stable"), true);
         map.insert(QStringLiteral("minecraftVersion"), minecraftVersion);
         result.append(map);
@@ -215,9 +245,15 @@ void LoaderManager::loadVersions(const QString &type, const QString &gameVersion
 
     if (isInstallerLoader(type)) {
         // Forge and NeoForge publish their versions in a maven repository.
-        const QString url = type == QLatin1String("forge")
-            ? QStringLiteral("%1/net/minecraftforge/forge/maven-metadata.xml").arg(kForgeBase)
-            : QStringLiteral("%1/net/neoforged/neoforge/maven-metadata.xml").arg(kNeoForgeBase);
+        // NeoForge for Minecraft 1.20.1 still lives under the legacy
+        // net.neoforged:forge artifact.
+        QString url;
+        if (type == QLatin1String("forge"))
+            url = QStringLiteral("%1/net/minecraftforge/forge/maven-metadata.xml").arg(kForgeBase);
+        else if (gameVersion.trimmed() == QLatin1String("1.20.1"))
+            url = QStringLiteral("%1/net/neoforged/forge/maven-metadata.xml").arg(kNeoForgeBase);
+        else
+            url = QStringLiteral("%1/net/neoforged/neoforge/maven-metadata.xml").arg(kNeoForgeBase);
         QNetworkRequest request{QUrl(url)};
         request.setHeader(QNetworkRequest::UserAgentHeader,
                           QStringLiteral("VeyraLauncher/%1").arg(QStringLiteral(VEYRA_VERSION)));
@@ -781,12 +817,23 @@ void LoaderManager::onInstallerFinished(int exitCode)
     // differently, and it may pick a different loader version of the same
     // Minecraft version that was installed earlier.
     QDir versionsDir(Paths::versionsDir());
-    QString expectedId = m_gameVersion + QLatin1Char('-') + m_type;
-    const int dash = m_loaderVersion.indexOf(QLatin1Char('-'));
-    if (dash > 0)
-        expectedId += QLatin1Char('-') + m_loaderVersion.mid(dash + 1);
-    else
-        expectedId += QLatin1Char('-') + m_loaderVersion;
+    const QString suffix = m_loaderVersion.startsWith(m_gameVersion + QLatin1Char('-'))
+        ? m_loaderVersion.mid(m_gameVersion.size() + 1)
+        : m_loaderVersion;
+    QStringList expectedIds;
+    if (m_type == QLatin1String("forge")) {
+        expectedIds << m_gameVersion + QStringLiteral("-forge-") + suffix;
+    } else if (m_type == QLatin1String("neoforge")) {
+        if (isLegacyNeoForgeVersion(m_loaderVersion)) {
+            // NeoForge 1.20.1 is installed by the Forge-style installer and
+            // still names its version like the Forge one.
+            expectedIds << m_gameVersion + QStringLiteral("-forge-") + suffix
+                        << m_gameVersion + QStringLiteral("-neoforge-") + suffix;
+        } else {
+            expectedIds << QStringLiteral("neoforge-") + m_loaderVersion
+                        << m_gameVersion + QStringLiteral("-neoforge-") + m_loaderVersion;
+        }
+    }
     QString found;
     QDateTime newest;
     const QFileInfoList entries =
@@ -794,7 +841,7 @@ void LoaderManager::onInstallerFinished(int exitCode)
     for (const QFileInfo &entry : entries) {
         const QString jsonPath = QDir(entry.absoluteFilePath())
                                      .filePath(entry.fileName() + QStringLiteral(".json"));
-        if (entry.fileName() == expectedId && QFileInfo::exists(jsonPath)) {
+        if (expectedIds.contains(entry.fileName()) && QFileInfo::exists(jsonPath)) {
             found = entry.fileName();
             break;
         }

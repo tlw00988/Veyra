@@ -1583,6 +1583,9 @@ void TestCore::modpackIndexParsing()
     QVERIFY(writeLoaderPack(QStringLiteral("neoforge.mrpack"),
                             "\"minecraft\": \"1.21.1\", \"neoforge\": \"21.1.172\"",
                             QStringLiteral("neoforge"), QStringLiteral("21.1.172")));
+    QVERIFY(writeLoaderPack(QStringLiteral("neoforge-legacy.mrpack"),
+                            "\"minecraft\": \"1.20.1\", \"neoforge\": \"47.1.106\"",
+                            QStringLiteral("neoforge"), QStringLiteral("47.1.106")));
     QVERIFY(writeLoaderPack(QStringLiteral("unsupported.mrpack"),
                             "\"minecraft\": \"1.20.1\", \"unknown-loader\": \"1.0\"",
                             QString(), QString()));
@@ -2264,8 +2267,12 @@ void TestCore::loaderVersionDiscovery()
              QStringLiteral("26.1"));
     QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("21.1.263+build.5")),
              QStringLiteral("1.21.1"));
-    // The first NeoForge versions do not carry the Minecraft version.
-    QVERIFY(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("47.1.106")).isEmpty());
+    // The first NeoForge versions (1.20.1) use the legacy 47.x numbering,
+    // both alone and prefixed as they appear in the legacy Maven metadata.
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("47.1.106")),
+             QStringLiteral("1.20.1"));
+    QCOMPARE(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("1.20.1-47.1.106")),
+             QStringLiteral("1.20.1"));
     QVERIFY(LoaderManager::minecraftVersionOfNeoForge(QStringLiteral("nonsense")).isEmpty());
 
     // The NeoForge versions are filtered by the Minecraft version as well.
@@ -2291,7 +2298,35 @@ void TestCore::loaderVersionDiscovery()
     QCOMPARE(LoaderManager::installerUrl(QStringLiteral("neoforge"), QStringLiteral("21.1.172")),
              QStringLiteral("https://maven.neoforged.net/releases/net/neoforged/neoforge/"
                             "21.1.172/neoforge-21.1.172-installer.jar"));
+    // NeoForge for 1.20.1 still lives under the legacy net.neoforged:forge
+    // artifact with a "1.20.1-47.x" Maven version.
+    QCOMPARE(LoaderManager::installerUrl(QStringLiteral("neoforge"), QStringLiteral("47.1.106")),
+             QStringLiteral("https://maven.neoforged.net/releases/net/neoforged/forge/"
+                            "1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar"));
+    QCOMPARE(LoaderManager::installerUrl(QStringLiteral("neoforge"),
+                                         QStringLiteral("1.20.1-47.1.106")),
+             QStringLiteral("https://maven.neoforged.net/releases/net/neoforged/forge/"
+                            "1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar"));
     QVERIFY(LoaderManager::installerUrl(QStringLiteral("fabric"), QStringLiteral("1.0")).isEmpty());
+
+    // The legacy NeoForge maven metadata uses the "1.20.1-47.x" names. They
+    // are listed as the short 47.x version the modpack format and installer
+    // helper expect.
+    const QByteArray legacyNeoXml = QByteArrayLiteral(
+        "<metadata><versioning><versions>\n"
+        "  <version>1.20.1-47.1.105</version>\n"
+        "  <version>1.20.1-47.1.106</version>\n"
+        "  <version>21.1.264</version>\n"
+        "</versions></versioning></metadata>");
+    const QVariantList legacyNeo = LoaderManager::parseMavenVersions(
+        legacyNeoXml, QStringLiteral("neoforge"), QStringLiteral("1.20.1"));
+    QCOMPARE(legacyNeo.size(), 2);
+    QCOMPARE(legacyNeo.at(0).toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("47.1.106"));
+    QCOMPARE(legacyNeo.at(0).toMap().value(QStringLiteral("minecraftVersion")).toString(),
+             QStringLiteral("1.20.1"));
+    QCOMPARE(legacyNeo.at(1).toMap().value(QStringLiteral("version")).toString(),
+             QStringLiteral("47.1.105"));
 }
 
 void TestCore::zipWriterRoundTrip()
