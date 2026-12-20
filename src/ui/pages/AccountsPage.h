@@ -29,6 +29,7 @@ signals:
 
 private:
     void refresh();
+    void rebuildServers();
     void refreshAccountsList();
     void refreshSignedIn();
     void updateOfflineButton();
@@ -78,6 +79,17 @@ private:
     QLineEdit *m_favoriteField = nullptr;
     AppButton *m_addFavoriteButton = nullptr;
     QVBoxLayout *m_favoritesLayout = nullptr;
+
+    AppCard *m_serversCard = nullptr;
+    QLabel *m_serversTitle = nullptr;
+    QLabel *m_serversDescription = nullptr;
+    QLineEdit *m_serverNameField = nullptr;
+    QLineEdit *m_serverAddressField = nullptr;
+    AppButton *m_addServerButton = nullptr;
+    AppButton *m_cancelServerEditButton = nullptr;
+    AppButton *m_pingAllServersButton = nullptr;
+    QVBoxLayout *m_serversLayout = nullptr;
+    int m_editingServerIndex = -1;
 
     AppCard *m_securityCard = nullptr;
     QLabel *m_securityTitle = nullptr;

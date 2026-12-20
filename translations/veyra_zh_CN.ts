@@ -379,6 +379,34 @@
         <translation>添加</translation>
     </message>
     <message>
+        <source>Server list</source>
+        <translation>服务器列表</translation>
+    </message>
+    <message>
+        <source>Save named servers, query their MOTD, player count and latency, or start the game directly.</source>
+        <translation>保存具名服务器，查询其 MOTD、玩家数量与延迟，或直接启动游戏。</translation>
+    </message>
+    <message>
+        <source>Server name</source>
+        <translation>服务器名称</translation>
+    </message>
+    <message>
+        <source>Address, for example play.example.com</source>
+        <translation>地址，例如 play.example.com</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Add server</source>
+        <translation>添加服务器</translation>
+    </message>
+    <message>
+        <source>Ping all</source>
+        <translation>全部测试延迟</translation>
+    </message>
+    <message>
         <source>Sign in with an account of a Yggdrasil server such as LittleSkin. The account is used for the skins and for the servers of that server, it does not replace a Microsoft account.</source>
         <translation>使用 Yggdrasil 服务器（如 LittleSkin）的账号登录。该账号用于加载材质和加入该服务器的游戏，它不会替代微软账号。</translation>
     </message>
@@ -479,6 +507,34 @@
         <translation>开始游戏</translation>
     </message>
     <message>
+        <source>No servers saved yet.</source>
+        <translation>尚未保存服务器。</translation>
+    </message>
+    <message>
+        <source>Not pinged</source>
+        <translation>未测试</translation>
+    </message>
+    <message>
+        <source>Online</source>
+        <translation>在线</translation>
+    </message>
+    <message>
+        <source>%1 / %2 players · %3 ms</source>
+        <translation>%1 / %2 名玩家 · %3 ms</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Ping</source>
+        <translation>测试延迟</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>
@@ -501,6 +557,21 @@
     <message>
         <source>The authlib-injector is ready.</source>
         <translation>authlib-injector 已就绪。</translation>
+    </message>
+</context>
+<context>
+    <name>ActivityBar</name>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>%1 (paused)</source>
+        <translation>%1（已暂停）</translation>
     </message>
 </context>
 <context>
@@ -858,6 +929,14 @@
         <translation>已有另一个实例操作正在进行。</translation>
     </message>
     <message>
+        <source>Choose a .mrpack file first.</source>
+        <translation>请先选择 .mrpack 文件。</translation>
+    </message>
+    <message>
+        <source>The previous modpack version was restored.</source>
+        <translation>已恢复之前的整合包版本。</translation>
+    </message>
+    <message>
         <source>Another installation is already running.</source>
         <translation>已有另一个安装正在进行。</translation>
     </message>
@@ -982,6 +1061,10 @@
         <translation>%1 与 %2 不兼容。</translation>
     </message>
     <message>
+        <source>No missing dependencies to install.</source>
+        <translation>没有需要安装的缺失依赖。</translation>
+    </message>
+    <message>
         <source>Select an instance before importing a mod.</source>
         <translation>导入模组前，请先选择实例。</translation>
     </message>
@@ -1044,6 +1127,42 @@
     <message>
         <source>Downloading the modpack update…</source>
         <translation>正在下载整合包更新…</translation>
+    </message>
+    <message>
+        <source>No Modrinth-installed content to check.</source>
+        <translation>没有从 Modrinth 安装的内容可检查。</translation>
+    </message>
+    <message>
+        <source>Checking %1 content pack(s) for updates…</source>
+        <translation>正在检查 %1 个内容包的更新…</translation>
+    </message>
+    <message>
+        <source>All content packs are up to date.</source>
+        <translation>所有内容包均为最新。</translation>
+    </message>
+    <message>
+        <source>%1 content update(s) available.</source>
+        <translation>有 %1 个内容包更新可用。</translation>
+    </message>
+    <message>
+        <source>The content update has no downloadable file.</source>
+        <translation>此内容更新没有可下载的文件。</translation>
+    </message>
+    <message>
+        <source>Content pack updated.</source>
+        <translation>内容包已更新。</translation>
+    </message>
+    <message>
+        <source>Content update failed: %1</source>
+        <translation>内容更新失败：%1</translation>
+    </message>
+    <message>
+        <source>Content update canceled.</source>
+        <translation>内容更新已取消。</translation>
+    </message>
+    <message>
+        <source>Downloading the content update…</source>
+        <translation>正在下载内容更新…</translation>
     </message>
     <message>
         <source>Select a log to upload.</source>
@@ -1198,12 +1317,24 @@
         <translation>加载器已移除。</translation>
     </message>
     <message>
+        <source>Downloading the modpack update</source>
+        <translation>正在下载整合包更新</translation>
+    </message>
+    <message>
+        <source>Downloading the modpack</source>
+        <translation>正在下载整合包</translation>
+    </message>
+    <message>
         <source>Downloading the shader pack</source>
         <translation>正在下载光影包</translation>
     </message>
     <message>
         <source>Downloading the data pack</source>
         <translation>正在下载数据包</translation>
+    </message>
+    <message>
+        <source>Downloading the content update</source>
+        <translation>正在下载内容更新</translation>
     </message>
     <message>
         <source>Could not open the data directory.</source>
@@ -1416,6 +1547,30 @@
         <translation>导入世界文件夹</translation>
     </message>
     <message>
+        <source>Checking…</source>
+        <translation>正在检查…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>%1 → %2</source>
+        <translation>%1 → %2</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Checking installed content for updates…</source>
+        <translation>正在检查已安装内容的更新…</translation>
+    </message>
+    <message>
+        <source>No data pack updates available.</source>
+        <translation>没有可用的数据包更新。</translation>
+    </message>
+    <message>
         <source>Rename</source>
         <translation>重命名</translation>
     </message>
@@ -1442,6 +1597,10 @@
     <message>
         <source>Search results</source>
         <translation>搜索结果</translation>
+    </message>
+    <message>
+        <source>Data pack updates</source>
+        <translation>数据包更新</translation>
     </message>
     <message>
         <source>Select an instance</source>
@@ -1509,6 +1668,21 @@
     <message>
         <source>Could not finalize %1</source>
         <translation>无法完成 %1</translation>
+    </message>
+</context>
+<context>
+    <name>DownloadProgress</name>
+    <message>
+        <source>%1 (paused)</source>
+        <translation>%1（已暂停）</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暂停</translation>
     </message>
 </context>
 <context>
@@ -1787,6 +1961,18 @@
         <translation>直接进入…</translation>
     </message>
     <message>
+        <source>Tags saved.</source>
+        <translation>标签已保存。</translation>
+    </message>
+    <message>
+        <source>The previous modpack version was restored.</source>
+        <translation>已恢复之前的整合包版本。</translation>
+    </message>
+    <message>
+        <source>The modpack could not be rolled back.</source>
+        <translation>无法回滚整合包。</translation>
+    </message>
+    <message>
         <source>Use global setting</source>
         <translation>使用全局设置</translation>
     </message>
@@ -1797,6 +1983,74 @@
     <message>
         <source>Uploading the log…</source>
         <translation>正在上传日志…</translation>
+    </message>
+    <message>
+        <source>Not a valid modpack: %1</source>
+        <translation>不是有效的整合包：%1</translation>
+    </message>
+    <message>
+        <source>%1 %2 · Minecraft %3</source>
+        <translation>%1 %2 · Minecraft %3</translation>
+    </message>
+    <message>
+        <source>%1 mod file(s) · %2 override(s) · %3</source>
+        <translation>%1 个模组文件 · %2 个覆盖文件 · %3</translation>
+    </message>
+    <message>
+        <source>Possible cause</source>
+        <translation>可能的原因</translation>
+    </message>
+    <message>
+        <source>Launch settings</source>
+        <translation>启动设置</translation>
+    </message>
+    <message>
+        <source>Java settings</source>
+        <translation>Java 设置</translation>
+    </message>
+    <message>
+        <source>Open mods</source>
+        <translation>打开模组</translation>
+    </message>
+    <message>
+        <source>Open shader packs</source>
+        <translation>打开光影包</translation>
+    </message>
+    <message>
+        <source>Open data packs</source>
+        <translation>打开数据包</translation>
+    </message>
+    <message>
+        <source>Roll back modpack</source>
+        <translation>回滚整合包</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>Tags, separated by commas</source>
+        <translation>标签，用逗号分隔</translation>
+    </message>
+    <message>
+        <source>Save tags</source>
+        <translation>保存标签</translation>
+    </message>
+    <message>
+        <source>Filter instances…</source>
+        <translation>筛选实例…</translation>
+    </message>
+    <message>
+        <source>Last played</source>
+        <translation>最近游玩</translation>
+    </message>
+    <message>
+        <source>Name (A–Z)</source>
+        <translation>名称（A–Z）</translation>
+    </message>
+    <message>
+        <source>Newest first</source>
+        <translation>最新创建</translation>
     </message>
     <message>
         <source>Upload</source>
@@ -1909,6 +2163,14 @@
     <message>
         <source>Leave empty to use the name of the modpack.</source>
         <translation>留空则使用整合包自身的名称。</translation>
+    </message>
+    <message>
+        <source>All tags</source>
+        <translation>所有标签</translation>
+    </message>
+    <message>
+        <source>No instances match the filter.</source>
+        <translation>没有符合筛选条件的实例。</translation>
     </message>
     <message>
         <source>Current log</source>
@@ -2869,8 +3131,40 @@
 <context>
     <name>ModpackInstaller</name>
     <message>
+        <source>Could not back up %1 before the update.</source>
+        <translation>更新前无法备份 %1。</translation>
+    </message>
+    <message>
+        <source>Could not back up the modpack file list before the update.</source>
+        <translation>更新前无法备份整合包文件列表。</translation>
+    </message>
+    <message>
+        <source>Could not write the update backup.</source>
+        <translation>无法写入更新备份。</translation>
+    </message>
+    <message>
+        <source>Could not restore %1 from the backup.</source>
+        <translation>无法从备份恢复 %1。</translation>
+    </message>
+    <message>
+        <source>Could not restore the modpack file list.</source>
+        <translation>无法恢复整合包文件列表。</translation>
+    </message>
+    <message>
+        <source>There is no modpack update backup to restore.</source>
+        <translation>没有可恢复的整合包更新备份。</translation>
+    </message>
+    <message>
+        <source>Removed stale pack file %1</source>
+        <translation>已移除过期的整合包文件 %1</translation>
+    </message>
+    <message>
         <source>Preparing the modpack…</source>
         <translation>正在准备整合包…</translation>
+    </message>
+    <message>
+        <source>Preparing the modpack update…</source>
+        <translation>正在准备整合包更新…</translation>
     </message>
     <message>
         <source>The modpack import was canceled.</source>
@@ -2897,12 +3191,28 @@
         <translation>无法应用整合包覆盖文件：%1</translation>
     </message>
     <message>
+        <source>Could not record the files of the modpack.</source>
+        <translation>无法记录整合包的文件。</translation>
+    </message>
+    <message>
+        <source>Modpack %1 updated.</source>
+        <translation>整合包 %1 已更新。</translation>
+    </message>
+    <message>
         <source>Modpack %1 installed.</source>
         <translation>整合包 %1 安装完成。</translation>
     </message>
     <message>
         <source>Modpack installed.</source>
         <translation>整合包安装完成。</translation>
+    </message>
+    <message>
+        <source> The previous files were restored.</source>
+        <translation>已恢复之前的文件。</translation>
+    </message>
+    <message>
+        <source> The update backup is kept at %1: %2</source>
+        <translation>更新备份保留在 %1：%2</translation>
     </message>
 </context>
 <context>
@@ -2983,6 +3293,30 @@
         <translation>全部禁用</translation>
     </message>
     <message>
+        <source>Enable selected</source>
+        <translation>启用所选</translation>
+    </message>
+    <message>
+        <source>Disable selected</source>
+        <translation>禁用所选</translation>
+    </message>
+    <message>
+        <source>Remove selected</source>
+        <translation>移除所选</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>Dependency tree</source>
+        <translation>依赖树</translation>
+    </message>
+    <message>
+        <source>Dependencies declared by the installed mods.</source>
+        <translation>已安装模组声明的依赖关系。</translation>
+    </message>
+    <message>
         <source>Modpacks</source>
         <translation>整合包</translation>
     </message>
@@ -2997,6 +3331,10 @@
     <message>
         <source>Mod details</source>
         <translation>模组详情</translation>
+    </message>
+    <message>
+        <source>Install missing</source>
+        <translation>安装缺失项</translation>
     </message>
     <message>
         <source>No instance</source>
@@ -3109,6 +3447,18 @@
     <message>
         <source>Update</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>incompatible</source>
+        <translation>不兼容</translation>
+    </message>
+    <message>
+        <source>missing</source>
+        <translation>缺失</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>已选择 %1 个</translation>
     </message>
     <message>
         <source>%1 mods · %2 enabled · %3 disabled</source>
@@ -3326,6 +3676,10 @@
         <translation>微软账号</translation>
     </message>
     <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
         <source>Not signed in</source>
         <translation>未登录</translation>
     </message>
@@ -3433,6 +3787,10 @@
         <translation>整合包中包含不安全的路径：%1</translation>
     </message>
     <message>
+        <source>The modpack contains an unsafe override path: %1</source>
+        <translation>整合包包含不安全的覆盖文件路径：%1</translation>
+    </message>
+    <message>
         <source>The modpack does not declare a Minecraft version.</source>
         <translation>整合包没有声明 Minecraft 版本。</translation>
     </message>
@@ -3458,6 +3816,10 @@
     <message>
         <source>Open folder</source>
         <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>Resource pack updates</source>
+        <translation>资源包更新</translation>
     </message>
     <message>
         <source>Drag to reorder the enabled packs</source>
@@ -3492,6 +3854,30 @@
         <translation>选择一个实例</translation>
     </message>
     <message>
+        <source>Checking…</source>
+        <translation>正在检查…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>%1 → %2</source>
+        <translation>%1 → %2</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Checking installed content for updates…</source>
+        <translation>正在检查已安装内容的更新…</translation>
+    </message>
+    <message>
+        <source>No resource pack updates available.</source>
+        <translation>没有可用的资源包更新。</translation>
+    </message>
+    <message>
         <source>No resource packs</source>
         <translation>还没有资源包</translation>
     </message>
@@ -3514,6 +3900,33 @@
     <message>
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPing</name>
+    <message>
+        <source>The server did not respond in time.</source>
+        <translation>服务器未及时响应。</translation>
+    </message>
+    <message>
+        <source>Invalid server address.</source>
+        <translation>服务器地址无效。</translation>
+    </message>
+    <message>
+        <source>The server closed the connection.</source>
+        <translation>服务器关闭了连接。</translation>
+    </message>
+    <message>
+        <source>The connection failed.</source>
+        <translation>连接失败。</translation>
+    </message>
+    <message>
+        <source>The server sent an invalid response.</source>
+        <translation>服务器发送了无效响应。</translation>
+    </message>
+    <message>
+        <source>The server sent an invalid status response.</source>
+        <translation>服务器发送了无效的状态响应。</translation>
     </message>
 </context>
 <context>
@@ -3826,6 +4239,30 @@
         <translation>尚未安装光影包。</translation>
     </message>
     <message>
+        <source>Checking…</source>
+        <translation>正在检查…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>%1 → %2</source>
+        <translation>%1 → %2</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Checking installed content for updates…</source>
+        <translation>正在检查已安装内容的更新…</translation>
+    </message>
+    <message>
+        <source>No shader pack updates available.</source>
+        <translation>没有可用的光影包更新。</translation>
+    </message>
+    <message>
         <source>Recommended shader packs</source>
         <translation>推荐光影包</translation>
     </message>
@@ -3860,6 +4297,10 @@
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>Shader pack updates</source>
+        <translation>光影包更新</translation>
     </message>
     <message>
         <source>Disable</source>
@@ -4052,6 +4493,17 @@
     <message>
         <source>Note: %1</source>
         <translation>注意：%1</translation>
+    </message>
+</context>
+<context>
+    <name>Widgets</name>
+    <message>
+        <source>%1/s</source>
+        <translation>%1/秒</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>剩余 %1</translation>
     </message>
 </context>
 <context>

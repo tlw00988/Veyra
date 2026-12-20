@@ -49,6 +49,11 @@ public:
                  const QString &javaPath = QString());
 
     void cancel();
+    void pause();
+    void resume();
+    bool isPaused() const;
+    qint64 bytesPerSecond() const;
+    qint64 etaSeconds() const;
     void removeLoader(const QString &instanceId);
     // The game directory of the instance, used to find the installer log.
     void setGameDir(const QString &gameDir) { m_gameDir = gameDir; }

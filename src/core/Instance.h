@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QMetaType>
 #include <QString>
+#include <QStringList>
 
 struct InstanceRecord
 {
@@ -28,6 +29,8 @@ struct InstanceRecord
     QString modpackVersionId;
     QString modpackVersionNumber;
     QString modpackName;
+    // User-defined tags for filtering the instance list.
+    QStringList tags;
     qint64 createdAt = 0;
     qint64 lastPlayedAt = 0;
 

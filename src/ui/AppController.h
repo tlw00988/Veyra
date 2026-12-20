@@ -88,6 +88,9 @@ class AppController : public QObject
     Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY downloadChanged)
     Q_PROPERTY(QString downloadTitle READ downloadTitle NOTIFY downloadChanged)
     Q_PROPERTY(QString downloadDetail READ downloadDetail NOTIFY downloadChanged)
+    Q_PROPERTY(bool downloadPaused READ downloadPaused NOTIFY downloadChanged)
+    Q_PROPERTY(qint64 downloadSpeed READ downloadSpeed NOTIFY downloadChanged)
+    Q_PROPERTY(qint64 downloadEta READ downloadEta NOTIFY downloadChanged)
     // The log of the official loader installer, it explains a failed install.
     Q_PROPERTY(QString loaderInstallerLog READ loaderInstallerLog
                    NOTIFY loaderInstallerLogChanged)
@@ -100,12 +103,19 @@ class AppController : public QObject
     Q_PROPERTY(bool modpackUpdateRunning READ modpackUpdateRunning NOTIFY modpackUpdatesChanged)
     // Mod management notices (missing dependencies / conflicts) and groups.
     Q_PROPERTY(QVariantList modNotices READ modNotices NOTIFY modNoticesChanged)
+    Q_PROPERTY(QVariantList modDependencyTree READ modDependencyTree NOTIFY modNoticesChanged)
+    // Updates for Modrinth-installed shader/data/resource packs.
+    Q_PROPERTY(QVariantList contentUpdates READ contentUpdates NOTIFY contentUpdatesChanged)
+    Q_PROPERTY(bool contentUpdateRunning READ contentUpdateRunning NOTIFY contentUpdatesChanged)
+    // Server list ping results, keyed by address.
+    Q_PROPERTY(QVariantList serverStatuses READ serverStatuses NOTIFY serverStatusesChanged)
     // Log and crash report browser of the active instance.
     Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logBrowserChanged)
     Q_PROPERTY(QVariantList crashEntries READ crashEntries NOTIFY logBrowserChanged)
     Q_PROPERTY(QString selectedLogPath READ selectedLogPath NOTIFY selectedLogChanged)
     Q_PROPERTY(QString selectedLogText READ selectedLogText NOTIFY selectedLogChanged)
     Q_PROPERTY(QStringList selectedLogHighlights READ selectedLogHighlights NOTIFY selectedLogChanged)
+    Q_PROPERTY(QVariantList selectedLogDiagnosis READ selectedLogDiagnosis NOTIFY selectedLogChanged)
     Q_PROPERTY(bool logUploadRunning READ logUploadRunning NOTIFY logUploadChanged)
     Q_PROPERTY(QString logUploadUrl READ logUploadUrl NOTIFY logUploadChanged)
     Q_PROPERTY(QString logUploadError READ logUploadError NOTIFY logUploadChanged)
@@ -170,6 +180,9 @@ public:
     double downloadProgress() const { return m_downloadProgress; }
     QString downloadTitle() const { return m_downloadTitle; }
     QString downloadDetail() const { return m_downloadDetail; }
+    bool downloadPaused() const { return m_downloadPaused; }
+    qint64 downloadSpeed() const { return m_downloadSpeed; }
+    qint64 downloadEta() const { return m_downloadEta; }
     QString loaderInstallerLog() const { return m_loaderInstallerLog; }
     bool loaderInstallerLogAvailable() const { return m_loaderInstallerLogAvailable; }
     QVariantList modpackResults() const { return m_modpackResults; }
@@ -177,11 +190,16 @@ public:
     QVariantList modpackUpdates() const { return m_modpackUpdates; }
     bool modpackUpdateRunning() const { return m_modpackUpdateRunning; }
     QVariantList modNotices() const { return m_modNotices; }
+    QVariantList modDependencyTree() const { return m_modDependencyTree; }
+    QVariantList contentUpdates() const { return m_contentUpdates; }
+    bool contentUpdateRunning() const { return m_contentUpdateRunning; }
+    QVariantList serverStatuses() const { return m_serverStatuses; }
     QVariantList logEntries() const { return m_logEntries; }
     QVariantList crashEntries() const { return m_crashEntries; }
     QString selectedLogPath() const { return m_selectedLogPath; }
     QString selectedLogText() const { return m_selectedLogText; }
     QStringList selectedLogHighlights() const { return m_selectedLogHighlights; }
+    QVariantList selectedLogDiagnosis() const { return m_selectedLogDiagnosis; }
     bool logUploadRunning() const { return m_logUploadRunning; }
     QString logUploadUrl() const { return m_logUploadUrl; }
     QString logUploadError() const { return m_logUploadError; }
@@ -273,6 +291,9 @@ public:
     Q_INVOKABLE void refreshLogBrowser();
     Q_INVOKABLE void openLogEntry(const QString &path);
     Q_INVOKABLE void uploadSelectedLog();
+    // Content pack update checks (Modrinth-installed shader/data/resource packs).
+    Q_INVOKABLE void checkContentUpdates();
+    Q_INVOKABLE void updateContent(const QString &kind, const QString &file);
     // Mod management: enable/disable, optional dependencies, notices.
     Q_INVOKABLE bool setModEnabled(const QString &fileName, bool enabled);
     Q_INVOKABLE int setAllModsEnabled(bool enabled);
@@ -280,6 +301,9 @@ public:
     Q_INVOKABLE void openModFolder();
     Q_INVOKABLE void installModWithOptionals(const QString &projectId,
                                              const QStringList &optionalProjectIds);
+    // Installs every missing required dependency reported by modNotices,
+    // one after another.
+    Q_INVOKABLE void installMissingDependencies();
     // Modrinth modpack browser / installer and updater.
     Q_INVOKABLE void searchModpacks(const QString &query);
     Q_INVOKABLE void installModpackProject(const QString &projectId,
@@ -293,6 +317,12 @@ public:
     // Account favourites and launch validation.
     Q_INVOKABLE bool addFavoriteServer(const QString &server);
     Q_INVOKABLE bool removeFavoriteServer(const QString &server);
+    // Server manager.
+    Q_INVOKABLE bool addServer(const QString &name, const QString &address);
+    Q_INVOKABLE bool updateServer(int index, const QString &name, const QString &address);
+    Q_INVOKABLE bool removeServer(int index);
+    Q_INVOKABLE void pingServer(const QString &address);
+    Q_INVOKABLE void pingAllServers();
     Q_INVOKABLE QString validateAccountForLaunch() const;
     Q_INVOKABLE bool hasModpackUpdate(const QString &instanceId) const;
 
@@ -302,12 +332,17 @@ public:
     Q_INVOKABLE void importInstance(const QString &archivePath, const QString &name);
 
     Q_INVOKABLE void importModpack(const QString &path, const QString &instanceName = QString());
+    // Reads the metadata of a .mrpack for the import preview.
+    Q_INVOKABLE QVariantMap inspectModpack(const QString &path) const;
+    // Restores the newest update backup of a modpack instance.
+    Q_INVOKABLE bool rollbackModpack(const QString &instanceId);
+    Q_INVOKABLE bool hasModpackBackup(const QString &instanceId) const;
     Q_INVOKABLE void showModDetails(const QString &projectId);
     Q_INVOKABLE void showModVersions(const QString &projectId);
     // Builds the dependency plan of a version for the confirmation dialog;
     // confirmInstallPlan performs the installation then.
     Q_INVOKABLE void planInstallVersion(const QString &versionId);
-    Q_INVOKABLE void confirmInstallPlan();
+    Q_INVOKABLE void confirmInstallPlan(const QStringList &optionalProjectIds = QStringList());
     Q_INVOKABLE void cancelInstallPlan();
     Q_INVOKABLE void installModVersion(const QString &versionId);
 
@@ -317,6 +352,8 @@ public:
     Q_INVOKABLE void installMod(const QString &projectId);
     Q_INVOKABLE void removeMod(const QString &fileName);
     // Stops a running download.
+    Q_INVOKABLE void pauseDownload();
+    Q_INVOKABLE void resumeDownload();
     Q_INVOKABLE void cancelModInstall();
     Q_INVOKABLE void cancelLoaderInstall();
     Q_INVOKABLE void cancelModpackImport();
@@ -377,6 +414,8 @@ signals:
     void modpackResultsChanged();
     void modpackUpdatesChanged();
     void modNoticesChanged();
+    void contentUpdatesChanged();
+    void serverStatusesChanged();
     void logBrowserChanged();
     void selectedLogChanged();
     void logUploadChanged();
@@ -414,6 +453,9 @@ private:
     void continueModpackUpdateDownload();
     void finishModpackUpdateCheck();
     void updateModNotices();
+    void updateContentUpdateState();
+    void startNextServerPing();
+    void finishContentUpdateCheck();
 public:
     // Loads the translation of the current language and installs it in the
     // application.
@@ -543,6 +585,9 @@ private:
     double m_downloadProgress = 0.0;
     QString m_downloadTitle;
     QString m_downloadDetail;
+    bool m_downloadPaused = false;
+    qint64 m_downloadSpeed = 0;
+    qint64 m_downloadEta = -1;
 
     QString m_activeInstanceId;
     QVariantMap m_activeInstance;
@@ -571,11 +616,26 @@ private:
     QString m_pendingModpackVersionNumber;
     QString m_pendingModpackProjectName;
     QVariantList m_modNotices;
+    QVariantList m_modDependencyTree;
+    QStringList m_missingDependencyQueue;
+    QString m_missingDependencyInstanceId;
+    QVariantList m_contentUpdates;
+    bool m_contentUpdateRunning = false;
+    QHash<QString, QVariantMap> m_contentSourcesPending; // projectId -> pending row
+    QStringList m_contentUpdateProjects;
+    QHash<QString, QVariantMap> m_contentUpdateNewest; // key kind|file -> row
+    DownloadManager *m_contentUpdateDownload = nullptr;
+    QVariantList m_serverStatuses;
+    class ServerPing *m_serverPing = nullptr;
+    QStringList m_serverPingQueue;
+    bool m_serverPingActive = false;
+    QString m_serverPingCurrent;
     QVariantList m_logEntries;
     QVariantList m_crashEntries;
     QString m_selectedLogPath;
     QString m_selectedLogText;
     QStringList m_selectedLogHighlights;
+    QVariantList m_selectedLogDiagnosis;
     bool m_logUploadRunning = false;
     QString m_logUploadUrl;
     QString m_logUploadError;

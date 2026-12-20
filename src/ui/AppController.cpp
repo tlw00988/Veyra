@@ -10,6 +10,7 @@
 #include "core/Proxy.h"
 #include "core/launch/GameLog.h"
 #include "core/launch/CrashReports.h"
+#include "core/minecraft/ServerPing.h"
 #include "core/launch/LaunchBuilder.h"
 #include "core/minecraft/VersionMeta.h"
 
@@ -79,6 +80,31 @@ AppController::AppController(QObject *parent)
     cleanupStagingDirectories();
 
     m_mods->setApi(m_modrinth);
+    m_serverPing = new ServerPing(this);
+    connect(m_serverPing, &ServerPing::finished, this,
+            [this](const QString &address, const QVariantMap &status) {
+                bool replaced = false;
+                for (QVariant &value : m_serverStatuses) {
+                    QVariantMap row = value.toMap();
+                    if (row.value(QStringLiteral("address")).toString()
+                            .compare(address, Qt::CaseInsensitive) == 0) {
+                        row = status;
+                        row.insert(QStringLiteral("address"), address);
+                        value = row;
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) {
+                    QVariantMap row = status;
+                    row.insert(QStringLiteral("address"), address);
+                    m_serverStatuses.append(row);
+                }
+                emit serverStatusesChanged();
+                m_serverPingActive = false;
+                m_serverPingCurrent.clear();
+                startNextServerPing();
+            });
     m_logUploadNetwork = new QNetworkAccessManager(this);
     DownloadManager::setDefaultConcurrency(m_settings->downloadConcurrency());
     connect(m_settings, &Settings::downloadConcurrencyChanged, this, [this] {
@@ -232,6 +258,45 @@ AppController::AppController(QObject *parent)
     // resolution — the two never run at the same time).
     connect(m_modrinth, &ModrinthApi::projectVersionsFinished, this,
             [this](const QString &projectId, const QVector<ModrinthVersion> &versions) {
+                if (m_contentUpdateRunning && m_contentUpdateProjects.contains(projectId)) {
+                    m_contentUpdateProjects.removeAll(projectId);
+                    if (!versions.isEmpty()) {
+                        const ModrinthVersion newest = versions.first();
+                        const ModrinthFile *file = newest.primaryFile();
+                        for (const QVariant &value : std::as_const(m_contentSourcesPending)) {
+                            const QVariantMap source = value.toMap();
+                            if (source.value(QStringLiteral("projectId")).toString() != projectId)
+                                continue;
+                            if (source.value(QStringLiteral("versionId")).toString() == newest.id)
+                                continue;
+                            if (!file)
+                                continue;
+                            const QString kind = source.value(QStringLiteral("kind")).toString();
+                            const QString relFile = source.value(QStringLiteral("file")).toString();
+                            const QString key = kind + QLatin1Char('|') + relFile;
+                            QVariantMap row;
+                            row.insert(QStringLiteral("kind"), kind);
+                            row.insert(QStringLiteral("file"), relFile);
+                            row.insert(QStringLiteral("projectId"), projectId);
+                            row.insert(QStringLiteral("name"), newest.name);
+                            row.insert(QStringLiteral("from"),
+                                       source.value(QStringLiteral("versionNumber")).toString());
+                            row.insert(QStringLiteral("versionId"), newest.id);
+                            row.insert(QStringLiteral("versionNumber"),
+                                       newest.versionNumber);
+                            row.insert(QStringLiteral("url"), file->url);
+                            row.insert(QStringLiteral("sha1"), file->sha1);
+                            row.insert(QStringLiteral("size"), file->size);
+                            m_contentUpdateNewest.insert(key, row);
+                            m_contentUpdates.append(row);
+                        }
+                    }
+                    if (m_contentUpdateProjects.isEmpty())
+                        finishContentUpdateCheck();
+                    else
+                        emit contentUpdatesChanged();
+                    return;
+                }
                 if (m_modpackUpdateRunning && m_modpackUpdateInstances.contains(projectId)) {
                     if (!versions.isEmpty())
                         m_modpackNewest.insert(projectId, versions.first());
@@ -458,6 +523,14 @@ AppController::AppController(QObject *parent)
         }
         if (request.startsWith(QStringLiteral("projectVersions:"))) {
             const QString projectId = request.mid(QStringLiteral("projectVersions:").size());
+            if (m_contentUpdateRunning && m_contentUpdateProjects.contains(projectId)) {
+                m_contentUpdateProjects.removeAll(projectId);
+                if (m_contentUpdateProjects.isEmpty())
+                    finishContentUpdateCheck();
+                else
+                    emit contentUpdatesChanged();
+                return;
+            }
             if (m_modpackUpdateRunning && m_modpackUpdateInstances.contains(projectId)) {
                 m_modpackUpdateInstances.remove(projectId);
                 if (m_modpackUpdateInstances.isEmpty())
@@ -500,9 +573,20 @@ AppController::AppController(QObject *parent)
                 checkModUpdates();
             }
         }
+        else if (!m_missingDependencyQueue.isEmpty()
+                 && m_missingDependencyInstanceId == m_activeInstanceId
+                 && !m_mods->isBusy()) {
+            installMod(m_missingDependencyQueue.takeFirst());
+        } else if (m_missingDependencyInstanceId == m_activeInstanceId) {
+            m_missingDependencyInstanceId.clear();
+        }
     });
     connect(m_mods, &ModManager::failed, this, [this](const QString &error) {
         setModStatus({}, error);
+        // Do not let a failed dependency of the one-click missing-dependency
+        // run leave a stale queue behind.
+        m_missingDependencyQueue.clear();
+        m_missingDependencyInstanceId.clear();
         // A failed install must not stall the "update all" run either.
         if (m_updateAllRunning) {
             if (!m_updateQueue.isEmpty()) {
@@ -643,6 +727,7 @@ AppController::AppController(QObject *parent)
                                         m_modpackInstallVersion.versionNumber,
                                         m_modpackInstallVersion.name);
             m_modpackUpdateInstanceId.clear();
+            m_modpackInstallProjectId.clear();
         }
         m_modpackDownloadIsUpdate = false;
         setModStatus(tr("The modpack was imported."));
@@ -755,7 +840,8 @@ AppController::AppController(QObject *parent)
         m_pendingInstallJava = javaForInstance(created);
 
         // Remember where an online modpack came from so updates can be
-        // offered later.
+        // offered later. Local imports keep the pack name and version from
+        // their embedded modrinth.index.json, but have no project for updates.
         if (!m_pendingModpackProjectId.isEmpty()) {
             m_instances->setModpackInfo(created, m_pendingModpackProjectId,
                                         m_pendingModpackVersionId,
@@ -765,6 +851,9 @@ AppController::AppController(QObject *parent)
             m_pendingModpackVersionId.clear();
             m_pendingModpackVersionNumber.clear();
             m_pendingModpackProjectName.clear();
+        } else if (!m_pendingModpack.isEmpty()) {
+            m_instances->setModpackInfo(created, QString(), m_pendingModpack.versionId,
+                                        m_pendingModpack.versionId, m_pendingModpack.name);
         }
 
         // A modpack import installs its own loader and then its files.
@@ -1722,6 +1811,58 @@ void AppController::importInstance(const QString &archivePath, const QString &na
     m_transfers->importInstance(archivePath, name);
 }
 
+QVariantMap AppController::inspectModpack(const QString &path) const
+{
+    QVariantMap result;
+    result.insert(QStringLiteral("valid"), false);
+    if (path.trimmed().isEmpty()) {
+        result.insert(QStringLiteral("error"), tr("Choose a .mrpack file first."));
+        return result;
+    }
+    ModpackInfo info;
+    QString error;
+    if (!ModpackInstaller::inspect(path.trimmed(), &info, &error)) {
+        result.insert(QStringLiteral("error"), error);
+        return result;
+    }
+    result.insert(QStringLiteral("valid"), true);
+    result.insert(QStringLiteral("name"), info.name);
+    result.insert(QStringLiteral("summary"), info.summary);
+    result.insert(QStringLiteral("versionId"), info.versionId);
+    result.insert(QStringLiteral("minecraftVersion"), info.minecraftVersion);
+    result.insert(QStringLiteral("loaderType"), info.loaderType);
+    result.insert(QStringLiteral("loaderVersion"), info.loaderVersion);
+    result.insert(QStringLiteral("fileCount"), info.clientFileCount());
+    result.insert(QStringLiteral("modCount"), info.modCount());
+    result.insert(QStringLiteral("totalSize"), info.totalSize());
+    result.insert(QStringLiteral("overrideCount"), info.overrideFiles.size());
+    return result;
+}
+
+bool AppController::rollbackModpack(const QString &instanceId)
+{
+    if (instanceId.isEmpty() || m_modpacks->isRunning())
+        return false;
+    const QVariantMap instance = m_instances->findById(instanceId);
+    const QString gameDir = instance.value(QStringLiteral("gameDir")).toString();
+    if (gameDir.isEmpty())
+        return false;
+    QString error;
+    const bool ok = ModpackInstaller::rollbackLatest(instanceId, gameDir, &error);
+    if (!ok)
+        setModStatus({}, error);
+    else
+        setModStatus(tr("The previous modpack version was restored."));
+    updateActiveInstance();
+    refreshModsForActiveInstance();
+    return ok;
+}
+
+bool AppController::hasModpackBackup(const QString &instanceId) const
+{
+    return ModpackInstaller::hasBackup(instanceId);
+}
+
 void AppController::importModpack(const QString &path, const QString &instanceName)
 {
     if (m_installer->isRunning() || m_modpacks->isRunning()) {
@@ -2214,7 +2355,10 @@ QString AppController::packPreview(const QString &subdir, const QString &file)
 void AppController::updateModNotices()
 {
     QVariantList notices;
+    QVariantList tree;
     if (!m_activeInstanceId.isEmpty()) {
+        tree = ModManager::dependencyTree(
+            m_activeInstanceId, m_activeInstance.value(QStringLiteral("gameDir")).toString());
         const QVariantList raw = ModManager::modNotices(
             m_activeInstanceId, m_activeInstance.value(QStringLiteral("gameDir")).toString());
         for (const QVariant &value : raw) {
@@ -2239,10 +2383,39 @@ void AppController::updateModNotices()
             notices.append(notice);
         }
     }
-    if (notices == m_modNotices)
+    if (notices == m_modNotices && tree == m_modDependencyTree)
         return;
     m_modNotices = notices;
+    m_modDependencyTree = tree;
     emit modNoticesChanged();
+}
+
+void AppController::installMissingDependencies()
+{
+    if (m_activeInstanceId.isEmpty())
+        return;
+    if (m_mods->isBusy()) {
+        setModStatus({}, tr("Another mod operation is already running."));
+        return;
+    }
+    updateModNotices();
+    QStringList queue;
+    for (const QVariant &value : std::as_const(m_modNotices)) {
+        const QVariantMap notice = value.toMap();
+        if (notice.value(QStringLiteral("kind")).toString() != QLatin1String("missing"))
+            continue;
+        const QString projectId = notice.value(QStringLiteral("projectId")).toString();
+        if (!projectId.isEmpty() && !queue.contains(projectId))
+            queue.append(projectId);
+    }
+    if (queue.isEmpty()) {
+        setModStatus(tr("No missing dependencies to install."));
+        return;
+    }
+    m_missingDependencyQueue = queue;
+    m_missingDependencyInstanceId = m_activeInstanceId;
+    const QString first = m_missingDependencyQueue.takeFirst();
+    installMod(first);
 }
 
 bool AppController::setModEnabled(const QString &fileName, bool enabled)
@@ -2368,6 +2541,16 @@ void AppController::continueModpackDownload()
     }
     m_modpackDownload = new DownloadManager(this);
     m_modpackDownload->setConcurrency(1);
+    connect(m_modpackDownload, &DownloadManager::progress, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::paused, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::finished, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::failed, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::canceled, this,
+            &AppController::updateDownloadState);
     const QString target = QDir(Paths::cacheDir())
                                .filePath(QStringLiteral("modpacks/") + file->filename);
     QDir().mkpath(QFileInfo(target).absolutePath());
@@ -2518,6 +2701,16 @@ void AppController::continueModpackUpdateDownload()
     }
     m_modpackDownload = new DownloadManager(this);
     m_modpackDownload->setConcurrency(1);
+    connect(m_modpackDownload, &DownloadManager::progress, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::paused, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::finished, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::failed, this,
+            &AppController::updateDownloadState);
+    connect(m_modpackDownload, &DownloadManager::canceled, this,
+            &AppController::updateDownloadState);
     const QString target = QDir(Paths::cacheDir())
                                .filePath(QStringLiteral("modpacks/") + file->filename);
     QDir().mkpath(QFileInfo(target).absolutePath());
@@ -2543,7 +2736,7 @@ void AppController::continueModpackUpdateDownload()
             setModStatus({}, tr("The instance has no game directory."));
             return;
         }
-        m_modpacks->install(info, instanceId, gameDir);
+        m_modpacks->install(info, instanceId, gameDir, true);
     });
     connect(m_modpackDownload, &DownloadManager::failed, this, [this](const QString &error) {
         m_modpackUpdateInstanceId.clear();
@@ -2557,6 +2750,132 @@ void AppController::continueModpackUpdateDownload()
     setModStatus(tr("Downloading the modpack update…"));
     m_modpackDownload->enqueue({ request });
     m_modpackDownload->start();
+}
+
+void AppController::checkContentUpdates()
+{
+    if (m_contentUpdateRunning)
+        return;
+    if (m_activeInstanceId.isEmpty()) {
+        setModStatus({}, tr("Select an instance before checking for updates."));
+        return;
+    }
+    const QString gameDir = activeGameDir();
+    m_contentUpdates.clear();
+    emit contentUpdatesChanged();
+    m_contentSourcesPending.clear();
+    m_contentUpdateNewest.clear();
+    const QVariantList sources = InstanceContent::contentSources(gameDir);
+    for (const QVariant &value : sources) {
+        const QVariantMap source = value.toMap();
+        const QString projectId = source.value(QStringLiteral("projectId")).toString();
+        if (projectId.isEmpty())
+            continue;
+        const QString kind = source.value(QStringLiteral("kind")).toString();
+        const QString file = source.value(QStringLiteral("file")).toString();
+        const QString key = kind + QLatin1Char('|') + file;
+        m_contentSourcesPending.insert(key, source);
+    }
+    if (m_contentSourcesPending.isEmpty()) {
+        setModStatus(tr("No Modrinth-installed content to check."));
+        return;
+    }
+    m_contentUpdateRunning = true;
+    emit contentUpdatesChanged();
+    setModStatus(tr("Checking %1 content pack(s) for updates…")
+                     .arg(m_contentSourcesPending.size()));
+    const QString gameVersion = m_activeInstance.value(QStringLiteral("versionId")).toString();
+    m_contentUpdateProjects.clear();
+    for (const QVariant &value : std::as_const(m_contentSourcesPending)) {
+        const QString projectId = value.toMap().value(QStringLiteral("projectId")).toString();
+        if (m_contentUpdateProjects.contains(projectId))
+            continue;
+        m_contentUpdateProjects.append(projectId);
+        m_modrinth->projectVersions(projectId, gameVersion, {});
+    }
+}
+
+void AppController::finishContentUpdateCheck()
+{
+    // Called once all source queries have answered.
+    m_contentUpdateRunning = false;
+    emit contentUpdatesChanged();
+    setModStatus(m_contentUpdates.isEmpty()
+                     ? tr("All content packs are up to date.")
+                     : tr("%1 content update(s) available.").arg(m_contentUpdates.size()));
+}
+
+void AppController::updateContent(const QString &kind, const QString &file)
+{
+    const QString key = kind + QLatin1Char('|') + file;
+    const QVariantMap row = m_contentUpdateNewest.value(key);
+    if (row.isEmpty())
+        return;
+    const QString gameDir = activeGameDir();
+    if (gameDir.isEmpty())
+        return;
+    if (m_contentUpdateDownload) {
+        m_contentUpdateDownload->disconnect(this);
+        m_contentUpdateDownload->deleteLater();
+    }
+    m_contentUpdateDownload = new DownloadManager(this);
+    connect(m_contentUpdateDownload, &DownloadManager::progress, this,
+            &AppController::updateDownloadState);
+    connect(m_contentUpdateDownload, &DownloadManager::paused, this,
+            &AppController::updateDownloadState);
+    connect(m_contentUpdateDownload, &DownloadManager::finished, this,
+            &AppController::updateDownloadState);
+    connect(m_contentUpdateDownload, &DownloadManager::failed, this,
+            &AppController::updateDownloadState);
+    connect(m_contentUpdateDownload, &DownloadManager::canceled, this,
+            &AppController::updateDownloadState);
+    DownloadRequest request;
+    request.url = row.value(QStringLiteral("url")).toString();
+    request.destination = QDir(gameDir).filePath(file);
+    request.sha1 = row.value(QStringLiteral("sha1")).toString();
+    request.size = row.value(QStringLiteral("size")).toLongLong();
+    if (request.url.isEmpty() || request.sha1.isEmpty()) {
+        setModStatus({}, tr("The content update has no downloadable file."));
+        return;
+    }
+    const QString projectId = row.value(QStringLiteral("projectId")).toString();
+    const QString versionId = row.value(QStringLiteral("versionId")).toString();
+    const QString versionNumber = row.value(QStringLiteral("versionNumber")).toString();
+    connect(m_contentUpdateDownload, &DownloadManager::finished, this,
+            [this, kind, file, gameDir, projectId, versionId, versionNumber] {
+        InstanceContent::ContentSource source;
+        source.kind = kind;
+        source.file = file;
+        source.projectId = projectId;
+        source.versionId = versionId;
+        source.versionNumber = versionNumber;
+        InstanceContent::saveContentSource(gameDir, source);
+        for (int i = m_contentUpdates.size() - 1; i >= 0; --i) {
+            const QVariantMap update = m_contentUpdates.at(i).toMap();
+            if (update.value(QStringLiteral("kind")).toString() == kind
+                && update.value(QStringLiteral("file")).toString() == file)
+                m_contentUpdates.removeAt(i);
+        }
+        m_contentUpdateNewest.remove(kind + QLatin1Char('|') + file);
+        emit contentUpdatesChanged();
+        if (kind == QLatin1String("shader"))
+            refreshShaderPacks();
+        else if (kind == QLatin1String("datapack"))
+            refreshDatapacks();
+        else
+            refreshResourcePacks();
+        setModStatus(tr("Content pack updated."));
+    });
+    connect(m_contentUpdateDownload, &DownloadManager::failed, this,
+            [this](const QString &error) {
+        setModStatus({}, tr("Content update failed: %1").arg(error));
+    });
+    connect(m_contentUpdateDownload, &DownloadManager::canceled, this, [this] {
+        setModStatus({}, tr("Content update canceled."));
+    });
+    setModStatus(tr("Downloading the content update…"));
+    m_contentUpdateDownload->enqueue({ request });
+    m_contentUpdateDownload->start();
 }
 
 // ---- Per-instance launch settings, account helpers ----
@@ -2580,6 +2899,86 @@ bool AppController::addFavoriteServer(const QString &server)
 bool AppController::removeFavoriteServer(const QString &server)
 {
     return m_settings->removeFavoriteServer(server);
+}
+
+bool AppController::addServer(const QString &name, const QString &address)
+{
+    return m_settings->addServer(name, address);
+}
+
+bool AppController::updateServer(int index, const QString &name, const QString &address)
+{
+    return m_settings->updateServer(index, name, address);
+}
+
+bool AppController::removeServer(int index)
+{
+    if (index < 0)
+        return false;
+    const QVariantList servers = m_settings->servers();
+    if (index >= servers.size())
+        return false;
+    const QString address = servers.at(index).toMap().value(QStringLiteral("address")).toString();
+    const bool ok = m_settings->removeServer(index);
+    if (ok) {
+        for (int i = m_serverStatuses.size() - 1; i >= 0; --i) {
+            if (m_serverStatuses.at(i).toMap().value(QStringLiteral("address")).toString()
+                    .compare(address, Qt::CaseInsensitive) == 0) {
+                m_serverStatuses.removeAt(i);
+            }
+        }
+        m_serverPingQueue.removeAll(address);
+        emit serverStatusesChanged();
+    }
+    return ok;
+}
+
+void AppController::pingServer(const QString &address)
+{
+    const QString cleaned = address.trimmed();
+    if (cleaned.isEmpty())
+        return;
+    if (m_serverPingQueue.contains(cleaned))
+        return;
+    // Remove an old status so the UI shows that a fresh query is in flight.
+    for (int i = m_serverStatuses.size() - 1; i >= 0; --i) {
+        if (m_serverStatuses.at(i).toMap().value(QStringLiteral("address")).toString()
+                .compare(cleaned, Qt::CaseInsensitive) == 0) {
+            m_serverStatuses.removeAt(i);
+        }
+    }
+    m_serverPingQueue.removeAll(cleaned);
+    m_serverPingQueue.append(cleaned);
+    emit serverStatusesChanged();
+    startNextServerPing();
+}
+
+void AppController::startNextServerPing()
+{
+    if (!m_serverPing || m_serverPingActive || m_serverPingQueue.isEmpty())
+        return;
+    const QString next = m_serverPingQueue.takeFirst();
+    // Skip entries that disappeared while the queue was waiting.
+    if (next.isEmpty())
+        return startNextServerPing();
+    m_serverPingActive = true;
+    m_serverPingCurrent = next;
+    m_serverPing->ping(next);
+}
+
+void AppController::pingAllServers()
+{
+    const QVariantList servers = m_settings->servers();
+    for (const QVariant &value : servers) {
+        const QString address = value.toMap().value(QStringLiteral("address")).toString();
+        if (address.isEmpty() || m_serverPingQueue.contains(address)
+            || (m_serverPingActive && address.compare(m_serverPingCurrent,
+                                                       Qt::CaseInsensitive) == 0))
+            continue;
+        m_serverPingQueue.append(address);
+    }
+    emit serverStatusesChanged();
+    startNextServerPing();
 }
 
 QString AppController::validateAccountForLaunch() const
@@ -2620,6 +3019,7 @@ void AppController::refreshLogBrowser()
                 { QStringLiteral("size"), info.size() },
                 { QStringLiteral("modified"), info.lastModified().toMSecsSinceEpoch() },
                 { QStringLiteral("highlights"), CrashReports::crashHighlights(text) },
+                { QStringLiteral("diagnosis"), CrashReports::diagnose(text) },
             });
         }
     }
@@ -2637,6 +3037,7 @@ void AppController::openLogEntry(const QString &path)
     m_selectedLogPath = path;
     m_selectedLogText = CrashReports::readText(path);
     m_selectedLogHighlights = CrashReports::crashHighlights(m_selectedLogText);
+    m_selectedLogDiagnosis = CrashReports::diagnose(m_selectedLogText);
     emit selectedLogChanged();
 }
 
@@ -2732,8 +3133,11 @@ bool AppController::importResourcePack(const QUrl &file)
 
 bool AppController::removeResourcePack(const QString &file)
 {
-    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("resourcepacks"),
-                                                file);
+    const QString gameDir = activeGameDir();
+    const bool ok = InstanceContent::removePack(gameDir, QStringLiteral("resourcepacks"), file);
+    if (ok)
+        InstanceContent::removeContentSource(gameDir, QStringLiteral("resourcepack"),
+                                             QStringLiteral("resourcepacks/") + file);
     refreshResourcePacks();
     return ok;
 }
@@ -2778,8 +3182,16 @@ bool AppController::importDatapack(const QUrl &file)
 
 bool AppController::removeDatapack(const QString &name)
 {
-    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("datapacks"),
-                                                name);
+    const QString gameDir = activeGameDir();
+    const bool ok = InstanceContent::removePack(gameDir, QStringLiteral("datapacks"), name);
+    if (ok) {
+        QString file = name;
+        if (file.startsWith(QStringLiteral("disabled/")))
+            file = file.mid(QStringLiteral("disabled/").size());
+        InstanceContent::removeContentSource(
+            gameDir, QStringLiteral("datapack"),
+            QStringLiteral("saves/") + m_datapackWorld + QStringLiteral("/datapacks/") + file);
+    }
     refreshDatapacks();
     return ok;
 }
@@ -2830,8 +3242,11 @@ bool AppController::importShaderPack(const QUrl &file)
 
 bool AppController::removeShaderPack(const QString &file)
 {
-    const bool ok = InstanceContent::removePack(activeGameDir(), QStringLiteral("shaderpacks"),
-                                                file);
+    const QString gameDir = activeGameDir();
+    const bool ok = InstanceContent::removePack(gameDir, QStringLiteral("shaderpacks"), file);
+    if (ok)
+        InstanceContent::removeContentSource(gameDir, QStringLiteral("shader"),
+                                             QStringLiteral("shaderpacks/") + file);
     refreshShaderPacks();
     return ok;
 }
@@ -2887,7 +3302,28 @@ void AppController::startShaderDownload()
         m_shaderDownloads->deleteLater();
     }
     m_shaderDownloads = new DownloadManager(this);
-    connect(m_shaderDownloads, &DownloadManager::finished, this, [this] {
+    connect(m_shaderDownloads, &DownloadManager::progress, this,
+            &AppController::updateDownloadState);
+    connect(m_shaderDownloads, &DownloadManager::paused, this,
+            &AppController::updateDownloadState);
+    connect(m_shaderDownloads, &DownloadManager::finished, this,
+            &AppController::updateDownloadState);
+    connect(m_shaderDownloads, &DownloadManager::failed, this,
+            &AppController::updateDownloadState);
+    connect(m_shaderDownloads, &DownloadManager::canceled, this,
+            &AppController::updateDownloadState);
+    const QString shaderProject = m_shaderInstallProjectId;
+    const ModrinthVersion shaderVersion = m_shaderInstallVersion;
+    const QString shaderFile = file->filename;
+    connect(m_shaderDownloads, &DownloadManager::finished, this,
+            [this, gameDir, shaderProject, shaderVersion, shaderFile] {
+        InstanceContent::ContentSource source;
+        source.kind = QStringLiteral("shader");
+        source.file = QStringLiteral("shaderpacks/") + shaderFile;
+        source.projectId = shaderProject;
+        source.versionId = shaderVersion.id;
+        source.versionNumber = shaderVersion.versionNumber;
+        InstanceContent::saveContentSource(gameDir, source);
         refreshShaderPacks();
         setModStatus(tr("Shader pack installed."));
         cancelShaderInstall();
@@ -3020,7 +3456,32 @@ void AppController::startDatapackDownload()
         m_datapackDownloads->deleteLater();
     }
     m_datapackDownloads = new DownloadManager(this);
-    connect(m_datapackDownloads, &DownloadManager::finished, this, [this] {
+    connect(m_datapackDownloads, &DownloadManager::progress, this,
+            &AppController::updateDownloadState);
+    connect(m_datapackDownloads, &DownloadManager::paused, this,
+            &AppController::updateDownloadState);
+    connect(m_datapackDownloads, &DownloadManager::finished, this,
+            &AppController::updateDownloadState);
+    connect(m_datapackDownloads, &DownloadManager::failed, this,
+            &AppController::updateDownloadState);
+    connect(m_datapackDownloads, &DownloadManager::canceled, this,
+            &AppController::updateDownloadState);
+    const QString datapackProject = m_datapackInstallProjectId;
+    const QString datapackWorld = m_datapackInstallWorld;
+    const QString datapackDir = gameDir;
+    const ModrinthVersion datapackVersion = m_datapackInstallVersion;
+    const QString datapackFile = file->filename;
+    connect(m_datapackDownloads, &DownloadManager::finished, this,
+            [this, datapackProject, datapackWorld, datapackDir, datapackVersion,
+             datapackFile] {
+        InstanceContent::ContentSource source;
+        source.kind = QStringLiteral("datapack");
+        source.file = QStringLiteral("saves/") + datapackWorld
+            + QStringLiteral("/datapacks/") + datapackFile;
+        source.projectId = datapackProject;
+        source.versionId = datapackVersion.id;
+        source.versionNumber = datapackVersion.versionNumber;
+        InstanceContent::saveContentSource(datapackDir, source);
         refreshDatapacks();
         setModStatus(tr("Data pack installed."));
         cancelDatapackInstall();
@@ -3176,7 +3637,7 @@ void AppController::finishMrpackExport(const QVector<ModrinthVersion> &versions)
     setModStatus(tr("Modpack exported to %1.").arg(state.archivePath));
 }
 
-void AppController::confirmInstallPlan()
+void AppController::confirmInstallPlan(const QStringList &optionalProjectIds)
 {
     if (m_planVersion.id.isEmpty())
         return;
@@ -3188,7 +3649,7 @@ void AppController::confirmInstallPlan()
     setModStatus(tr("Installing %1…").arg(m_planVersion.name));
     m_mods->install(m_activeInstanceId, gameDir, m_planVersion,
                     m_activeInstance.value(QStringLiteral("versionId")).toString(),
-                    {activeInstanceLoader()});
+                    {activeInstanceLoader()}, optionalProjectIds);
     m_planVersion = {};
     m_installPlan.clear();
     emit installPlanChanged();
@@ -3254,6 +3715,7 @@ void AppController::finalizeInstallPlan()
             continue;
         plan.append(QVariantMap {
             { QStringLiteral("kind"), QStringLiteral("dependency") },
+            { QStringLiteral("projectId"), dependency.projectId },
             { QStringLiteral("title"), m_planTitles.value(dependency.projectId) },
             // Without a pinned version the compatible one is picked later.
             { QStringLiteral("versionNumber"),
@@ -3480,8 +3942,17 @@ void AppController::updateDownloadState()
 {
     bool active = false;
     double progress = 0.0;
+    bool paused = false;
+    qint64 speed = 0;
+    qint64 eta = -1;
     QString title;
     QString detail;
+
+    auto captureDownload = [&](auto *manager) {
+        paused = manager->isPaused();
+        speed = manager->bytesPerSecond();
+        eta = manager->etaSeconds();
+    };
 
     // The first running download wins, they never run at the same time.
     if (m_installer->isRunning()) {
@@ -3493,16 +3964,19 @@ void AppController::updateDownloadState()
             detail = detail.isEmpty() ? m_installer->detail()
                                       : QStringLiteral("%1 · %2").arg(detail, m_installer->detail());
         }
+        captureDownload(m_installer);
     } else if (m_mods->isBusy()) {
         active = true;
         progress = m_mods->progress();
         title = tr("Installing mods");
         detail = m_mods->progressText().isEmpty() ? m_mods->status() : m_mods->progressText();
+        captureDownload(m_mods);
     } else if (m_loaders->isBusy()) {
         active = true;
         progress = m_loaders->progress();
         title = tr("Installing the %1 loader").arg(m_loaders->type());
         detail = m_loaders->progressText().isEmpty() ? m_loaders->status() : m_loaders->progressText();
+        captureDownload(m_loaders);
     } else if (m_installFlowLoaders->isBusy()) {
         active = true;
         progress = m_installFlowLoaders->progress();
@@ -3510,12 +3984,28 @@ void AppController::updateDownloadState()
         detail = m_installFlowLoaders->progressText().isEmpty()
                      ? m_installFlowLoaders->status()
                      : m_installFlowLoaders->progressText();
+        captureDownload(m_installFlowLoaders);
     } else if (m_modpacks->isRunning()) {
         active = true;
         progress = m_modpacks->progress();
         title = tr("Importing the modpack");
         detail = m_modpacks->progressText().isEmpty() ? m_modpacks->status()
                                                       : m_modpacks->progressText();
+        captureDownload(m_modpacks);
+    } else if (m_modpackDownload && m_modpackDownload->isRunning()) {
+        active = true;
+        progress = m_modpackDownload->bytesTotal() > 0
+            ? double(m_modpackDownload->bytesReceived()) / double(m_modpackDownload->bytesTotal())
+            : -1.0;
+        title = m_modpackDownloadIsUpdate ? tr("Downloading the modpack update")
+                                          : tr("Downloading the modpack");
+        detail = Format::download(m_modpackDownload->completedCount(),
+                                   m_modpackDownload->totalCount(),
+                                   m_modpackDownload->bytesReceived(),
+                                   m_modpackDownload->bytesTotal());
+        paused = m_modpackDownload->isPaused();
+        speed = m_modpackDownload->bytesPerSecond();
+        eta = m_modpackDownload->etaSeconds();
     } else if (m_transfers->isRunning()) {
         active = true;
         progress = m_transfers->progress();
@@ -3523,10 +4013,43 @@ void AppController::updateDownloadState()
         detail = m_transfers->progressText();
     } else if (m_shaderDownloads && m_shaderDownloads->isRunning()) {
         active = true;
+        progress = m_shaderDownloads->bytesTotal() > 0
+            ? double(m_shaderDownloads->bytesReceived()) / double(m_shaderDownloads->bytesTotal())
+            : -1.0;
         title = tr("Downloading the shader pack");
+        detail = Format::download(m_shaderDownloads->completedCount(),
+                                   m_shaderDownloads->totalCount(),
+                                   m_shaderDownloads->bytesReceived(),
+                                   m_shaderDownloads->bytesTotal());
+        paused = m_shaderDownloads->isPaused();
+        speed = m_shaderDownloads->bytesPerSecond();
+        eta = m_shaderDownloads->etaSeconds();
     } else if (m_datapackDownloads && m_datapackDownloads->isRunning()) {
         active = true;
+        progress = m_datapackDownloads->bytesTotal() > 0
+            ? double(m_datapackDownloads->bytesReceived()) / double(m_datapackDownloads->bytesTotal())
+            : -1.0;
         title = tr("Downloading the data pack");
+        detail = Format::download(m_datapackDownloads->completedCount(),
+                                   m_datapackDownloads->totalCount(),
+                                   m_datapackDownloads->bytesReceived(),
+                                   m_datapackDownloads->bytesTotal());
+        paused = m_datapackDownloads->isPaused();
+        speed = m_datapackDownloads->bytesPerSecond();
+        eta = m_datapackDownloads->etaSeconds();
+    } else if (m_contentUpdateDownload && m_contentUpdateDownload->isRunning()) {
+        active = true;
+        progress = m_contentUpdateDownload->bytesTotal() > 0
+            ? double(m_contentUpdateDownload->bytesReceived()) / double(m_contentUpdateDownload->bytesTotal())
+            : -1.0;
+        title = tr("Downloading the content update");
+        detail = Format::download(m_contentUpdateDownload->completedCount(),
+                                   m_contentUpdateDownload->totalCount(),
+                                   m_contentUpdateDownload->bytesReceived(),
+                                   m_contentUpdateDownload->bytesTotal());
+        paused = m_contentUpdateDownload->isPaused();
+        speed = m_contentUpdateDownload->bytesPerSecond();
+        eta = m_contentUpdateDownload->etaSeconds();
     } else if (m_accounts->injectorDownloading()) {
         active = true;
         progress = m_accounts->injectorProgress();
@@ -3536,7 +4059,8 @@ void AppController::updateDownloadState()
     }
 
     if (active == m_downloadActive && qFuzzyCompare(progress + 1.0, m_downloadProgress + 1.0)
-        && title == m_downloadTitle && detail == m_downloadDetail) {
+        && title == m_downloadTitle && detail == m_downloadDetail
+        && paused == m_downloadPaused && speed == m_downloadSpeed && eta == m_downloadEta) {
         return;
     }
 
@@ -3544,7 +4068,56 @@ void AppController::updateDownloadState()
     m_downloadProgress = qBound(-1.0, progress, 1.0);
     m_downloadTitle = title;
     m_downloadDetail = detail;
+    m_downloadPaused = paused;
+    m_downloadSpeed = speed;
+    m_downloadEta = eta;
     emit downloadChanged();
+}
+
+void AppController::pauseDownload()
+{
+    if (m_installer->isRunning())
+        m_installer->pause();
+    else if (m_mods->isBusy())
+        m_mods->pause();
+    else if (m_loaders->isBusy())
+        m_loaders->pause();
+    else if (m_installFlowLoaders->isBusy())
+        m_installFlowLoaders->pause();
+    else if (m_modpacks->isRunning())
+        m_modpacks->pause();
+    else if (m_modpackDownload && m_modpackDownload->isRunning())
+        m_modpackDownload->pause();
+    else if (m_shaderDownloads && m_shaderDownloads->isRunning())
+        m_shaderDownloads->pause();
+    else if (m_datapackDownloads && m_datapackDownloads->isRunning())
+        m_datapackDownloads->pause();
+    else if (m_contentUpdateDownload && m_contentUpdateDownload->isRunning())
+        m_contentUpdateDownload->pause();
+    updateDownloadState();
+}
+
+void AppController::resumeDownload()
+{
+    if (m_installer->isRunning())
+        m_installer->resume();
+    else if (m_mods->isBusy())
+        m_mods->resume();
+    else if (m_loaders->isBusy())
+        m_loaders->resume();
+    else if (m_installFlowLoaders->isBusy())
+        m_installFlowLoaders->resume();
+    else if (m_modpacks->isRunning())
+        m_modpacks->resume();
+    else if (m_modpackDownload && m_modpackDownload->isPaused())
+        m_modpackDownload->resume();
+    else if (m_shaderDownloads && m_shaderDownloads->isPaused())
+        m_shaderDownloads->resume();
+    else if (m_datapackDownloads && m_datapackDownloads->isPaused())
+        m_datapackDownloads->resume();
+    else if (m_contentUpdateDownload && m_contentUpdateDownload->isPaused())
+        m_contentUpdateDownload->resume();
+    updateDownloadState();
 }
 
 void AppController::updateGameLog()

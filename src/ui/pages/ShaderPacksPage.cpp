@@ -90,6 +90,25 @@ ShaderPacksPage::ShaderPacksPage(AppController *app, QWidget *parent)
     m_resultsCard->body()->addLayout(m_resultsLayout);
     layout->addWidget(m_resultsCard);
 
+    m_updatesCard = new AppCard(content);
+    auto *updatesHeader = new QHBoxLayout;
+    updatesHeader->setSpacing(8);
+    m_updatesTitle = makeHeadingLabel(QString(), m_updatesCard);
+    m_updatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
+                                    QStringLiteral("secondary"), m_updatesCard);
+    updatesHeader->addWidget(m_updatesTitle, 1);
+    updatesHeader->addWidget(m_updatesButton);
+    m_updatesCard->body()->addLayout(updatesHeader);
+    m_updatesStatus = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                m_updatesCard);
+    m_updatesCard->body()->addWidget(m_updatesStatus);
+    m_updatesLayout = new QVBoxLayout;
+    m_updatesLayout->setSpacing(2);
+    m_updatesCard->body()->addLayout(m_updatesLayout);
+    layout->addWidget(m_updatesCard);
+    connect(m_updatesButton, &QPushButton::clicked, this,
+            [this] { m_app->checkContentUpdates(); });
+
     m_empty = new EmptyState(QStringLiteral("applications-graphics"), content);
     layout->addWidget(m_empty);
     layout->addStretch(1);
@@ -127,11 +146,55 @@ ShaderPacksPage::ShaderPacksPage(AppController *app, QWidget *parent)
         refresh();
     });
     connect(m_app, &AppController::uiLanguageChanged, this, &ShaderPacksPage::retranslateUi);
+    connect(m_app, &AppController::contentUpdatesChanged, this, &ShaderPacksPage::rebuildUpdates);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ShaderPacksPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &ShaderPacksPage::refresh);
     m_app->refreshShaderPacks();
     m_app->loadRecommendedShaders();
     refresh();
+}
+
+void ShaderPacksPage::rebuildUpdates()
+{
+    if (!m_updatesLayout)
+        return;
+    UiUtil::clearLayout(m_updatesLayout);
+    const bool hasInstance = !m_app->activeInstanceId().isEmpty();
+    m_updatesCard->setVisible(hasInstance);
+    if (!hasInstance)
+        return;
+    const bool running = m_app->contentUpdateRunning();
+    m_updatesButton->setEnabled(!running);
+    m_updatesButton->setText(running ? tr("Checking…") : tr("Check for updates"));
+    int shown = 0;
+    for (const QVariant &value : m_app->contentUpdates()) {
+        const QVariantMap data = value.toMap();
+        if (data.value(QStringLiteral("kind")).toString() != QLatin1String("shader"))
+            continue;
+        auto *row = new ListRow(shown % 2 == 1, m_updatesCard);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        col->addWidget(makeLabel(data.value(QStringLiteral("name")).toString(),
+                                 QStringLiteral("text"), QStringLiteral("demi")));
+        const QString file = data.value(QStringLiteral("file")).toString();
+        QString detail = tr("%1 → %2")
+                             .arg(data.value(QStringLiteral("from")).toString(),
+                                  data.value(QStringLiteral("versionNumber")).toString());
+        if (!file.isEmpty())
+            detail += QStringLiteral(" · ") + file;
+        col->addWidget(makeLabel(detail, QStringLiteral("muted"), QString(), -1.0, true));
+        row->row()->addLayout(col, 1);
+        auto *update = new AppButton(tr("Update"), QString(), QStringLiteral("primary"), row);
+        const QString updateKind = data.value(QStringLiteral("kind")).toString();
+        connect(update, &QPushButton::clicked, this,
+                [this, updateKind, file] { m_app->updateContent(updateKind, file); });
+        row->row()->addWidget(update);
+        m_updatesLayout->addWidget(row);
+        ++shown;
+    }
+    m_updatesStatus->setText(running ? tr("Checking installed content for updates…")
+                                     : (shown == 0 ? tr("No shader pack updates available.") : QString()));
+    m_updatesStatus->setVisible(running || shown == 0);
 }
 
 void ShaderPacksPage::retranslateUi()
@@ -152,6 +215,8 @@ void ShaderPacksPage::retranslateUi()
     m_configSave->setText(tr("Save"));
     m_configCancel->setText(tr("Cancel"));
     m_searchButton->setEnabled(!m_app->shaderSearchRunning());
+    m_updatesTitle->setText(tr("Shader pack updates"));
+    m_updatesButton->setText(tr("Check for updates"));
     refresh();
 }
 
@@ -178,6 +243,7 @@ void ShaderPacksPage::refresh()
     m_empty->setContent(QStringLiteral("applications-graphics"), tr("Select an instance"),
                         tr("Select an instance to manage its shader packs."));
     m_empty->setVisible(!hasInstance);
+    rebuildUpdates();
 }
 
 void ShaderPacksPage::rebuildInstalled()

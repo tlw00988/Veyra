@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QScrollArea>
+#include <QSet>
 
 class AppController;
 class AppButton;
@@ -10,6 +11,7 @@ class DownloadProgress;
 class EmptyState;
 class MessageBanner;
 class PageHeader;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -35,6 +37,8 @@ private:
     void rebuildRecommended();
     void rebuildResults();
     void rebuildInstalled();
+    void rebuildDependencyTree();
+    void updateBatchButtons();
     void rebuildModpackSection();
     void rebuildLoaderVersions();
     void refreshDetails();
@@ -83,6 +87,11 @@ private:
     QLabel *m_resultsTitle = nullptr;
     QVBoxLayout *m_resultsLayout = nullptr;
 
+    AppCard *m_treeCard = nullptr;
+    QLabel *m_treeTitle = nullptr;
+    QLabel *m_treeSubtitle = nullptr;
+    QVBoxLayout *m_treeLayout = nullptr;
+
     AppCard *m_installedCard = nullptr;
     QLabel *m_installedTitle = nullptr;
     QLabel *m_installedCountLabel = nullptr;
@@ -95,6 +104,12 @@ private:
     AppButton *m_updateAllButton = nullptr;
     AppButton *m_enableAllButton = nullptr;
     AppButton *m_disableAllButton = nullptr;
+    AppButton *m_batchEnableButton = nullptr;
+    AppButton *m_batchDisableButton = nullptr;
+    AppButton *m_batchRemoveButton = nullptr;
+    AppButton *m_selectAllButton = nullptr;
+    QLabel *m_selectionLabel = nullptr;
+    QSet<QString> m_selectedModFiles;
     AppCard *m_modpackCard = nullptr;
     QLabel *m_modpackTitle = nullptr;
     QLineEdit *m_modpackSearchField = nullptr;
@@ -133,4 +148,5 @@ private:
     QVBoxLayout *m_dependencyLayout = nullptr;
     AppButton *m_dependencyCancel = nullptr;
     AppButton *m_dependencyInstall = nullptr;
+    QList<QCheckBox *> m_planOptionalChecks;
 };

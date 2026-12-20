@@ -143,8 +143,42 @@ void VersionInstaller::repair(const VersionSummary &summary, const QString &inst
         startMetadataDownload();
 }
 
+void VersionInstaller::pause()
+{
+    if (m_downloads && m_running) {
+        m_downloads->pause();
+        emit progressChanged();
+        emit stageChanged();
+    }
+}
+
+void VersionInstaller::resume()
+{
+    if (m_downloads && m_running && m_downloads->isPaused()) {
+        m_downloads->resume();
+        emit progressChanged();
+        emit stageChanged();
+    }
+}
+
+bool VersionInstaller::isPaused() const
+{
+    return m_downloads && m_downloads->isPaused();
+}
+
+qint64 VersionInstaller::bytesPerSecond() const
+{
+    return m_downloads ? m_downloads->bytesPerSecond() : 0;
+}
+
+qint64 VersionInstaller::etaSeconds() const
+{
+    return m_downloads ? m_downloads->etaSeconds() : -1;
+}
+
 void VersionInstaller::cancel()
 {
+
     if (!m_running)
         return;
     m_cancelRequested = true;

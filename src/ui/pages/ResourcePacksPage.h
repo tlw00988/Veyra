@@ -26,6 +26,7 @@ signals:
 
 private:
     void refresh();
+    void rebuildUpdates();
     void rebuildRows();
 
     AppController *m_app = nullptr;
@@ -38,5 +39,10 @@ private:
     AppCard *m_packsCard = nullptr;
     QLabel *m_packsTitle = nullptr;
     QVBoxLayout *m_rowsLayout = nullptr;
+    AppCard *m_updatesCard = nullptr;
+    QLabel *m_updatesTitle = nullptr;
+    AppButton *m_updatesButton = nullptr;
+    QLabel *m_updatesStatus = nullptr;
+    QVBoxLayout *m_updatesLayout = nullptr;
     EmptyState *m_empty = nullptr;
 };

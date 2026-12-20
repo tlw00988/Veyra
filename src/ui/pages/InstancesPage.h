@@ -48,6 +48,8 @@ private:
     void rebuildInstallDialog();
     void refreshInstallDialog();
     void rebuildInnerDialogs();
+    void refreshModpackPreview();
+    void refreshDiagnosis();
 
     QString typeLabel(const QString &type) const;
 
@@ -80,6 +82,9 @@ private:
     AppCard *m_emptyCard = nullptr;
     EmptyState *m_emptyState = nullptr;
     QWidget *m_splitRow = nullptr;
+    QLineEdit *m_instanceSearch = nullptr;
+    QComboBox *m_instanceSort = nullptr;
+    QComboBox *m_instanceTagFilter = nullptr;
     QListWidget *m_instanceList = nullptr;
     QScrollArea *m_detailScroll = nullptr;
     QWidget *m_detailContent = nullptr;
@@ -101,6 +106,11 @@ private:
     AppButton *m_exportButton = nullptr;
     AppButton *m_exportMrpackButton = nullptr;
     AppButton *m_removeButton = nullptr;
+    AppButton *m_rollbackButton = nullptr;
+    QLabel *m_rollbackStatus = nullptr;
+    QLabel *m_tagsLabel = nullptr;
+    QLineEdit *m_tagsField = nullptr;
+    AppButton *m_saveTagsButton = nullptr;
     AppButton *m_resourceButton = nullptr;
     AppButton *m_shaderButton = nullptr;
 
@@ -130,6 +140,8 @@ private:
     QLineEdit *m_logSearch = nullptr;
     AppButton *m_uploadLogButton = nullptr;
     QLabel *m_uploadLogResult = nullptr;
+    QFrame *m_diagnosisCard = nullptr;
+    QVBoxLayout *m_diagnosisLayout = nullptr;
 
     AppCard *m_launchSettingsCard = nullptr;
     QLabel *m_launchSettingsTitle = nullptr;
@@ -216,6 +228,7 @@ private:
     QLineEdit *m_modpackPath = nullptr;
     QLineEdit *m_modpackName = nullptr;
     AppButton *m_modpackBrowse = nullptr;
+    QLabel *m_modpackPreview = nullptr;
     MessageBanner *m_modpackError = nullptr;
     AppButton *m_modpackCancel = nullptr;
     AppButton *m_modpackConfirm = nullptr;

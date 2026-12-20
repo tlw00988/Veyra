@@ -1,6 +1,7 @@
 #include "core/Instance.h"
 
 #include <QDateTime>
+#include <QJsonArray>
 
 InstanceRecord InstanceRecord::fromJson(const QJsonObject &object)
 {
@@ -21,6 +22,11 @@ InstanceRecord InstanceRecord::fromJson(const QJsonObject &object)
     record.modpackVersionId = object.value(QStringLiteral("modpackVersionId")).toString();
     record.modpackVersionNumber = object.value(QStringLiteral("modpackVersionNumber")).toString();
     record.modpackName = object.value(QStringLiteral("modpackName")).toString();
+    for (const QJsonValue &tag : object.value(QStringLiteral("tags")).toArray()) {
+        const QString value = tag.toString().trimmed();
+        if (!value.isEmpty() && !record.tags.contains(value))
+            record.tags.append(value);
+    }
     record.createdAt = static_cast<qint64>(object.value(QStringLiteral("createdAt")).toDouble());
     record.lastPlayedAt = static_cast<qint64>(object.value(QStringLiteral("lastPlayedAt")).toDouble());
     return record;
@@ -46,6 +52,7 @@ QJsonObject InstanceRecord::toJson() const
         {QStringLiteral("modpackVersionId"), modpackVersionId},
         {QStringLiteral("modpackVersionNumber"), modpackVersionNumber},
         {QStringLiteral("modpackName"), modpackName},
+        {QStringLiteral("tags"), QJsonArray::fromStringList(tags)},
         {QStringLiteral("createdAt"), static_cast<double>(createdAt)},
         {QStringLiteral("lastPlayedAt"), static_cast<double>(lastPlayedAt)},
     };

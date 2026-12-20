@@ -1015,8 +1015,42 @@ void LoaderManager::removeLoader(const QString &instanceId)
     emit logMessage(tr("Loader removed."));
 }
 
+void LoaderManager::pause()
+{
+    if (m_downloads && m_busy) {
+        m_downloads->pause();
+        emit progressChanged();
+        emit statusChanged();
+    }
+}
+
+void LoaderManager::resume()
+{
+    if (m_downloads && m_busy && m_downloads->isPaused()) {
+        m_downloads->resume();
+        emit progressChanged();
+        emit statusChanged();
+    }
+}
+
+bool LoaderManager::isPaused() const
+{
+    return m_downloads && m_downloads->isPaused();
+}
+
+qint64 LoaderManager::bytesPerSecond() const
+{
+    return m_downloads ? m_downloads->bytesPerSecond() : 0;
+}
+
+qint64 LoaderManager::etaSeconds() const
+{
+    return m_downloads ? m_downloads->etaSeconds() : -1;
+}
+
 void LoaderManager::cancel()
 {
+
     if (!m_busy)
         return;
     m_cancelRequested = true;

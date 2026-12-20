@@ -70,6 +70,8 @@ QVariant InstanceManager::data(const QModelIndex &index, int role) const
         return record.modpackVersionNumber;
     case ModpackNameRole:
         return record.modpackName;
+    case TagsRole:
+        return record.tags;
     default:
         return {};
     }
@@ -97,6 +99,7 @@ QHash<int, QByteArray> InstanceManager::roleNames() const
         {ModpackVersionIdRole, "modpackVersionId"},
         {ModpackVersionNumberRole, "modpackVersionNumber"},
         {ModpackNameRole, "modpackName"},
+        {TagsRole, "tags"},
     };
 }
 
@@ -190,6 +193,29 @@ QVariantMap InstanceManager::findById(const QString &id) const
     return map;
 }
 
+QString InstanceManager::uniqueDisplayName(const QString &wanted,
+                                           const QString &exceptId) const
+{
+    const QString base = wanted.trimmed();
+    auto taken = [this, &exceptId](const QString &candidate) {
+        for (const InstanceRecord &record : m_instances) {
+            if (record.id == exceptId)
+                continue;
+            if (record.name.compare(candidate, Qt::CaseInsensitive) == 0)
+                return true;
+        }
+        return false;
+    };
+    if (!taken(base))
+        return base;
+    int counter = 2;
+    QString candidate;
+    do {
+        candidate = QStringLiteral("%1 (%2)").arg(base).arg(counter++);
+    } while (taken(candidate));
+    return candidate;
+}
+
 QStringList InstanceManager::ids() const
 {
     QStringList result;
@@ -216,7 +242,7 @@ QString InstanceManager::createInstance(const QString &id, const QString &name,
 
     InstanceRecord record;
     record.id = id;
-    record.name = name.trimmed();
+    record.name = uniqueDisplayName(name);
     record.versionId = versionId;
     record.versionType = versionType;
     record.gameDir = gameDir.isEmpty() ? Paths::gameDirForName(Paths::uniqueGameDirName(name))
@@ -350,6 +376,36 @@ bool InstanceManager::setLaunchSettings(const QString &id, int memoryMb,
     m_instances[row] = record;
     emit dataChanged(index(row, 0), index(row, 0),
                      {MemoryMbRole, CustomJvmArgsRole, CustomGameArgsRole});
+    emit countChanged();
+    return true;
+}
+
+bool InstanceManager::setInstanceTags(const QString &id, const QStringList &tags)
+{
+    const int row = rowForId(id);
+    if (row < 0) {
+        setLastError(tr("Instance not found."));
+        return false;
+    }
+    QStringList cleaned;
+    for (const QString &tag : tags) {
+        const QString value = tag.trimmed();
+        if (!value.isEmpty() && !cleaned.contains(value))
+            cleaned.append(value);
+    }
+    if (cleaned == m_instances.at(row).tags)
+        return true;
+    InstanceRecord record = m_instances.at(row);
+    record.tags = cleaned;
+    const QString manifestPath = QDir(Paths::instanceDir(id))
+                                     .filePath(QStringLiteral("instance.json"));
+    QString writeError;
+    if (!JsonUtil::writeObject(manifestPath, record.toJson(), &writeError)) {
+        setLastError(writeError);
+        return false;
+    }
+    m_instances[row] = record;
+    emit dataChanged(index(row, 0), index(row, 0), {TagsRole});
     emit countChanged();
     return true;
 }

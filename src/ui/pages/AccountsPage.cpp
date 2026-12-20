@@ -10,6 +10,7 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QCheckBox>
@@ -201,6 +202,63 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     });
     connect(m_favoriteField, &QLineEdit::returnPressed, this,
             [this] { m_addFavoriteButton->click(); });
+
+    // Named multiplayer server manager.
+    m_serversCard = new AppCard(content);
+    m_serversTitle = makeHeadingLabel(QString(), m_serversCard);
+    m_serversDescription = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                     m_serversCard);
+    m_serversCard->body()->addWidget(m_serversTitle);
+    m_serversCard->body()->addWidget(m_serversDescription);
+    auto *serverForm = new QHBoxLayout;
+    serverForm->setSpacing(8);
+    m_serverNameField = new QLineEdit(m_serversCard);
+    m_serverAddressField = new QLineEdit(m_serversCard);
+    m_addServerButton = new AppButton(QString(), QStringLiteral("list-add"),
+                                      QStringLiteral("primary"), m_serversCard);
+    m_cancelServerEditButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                             m_serversCard);
+    m_cancelServerEditButton->setVisible(false);
+    serverForm->addWidget(m_serverNameField, 1);
+    serverForm->addWidget(m_serverAddressField, 2);
+    serverForm->addWidget(m_addServerButton);
+    serverForm->addWidget(m_cancelServerEditButton);
+    m_serversCard->body()->addLayout(serverForm);
+    auto *serverTools = new QHBoxLayout;
+    serverTools->addStretch(1);
+    m_pingAllServersButton = new AppButton(QString(), QStringLiteral("view-refresh"),
+                                           QStringLiteral("secondary"), m_serversCard);
+    serverTools->addWidget(m_pingAllServersButton);
+    m_serversCard->body()->addLayout(serverTools);
+    m_serversLayout = new QVBoxLayout;
+    m_serversLayout->setSpacing(2);
+    m_serversCard->body()->addLayout(m_serversLayout);
+    layout->addWidget(m_serversCard);
+    connect(m_addServerButton, &QPushButton::clicked, this, [this] {
+        const QString name = m_serverNameField->text().trimmed();
+        const QString address = m_serverAddressField->text().trimmed();
+        if (address.isEmpty())
+            return;
+        bool ok = false;
+        if (m_editingServerIndex >= 0)
+            ok = m_app->updateServer(m_editingServerIndex, name, address);
+        else
+            ok = m_app->addServer(name, address);
+        if (!ok)
+            return;
+        m_editingServerIndex = -1;
+        m_serverNameField->clear();
+        m_serverAddressField->clear();
+        rebuildServers();
+    });
+    connect(m_cancelServerEditButton, &QPushButton::clicked, this, [this] {
+        m_editingServerIndex = -1;
+        m_serverNameField->clear();
+        m_serverAddressField->clear();
+        rebuildServers();
+    });
+    connect(m_pingAllServersButton, &QPushButton::clicked, this,
+            [this] { m_app->pingAllServers(); });
 
     // Security card.
     m_securityCard = new AppCard(content);
@@ -454,6 +512,8 @@ AccountsPage::AccountsPage(AppController *app, QWidget *parent)
     connect(accounts, &AccountManager::clientIdConfiguredChanged, this, &AccountsPage::refresh);
     connect(m_app, &AppController::uiLanguageChanged, this, &AccountsPage::retranslateUi);
     connect(m_app->settings(), &Settings::favoriteServersChanged, this, &AccountsPage::refresh);
+    connect(m_app->settings(), &Settings::serversChanged, this, &AccountsPage::rebuildServers);
+    connect(m_app, &AppController::serverStatusesChanged, this, &AccountsPage::rebuildServers);
     connect(accounts, &AccountManager::actionStatusChanged, this, &AccountsPage::refresh);
     auto syncThirdPartyFields = [this] {
         auto *settings = m_app->settings();
@@ -521,6 +581,14 @@ void AccountsPage::retranslateUi()
     m_favoritesTitle->setText(tr("Favourite servers"));
     m_favoriteField->setPlaceholderText(tr("Server address, for example play.example.com"));
     m_addFavoriteButton->setText(tr("Add"));
+    m_serversTitle->setText(tr("Server list"));
+    m_serversDescription->setText(
+        tr("Save named servers, query their MOTD, player count and latency, or start the game directly."));
+    m_serverNameField->setPlaceholderText(tr("Server name"));
+    m_serverAddressField->setPlaceholderText(tr("Address, for example play.example.com"));
+    m_addServerButton->setText(m_editingServerIndex >= 0 ? tr("Save") : tr("Add server"));
+    m_cancelServerEditButton->setText(tr("Cancel"));
+    m_pingAllServersButton->setText(tr("Ping all"));
     m_signOutButton->setText(tr("Sign out"));
     m_copyCodeButton->setText(tr("Copy code"));
     m_openBrowserButton->setText(tr("Open browser"));
@@ -672,6 +740,7 @@ void AccountsPage::refresh()
         row->row()->addWidget(remove);
         m_favoritesLayout->addWidget(row);
     }
+    rebuildServers();
 
     m_deviceCard->setVisible(awaiting);
     if (awaiting) {
@@ -707,6 +776,110 @@ void AccountsPage::refresh()
     const QString bottom = accounts->status();
     m_bottomStatus->setVisible(!bottom.isEmpty() && !signedIn && !signingIn);
     m_bottomStatus->setText(bottom);
+}
+
+void AccountsPage::rebuildServers()
+{
+    if (!m_serversLayout)
+        return;
+    UiUtil::clearLayout(m_serversLayout);
+    const QVariantList servers = m_app->settings()->servers();
+    QHash<QString, QVariantMap> statusByAddress;
+    for (const QVariant &value : m_app->serverStatuses()) {
+        const QVariantMap status = value.toMap();
+        statusByAddress.insert(status.value(QStringLiteral("address")).toString().toLower(), status);
+    }
+    m_addServerButton->setText(m_editingServerIndex >= 0 ? tr("Save") : tr("Add server"));
+    m_cancelServerEditButton->setVisible(m_editingServerIndex >= 0);
+    m_pingAllServersButton->setEnabled(!servers.isEmpty());
+    if (servers.isEmpty()) {
+        m_serversLayout->addWidget(makeLabel(tr("No servers saved yet."),
+                                             QStringLiteral("muted")));
+        return;
+    }
+    const bool signedIn = m_app->accounts()->signedIn();
+    for (int serverIndex = 0; serverIndex < servers.size(); ++serverIndex) {
+        const QVariantMap server = servers.at(serverIndex).toMap();
+        const QString name = server.value(QStringLiteral("name")).toString();
+        const QString address = server.value(QStringLiteral("address")).toString();
+        auto *row = new ListRow(serverIndex % 2 == 1, m_serversCard);
+        auto *icon = new IconLabel(QStringLiteral("network-server"), 18,
+                                   QStringLiteral("muted"), row);
+        row->row()->addWidget(icon, 0, Qt::AlignTop);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        auto *titleRow = new QHBoxLayout;
+        titleRow->setSpacing(6);
+        titleRow->addWidget(makeLabel(name, QStringLiteral("text"), QStringLiteral("demi")));
+        titleRow->addWidget(makeLabel(address, QStringLiteral("muted"), QString(), -1.0));
+        auto *statusPill = new StatusPill(QString(), QStringLiteral("neutral"), QString(), row);
+        const QVariantMap status = statusByAddress.value(address.toLower());
+        QString detail;
+        if (status.isEmpty()) {
+            statusPill->setPill(tr("Not pinged"), QStringLiteral("neutral"), QString());
+            statusPill->setVisible(true);
+        } else if (status.value(QStringLiteral("online")).toBool()) {
+            statusPill->setPill(tr("Online"), QStringLiteral("positive"),
+                                QStringLiteral("dialog-ok-apply"));
+            detail = tr("%1 / %2 players · %3 ms")
+                         .arg(status.value(QStringLiteral("playersOnline")).toInt())
+                         .arg(status.value(QStringLiteral("playersMax")).toInt())
+                         .arg(status.value(QStringLiteral("latency")).toInt());
+            const QString motd = status.value(QStringLiteral("motd")).toString();
+            if (!motd.isEmpty())
+                detail += QStringLiteral(" · ") + motd;
+            const QString version = status.value(QStringLiteral("version")).toString();
+            if (!version.isEmpty())
+                detail += QStringLiteral(" · ") + version;
+        } else {
+            statusPill->setPill(tr("Offline"), QStringLiteral("warning"),
+                                QStringLiteral("dialog-warning"));
+            detail = status.value(QStringLiteral("error")).toString();
+        }
+        titleRow->addWidget(statusPill);
+        titleRow->addStretch(1);
+        col->addLayout(titleRow);
+        if (!detail.isEmpty()) {
+            auto *detailLabel = makeLabel(detail, status.value(QStringLiteral("online")).toBool()
+                                                  ? QStringLiteral("muted")
+                                                  : QStringLiteral("warning"),
+                                          QString(), -1.0, true, row);
+            col->addWidget(detailLabel);
+        }
+        row->row()->addLayout(col, 1);
+        auto *ping = new AppButton(tr("Ping"), QString(), QStringLiteral("secondary"), row);
+        connect(ping, &QPushButton::clicked, this,
+                [this, address] { m_app->pingServer(address); });
+        row->row()->addWidget(ping, 0, Qt::AlignTop);
+        auto *play = new AppButton(tr("Play"), QStringLiteral("media-playback-start"),
+                                   QStringLiteral("secondary"), row);
+        play->setEnabled(!m_app->activeInstanceId().isEmpty() && signedIn);
+        connect(play, &QPushButton::clicked, this, [this, address] {
+            if (!m_app->activeInstanceId().isEmpty())
+                m_app->playInstanceQuickPlay(m_app->activeInstanceId(), QString(), address);
+        });
+        row->row()->addWidget(play, 0, Qt::AlignTop);
+        auto *edit = new AppButton(tr("Edit"), QStringLiteral("document-edit"),
+                                   QStringLiteral("quiet"), row);
+        connect(edit, &QPushButton::clicked, this, [this, serverIndex, name, address] {
+            m_editingServerIndex = serverIndex;
+            m_serverNameField->setText(name);
+            m_serverAddressField->setText(address);
+            rebuildServers();
+        });
+        row->row()->addWidget(edit, 0, Qt::AlignTop);
+        auto *remove = new AppButton(tr("Remove"), QString(), QStringLiteral("destructive"), row);
+        connect(remove, &QPushButton::clicked, this, [this, serverIndex] {
+            m_app->removeServer(serverIndex);
+            if (m_editingServerIndex == serverIndex)
+                m_editingServerIndex = -1;
+            else if (m_editingServerIndex > serverIndex)
+                --m_editingServerIndex;
+            rebuildServers();
+        });
+        row->row()->addWidget(remove, 0, Qt::AlignTop);
+        m_serversLayout->addWidget(row);
+    }
 }
 
 void AccountsPage::refreshAccountsList()

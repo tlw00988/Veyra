@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QVariantList>
 #include <QSettings>
 #include <QString>
 
@@ -42,6 +43,8 @@ class Settings : public QObject
     Q_PROPERTY(int modUpdateIntervalHours READ modUpdateIntervalHours
                    WRITE setModUpdateIntervalHours NOTIFY updateSettingsChanged)
     Q_PROPERTY(QStringList favoriteServers READ favoriteServers NOTIFY favoriteServersChanged)
+    // Named multiplayer servers of the server manager: rows of {name, address}.
+    Q_PROPERTY(QVariantList servers READ servers NOTIFY serversChanged)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
     Q_PROPERTY(QString configDir READ configDir CONSTANT)
 
@@ -137,6 +140,12 @@ public:
     bool addFavoriteServer(const QString &server);
     bool removeFavoriteServer(const QString &server);
 
+    // Server list manager: named entries with address.
+    QVariantList servers() const;
+    bool addServer(const QString &name, const QString &address);
+    bool updateServer(int index, const QString &name, const QString &address);
+    bool removeServer(int index);
+
     QString dataDir() const;
     QString configDir() const;
 
@@ -156,10 +165,13 @@ signals:
     void desktopSettingsChanged();
     void updateSettingsChanged();
     void favoriteServersChanged();
+    void serversChanged();
     void thirdPartyClientIdChanged();
     void thirdPartyClientSecretChanged();
     void thirdPartyRedirectUriChanged();
 
 private:
+    void setServers(const QVariantList &servers);
+
     QSettings m_store;
 };

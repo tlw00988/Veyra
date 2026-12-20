@@ -39,6 +39,11 @@ public:
                  const QStringList &includeOptionalProjects = QStringList());
 
     void cancel();
+    void pause();
+    void resume();
+    bool isPaused() const;
+    qint64 bytesPerSecond() const;
+    qint64 etaSeconds() const;
     void remove(const QString &instanceId, const QString &gameDir,
                 const QString &fileName);
 
@@ -56,6 +61,13 @@ public:
     // and declared incompatibilities. Each row has the keys "kind"
     // ("missing" or "conflict"), "projectId", "title" and "other".
     static QVariantList modNotices(const QString &instanceId, const QString &gameDir);
+
+    // A flat, preorder dependency tree of the installed mods. Each row has
+    // "projectId", "title", "fileName", "versionId", "depth", "relation"
+    // ("root", "required", "optional" or "incompatible"), "installed",
+    // "enabled" and "missing". Missing dependencies are included as rows so
+    // the UI can show and offer to install them.
+    static QVariantList dependencyTree(const QString &instanceId, const QString &gameDir);
 
     bool isBusy() const { return m_busy; }
     QString status() const { return m_status; }

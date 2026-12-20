@@ -255,9 +255,15 @@ private:
 
 class ActivityBar : public QFrame
 {
+    Q_OBJECT
 public:
     explicit ActivityBar(QWidget *parent = nullptr);
-    void setState(const QString &title, const QString &detail, double fraction);
+    void setState(const QString &title, const QString &detail, double fraction,
+                  bool paused = false, qint64 speed = 0, qint64 eta = -1,
+                  bool pausable = false);
+
+signals:
+    void pauseClicked();
 
 private:
     void applyTheme();
@@ -265,6 +271,7 @@ private:
     ElidedLabel *m_detail = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_percent = nullptr;
+    AppButton *m_pause = nullptr;
 };
 
 class DownloadProgress : public AppCard
@@ -273,15 +280,18 @@ class DownloadProgress : public AppCard
 public:
     explicit DownloadProgress(QWidget *parent = nullptr);
     void setProgress(bool busy, const QString &title, const QString &detail, double fraction,
-                     const QString &cancelText = QString());
+                     const QString &cancelText = QString(), bool paused = false,
+                     qint64 speed = 0, qint64 eta = -1, bool pausable = false);
 
 signals:
     void cancelClicked();
+    void pauseClicked();
 
 private:
     IconLabel *m_icon = nullptr;
     ElidedLabel *m_title = nullptr;
     QLabel *m_percent = nullptr;
+    AppButton *m_pause = nullptr;
     AppButton *m_cancel = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_detail = nullptr;

@@ -1,5 +1,6 @@
 #include "ui/pages/InstancesPage.h"
 
+#include "core/Format.h"
 #include "core/InstanceManager.h"
 #include "core/JavaDetector.h"
 #include "core/launch/GameLauncher.h"
@@ -99,6 +100,20 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_loaderDownload = new DownloadProgress(content);
     m_modpackDownload = new DownloadProgress(content);
     m_transferDownload = new DownloadProgress(content);
+    connect(m_loaderDownload, &DownloadProgress::pauseClicked, this, [this] {
+        if (m_app->loaders()->isPaused())
+            m_app->loaders()->resume();
+        else
+            m_app->loaders()->pause();
+        refreshTaskCard();
+    });
+    connect(m_modpackDownload, &DownloadProgress::pauseClicked, this, [this] {
+        if (m_app->modpacks()->isPaused())
+            m_app->modpacks()->resume();
+        else
+            m_app->modpacks()->pause();
+        refreshTaskCard();
+    });
     layout->addWidget(m_loaderDownload);
     layout->addWidget(m_modpackDownload);
     layout->addWidget(m_transferDownload);
@@ -128,6 +143,18 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     auto *listCardLayout = new QVBoxLayout(listCard);
     listCardLayout->setContentsMargins(8, 8, 8, 8);
     listCardLayout->setSpacing(4);
+    m_instanceSearch = new QLineEdit(listCard);
+    m_instanceSearch->setClearButtonEnabled(true);
+    listCardLayout->addWidget(m_instanceSearch);
+    auto *instanceFilterRow = new QHBoxLayout;
+    instanceFilterRow->setSpacing(4);
+    m_instanceSort = new QComboBox(listCard);
+    m_instanceTagFilter = new QComboBox(listCard);
+    m_instanceSort->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_instanceTagFilter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    instanceFilterRow->addWidget(m_instanceSort, 1);
+    instanceFilterRow->addWidget(m_instanceTagFilter, 1);
+    listCardLayout->addLayout(instanceFilterRow);
     m_instanceList = new QListWidget(listCard);
     m_instanceList->setSpacing(2);
     m_instanceList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -221,12 +248,48 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
                                          QStringLiteral("quiet"), manageWidget);
     m_removeButton = new AppButton(QString(), QStringLiteral("edit-delete"),
                                    QStringLiteral("destructive"), manageWidget);
+    m_rollbackButton = new AppButton(QString(), QStringLiteral("edit-undo"),
+                                     QStringLiteral("quiet"), manageWidget);
     manage->addWidget(m_renameButton);
     manage->addWidget(m_duplicateButton);
     manage->addWidget(m_exportButton);
     manage->addWidget(m_exportMrpackButton);
+    manage->addWidget(m_rollbackButton);
     manage->addWidget(m_removeButton);
     m_detailCard->body()->addWidget(manageWidget);
+
+    m_rollbackStatus = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                 m_detailCard);
+    m_rollbackStatus->setVisible(false);
+    m_detailCard->body()->addWidget(m_rollbackStatus);
+
+    auto *tagsRow = new QHBoxLayout;
+    tagsRow->setSpacing(8);
+    m_tagsLabel = makeLabel(QString(), QStringLiteral("muted"));
+    tagsRow->addWidget(m_tagsLabel);
+    m_tagsField = new QLineEdit(m_detailCard);
+    m_tagsField->setClearButtonEnabled(true);
+    m_saveTagsButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                     m_detailCard);
+    tagsRow->addWidget(m_tagsField, 1);
+    tagsRow->addWidget(m_saveTagsButton);
+    m_detailCard->body()->addLayout(tagsRow);
+    connect(m_saveTagsButton, &QPushButton::clicked, this, [this] {
+        const QString id = m_app->activeInstanceId();
+        if (id.isEmpty())
+            return;
+        QStringList tags;
+        QString text = m_tagsField->text();
+        text.replace(QLatin1Char(';'), QLatin1Char(','));
+        for (const QString &part : text.split(QLatin1Char(','))) {
+            const QString tag = part.trimmed();
+            if (!tag.isEmpty() && !tags.contains(tag))
+                tags.append(tag);
+        }
+        m_app->instances()->setInstanceTags(id, tags);
+        m_rollbackStatus->setText(tr("Tags saved."));
+        m_rollbackStatus->setVisible(true);
+    });
 
     connect(m_stopButton, &QPushButton::clicked, this, [this] { m_app->stopGame(); });
     connect(m_playButton, &QPushButton::clicked, this,
@@ -276,6 +339,23 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
                                   .arg(m_removeName));
         m_removeDialog->show();
     });
+    connect(m_rollbackButton, &QPushButton::clicked, this, [this] {
+        const QString id = m_app->activeInstanceId();
+        if (id.isEmpty())
+            return;
+        const bool ok = m_app->rollbackModpack(id);
+        m_rollbackStatus->setText(ok ? tr("The previous modpack version was restored.")
+                                     : (m_app->modError().isEmpty()
+                                            ? tr("The modpack could not be rolled back.")
+                                            : m_app->modError()));
+        m_rollbackStatus->setVisible(true);
+        refreshDetails();
+    });
+    connect(m_instanceSearch, &QLineEdit::textChanged, this, &InstancesPage::refreshInstanceList);
+    connect(m_instanceSort, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this] { refreshInstanceList(); });
+    connect(m_instanceTagFilter, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this] { refreshInstanceList(); });
     m_detailLayout->addWidget(m_detailCard);
 
     // Prerequisites card.
@@ -402,6 +482,13 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_logCard->body()->addWidget(logActionsWidget);
     m_uploadLogResult = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true, m_logCard);
     m_logCard->body()->addWidget(m_uploadLogResult);
+    m_diagnosisCard = new QFrame(m_logCard);
+    m_diagnosisCard->setObjectName(QStringLiteral("diagnosisCard"));
+    m_diagnosisLayout = new QVBoxLayout(m_diagnosisCard);
+    m_diagnosisLayout->setContentsMargins(10, 8, 10, 8);
+    m_diagnosisLayout->setSpacing(6);
+    m_diagnosisCard->setVisible(false);
+    m_logCard->body()->addWidget(m_diagnosisCard);
     connect(m_logSourceCombo, &QComboBox::activated, this, [this](int index) {
         const QString path = m_logSourceCombo->itemData(index).toString();
         if (path.isEmpty()) {
@@ -673,6 +760,10 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
     m_modpackPath->setPlaceholderText(QStringLiteral(".mrpack path"));
     mpFileRow->addControl(m_modpackPath);
     m_modpackDialog->body()->addWidget(mpFileRow);
+    m_modpackPreview = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                 m_modpackDialog);
+    m_modpackPreview->setVisible(false);
+    m_modpackDialog->body()->addWidget(m_modpackPreview);
     auto *mpBrowseRow = new QHBoxLayout;
     m_modpackBrowse = new AppButton(QString(), QStringLiteral("document-open"),
                                     QStringLiteral("secondary"), m_modpackDialog);
@@ -708,7 +799,9 @@ InstancesPage::InstancesPage(AppController *app, QWidget *parent)
         m_app->importModpack(m_modpackPath->text().trimmed(), m_modpackName->text().trimmed());
     });
     connect(m_modpackPath, &QLineEdit::textChanged, this, [this] {
-        m_modpackConfirm->setEnabled(!m_modpackPath->text().trimmed().isEmpty()
+        refreshModpackPreview();
+        const QVariantMap info = m_app->inspectModpack(m_modpackPath->text().trimmed());
+        m_modpackConfirm->setEnabled(info.value(QStringLiteral("valid")).toBool()
                                      && !m_app->installer()->isRunning()
                                      && !m_app->modpacks()->isRunning());
     });
@@ -904,6 +997,126 @@ QString InstancesPage::typeLabel(const QString &type) const
     return type;
 }
 
+void InstancesPage::refreshModpackPreview()
+{
+    const QString path = m_modpackPath->text().trimmed();
+    if (path.isEmpty()) {
+        m_modpackPreview->setVisible(false);
+        m_modpackPreview->clear();
+        return;
+    }
+    const QVariantMap info = m_app->inspectModpack(path);
+    if (!info.value(QStringLiteral("valid")).toBool()) {
+        m_modpackPreview->setText(tr("Not a valid modpack: %1")
+                                      .arg(info.value(QStringLiteral("error")).toString()));
+        m_modpackPreview->setStyleSheet(
+            QStringLiteral("color: %1;")
+                .arg(UiUtil::roleColorName(QStringLiteral("critical"))));
+        m_modpackPreview->setVisible(true);
+        return;
+    }
+    QString loader = info.value(QStringLiteral("loaderType")).toString();
+    if (!loader.isEmpty()) {
+        const QString loaderVersion = info.value(QStringLiteral("loaderVersion")).toString();
+        if (!loaderVersion.isEmpty())
+            loader += QLatin1Char(' ') + loaderVersion;
+    }
+    QString text = tr("%1 %2 · Minecraft %3")
+                       .arg(info.value(QStringLiteral("name")).toString(),
+                            info.value(QStringLiteral("versionId")).toString(),
+                            info.value(QStringLiteral("minecraftVersion")).toString());
+    if (!loader.isEmpty())
+        text += QStringLiteral(" · ") + loader;
+    text += QLatin1Char('\n')
+            + tr("%1 mod file(s) · %2 override(s) · %3")
+                  .arg(info.value(QStringLiteral("modCount")).toInt())
+                  .arg(info.value(QStringLiteral("overrideCount")).toInt())
+                  .arg(Format::bytes(info.value(QStringLiteral("totalSize")).toLongLong()));
+    const QString summary = info.value(QStringLiteral("summary")).toString();
+    if (!summary.isEmpty())
+        text += QLatin1Char('\n') + summary;
+    m_modpackPreview->setText(text);
+    m_modpackPreview->setStyleSheet(
+        QStringLiteral("color: %1;").arg(UiUtil::roleColorName(QStringLiteral("muted"))));
+    m_modpackPreview->setVisible(true);
+}
+
+void InstancesPage::refreshDiagnosis()
+{
+    UiUtil::clearLayout(m_diagnosisLayout);
+    const QVariantList diagnosis = m_app->selectedLogDiagnosis();
+    if (diagnosis.isEmpty()) {
+        m_diagnosisCard->setVisible(false);
+        return;
+    }
+    m_diagnosisCard->setStyleSheet(
+        QStringLiteral("QFrame#diagnosisCard { background: %1; border: 1px solid %2; border-radius: 4px; }")
+            .arg(UiUtil::roleColorName(QStringLiteral("surfaceAlt")),
+                 UiUtil::roleColorName(QStringLiteral("border"))));
+    m_diagnosisCard->setVisible(true);
+    m_diagnosisLayout->addWidget(makeLabel(tr("Possible cause"), QStringLiteral("text"),
+                                           QStringLiteral("demi"), -1.0, false, m_diagnosisCard));
+    for (const QVariant &value : diagnosis) {
+        const QVariantMap row = value.toMap();
+        auto *line = new QHBoxLayout;
+        line->setSpacing(8);
+        const bool critical = row.value(QStringLiteral("severity")).toString()
+                              == QLatin1String("critical");
+        auto *icon = new IconLabel(critical ? QStringLiteral("dialog-error")
+                                            : QStringLiteral("dialog-warning"),
+                                   16,
+                                   critical ? QStringLiteral("critical")
+                                            : QStringLiteral("warning"),
+                                   m_diagnosisCard);
+        line->addWidget(icon, 0, Qt::AlignTop);
+        auto *text = new QVBoxLayout;
+        text->setSpacing(2);
+        text->addWidget(makeLabel(row.value(QStringLiteral("title")).toString(),
+                                  QStringLiteral("text"), QStringLiteral("demi"), -1.0, true,
+                                  m_diagnosisCard));
+        text->addWidget(makeLabel(row.value(QStringLiteral("detail")).toString(),
+                                  QStringLiteral("muted"), QString(), -1.0, true,
+                                  m_diagnosisCard));
+        line->addLayout(text, 1);
+        const QString action = row.value(QStringLiteral("action")).toString();
+        if (!action.isEmpty()) {
+            QString actionText;
+            if (action == QLatin1String("memory"))
+                actionText = tr("Launch settings");
+            else if (action == QLatin1String("java"))
+                actionText = tr("Java settings");
+            else if (action == QLatin1String("mods"))
+                actionText = tr("Open mods");
+            else if (action == QLatin1String("shaders"))
+                actionText = tr("Open shader packs");
+            else if (action == QLatin1String("backup"))
+                actionText = tr("Open data packs");
+            else if (action == QLatin1String("filesystem"))
+                actionText = tr("Open folder");
+            if (!actionText.isEmpty()) {
+                auto *button = new AppButton(actionText, QString(), QStringLiteral("secondary"),
+                                             m_diagnosisCard);
+                connect(button, &QPushButton::clicked, this, [this, action] {
+                    if (action == QLatin1String("memory"))
+                        m_launchSettingsCard->setFocus();
+                    else if (action == QLatin1String("java"))
+                        emit navigateRequested(QStringLiteral("settings"));
+                    else if (action == QLatin1String("mods"))
+                        emit navigateRequested(QStringLiteral("mods"));
+                    else if (action == QLatin1String("shaders"))
+                        emit navigateRequested(QStringLiteral("shaders"));
+                    else if (action == QLatin1String("backup"))
+                        emit navigateRequested(QStringLiteral("datapacks"));
+                    else if (action == QLatin1String("filesystem"))
+                        m_app->openInstanceFolder(m_app->activeInstanceId());
+                });
+                line->addWidget(button, 0, Qt::AlignTop);
+            }
+        }
+        m_diagnosisLayout->addLayout(line);
+    }
+}
+
 void InstancesPage::retranslateUi()
 {
     m_header->setHeader(tr("Instances"),
@@ -924,6 +1137,23 @@ void InstancesPage::retranslateUi()
     m_exportButton->setText(tr("Export"));
     m_exportMrpackButton->setText(tr("Export modpack…"));
     m_removeButton->setText(tr("Remove"));
+    m_rollbackButton->setText(tr("Roll back modpack"));
+    m_tagsLabel->setText(tr("Tags"));
+    m_tagsField->setPlaceholderText(tr("Tags, separated by commas"));
+    m_saveTagsButton->setText(tr("Save tags"));
+    m_instanceSearch->setPlaceholderText(tr("Filter instances…"));
+    {
+        const QString sort = m_instanceSort->currentData().toString();
+        m_instanceSort->blockSignals(true);
+        m_instanceSort->clear();
+        m_instanceSort->addItem(tr("Last played"), QStringLiteral("recent"));
+        m_instanceSort->addItem(tr("Name (A–Z)"), QStringLiteral("name"));
+        m_instanceSort->addItem(tr("Newest first"), QStringLiteral("created"));
+        const int sortIndex = m_instanceSort->findData(
+            sort.isEmpty() ? QStringLiteral("recent") : sort);
+        m_instanceSort->setCurrentIndex(qMax(0, sortIndex));
+        m_instanceSort->blockSignals(false);
+    }
     m_resourceButton->setText(tr("Resource packs"));
     m_shaderButton->setText(tr("Shader packs"));
     m_prereqTitle->setText(tr("Launch prerequisites"));
@@ -1013,6 +1243,7 @@ void InstancesPage::retranslateUi()
     m_modpackNameDescription->setText(tr("Leave empty to use the name of the modpack."));
     m_modpackName->setPlaceholderText(tr("Modpack instance"));
     m_modpackBrowse->setText(tr("Browse…"));
+    refreshModpackPreview();
     m_modpackCancel->setText(tr("Cancel"));
     m_modpackConfirm->setText(tr("Import"));
 
@@ -1222,7 +1453,10 @@ void InstancesPage::refreshInstallDialog()
                                       && !m_app->modpacks()->isRunning());
     m_importInstanceButton->setEnabled(!m_app->transfers()->isRunning());
     m_installButton->setEnabled(!m_app->installer()->isRunning());
-    m_modpackConfirm->setEnabled(!m_modpackPath->text().trimmed().isEmpty()
+    const bool modpackValid = !m_modpackPath->text().trimmed().isEmpty()
+        && m_app->inspectModpack(m_modpackPath->text().trimmed())
+               .value(QStringLiteral("valid")).toBool();
+    m_modpackConfirm->setEnabled(modpackValid
                                  && !m_app->installer()->isRunning()
                                  && !m_app->modpacks()->isRunning());
     const bool transfersRunning = m_app->transfers()->isRunning();
@@ -1297,12 +1531,14 @@ void InstancesPage::refresh()
                                   tr("Installing the %1 loader").arg(UiUtil::loaderName(loaderType)),
                                   !loaders->progressText().isEmpty() ? loaders->progressText()
                                                                      : loaders->status(),
-                                  loaders->progress(), tr("Cancel"));
+                                  loaders->progress(), tr("Cancel"), loaders->isPaused(),
+                                  loaders->bytesPerSecond(), loaders->etaSeconds(), true);
     auto *modpacks = app->modpacks();
     m_modpackDownload->setProgress(modpacks->isRunning(), tr("Importing the modpack"),
                                    !modpacks->progressText().isEmpty() ? modpacks->progressText()
                                                                        : modpacks->status(),
-                                   modpacks->progress(), tr("Cancel"));
+                                   modpacks->progress(), tr("Cancel"), modpacks->isPaused(),
+                                   modpacks->bytesPerSecond(), modpacks->etaSeconds(), true);
     auto *transfers = app->transfers();
     m_transferDownload->setProgress(transfers->isRunning(), transfers->status(),
                                     transfers->progressText(), transfers->progress());
@@ -1320,8 +1556,69 @@ void InstancesPage::refreshInstanceList()
     m_instanceList->blockSignals(true);
     m_instanceList->clear();
     const QString activeId = m_app->activeInstanceId();
+    const QString query = m_instanceSearch->text().trimmed();
+    const QString sortOrder = m_instanceSort->currentData().toString().isEmpty()
+                                  ? QStringLiteral("recent")
+                                  : m_instanceSort->currentData().toString();
+
+    QStringList allTags;
+    QList<QVariantMap> records;
     for (const QString &id : m_app->instances()->ids()) {
         const QVariantMap data = m_app->instances()->findById(id);
+        records.append(data);
+        for (const QString &tag : data.value(QStringLiteral("tags")).toStringList()) {
+            if (!allTags.contains(tag))
+                allTags.append(tag);
+        }
+    }
+    allTags.sort(Qt::CaseInsensitive);
+    const QString previousTag = m_instanceTagFilter->currentData().toString();
+    m_instanceTagFilter->blockSignals(true);
+    m_instanceTagFilter->clear();
+    m_instanceTagFilter->addItem(tr("All tags"), QString());
+    for (const QString &tag : allTags)
+        m_instanceTagFilter->addItem(tag, tag);
+    const int tagIndex = m_instanceTagFilter->findData(previousTag);
+    m_instanceTagFilter->setCurrentIndex(tagIndex >= 0 ? tagIndex : 0);
+    m_instanceTagFilter->blockSignals(false);
+    const QString tagFilter = m_instanceTagFilter->currentData().toString();
+
+    std::sort(records.begin(), records.end(), [sortOrder](const QVariantMap &left,
+                                                          const QVariantMap &right) {
+        if (sortOrder == QLatin1String("name")) {
+            return QString::localeAwareCompare(
+                       left.value(QStringLiteral("name")).toString().toCaseFolded(),
+                       right.value(QStringLiteral("name")).toString().toCaseFolded()) < 0;
+        }
+        if (sortOrder == QLatin1String("created")) {
+            return left.value(QStringLiteral("createdAt")).toLongLong()
+                   > right.value(QStringLiteral("createdAt")).toLongLong();
+        }
+        const qint64 leftPlayed = left.value(QStringLiteral("lastPlayed")).toLongLong();
+        const qint64 rightPlayed = right.value(QStringLiteral("lastPlayed")).toLongLong();
+        if (leftPlayed != rightPlayed)
+            return leftPlayed > rightPlayed;
+        return left.value(QStringLiteral("createdAt")).toLongLong()
+               > right.value(QStringLiteral("createdAt")).toLongLong();
+    });
+
+    int shown = 0;
+    for (const QVariantMap &data : records) {
+        const QStringList tags = data.value(QStringLiteral("tags")).toStringList();
+        if (!tagFilter.isEmpty() && !tags.contains(tagFilter))
+            continue;
+        if (!query.isEmpty()) {
+            const QString haystack = data.value(QStringLiteral("name")).toString() + QLatin1Char(' ')
+                + data.value(QStringLiteral("versionId")).toString() + QLatin1Char(' ')
+                + data.value(QStringLiteral("loaderType")).toString() + QLatin1Char(' ')
+                + data.value(QStringLiteral("loaderVersion")).toString() + QLatin1Char(' ')
+                + data.value(QStringLiteral("modpackName")).toString() + QLatin1Char(' ')
+                + tags.join(QLatin1Char(' '));
+            if (!haystack.contains(query, Qt::CaseInsensitive))
+                continue;
+        }
+        ++shown;
+        const QString id = data.value(QStringLiteral("instanceId")).toString();
         auto *item = new QListWidgetItem(m_instanceList);
         item->setData(Qt::UserRole, id);
         item->setSizeHint(QSize(200, 68));
@@ -1353,20 +1650,34 @@ void InstancesPage::refreshInstanceList()
         subtitleLabel->setFont(small);
         rowLayout->addWidget(title);
         rowLayout->addWidget(subtitleLabel);
-        const QString lastPlayed = data.value(QStringLiteral("lastPlayedText")).toString();
-        if (!lastPlayed.isEmpty()) {
-            auto *date = new ElidedLabel(lastPlayed, Qt::ElideRight, row);
-            date->setTone(QStringLiteral("faint"));
-            date->setFont(small);
-            rowLayout->addWidget(date);
+        if (!tags.isEmpty()) {
+            auto *tagLabel = new ElidedLabel(tags.join(QStringLiteral(" · ")), Qt::ElideRight, row);
+            tagLabel->setTone(QStringLiteral("accent"));
+            tagLabel->setFont(small);
+            rowLayout->addWidget(tagLabel);
+        } else {
+            const QString lastPlayed = data.value(QStringLiteral("lastPlayedText")).toString();
+            if (!lastPlayed.isEmpty()) {
+                auto *date = new ElidedLabel(lastPlayed, Qt::ElideRight, row);
+                date->setTone(QStringLiteral("faint"));
+                date->setFont(small);
+                rowLayout->addWidget(date);
+            }
         }
         m_instanceList->setItemWidget(item, row);
         if (active)
             m_instanceList->setCurrentItem(item);
     }
+    if (shown == 0) {
+        auto *emptyItem = new QListWidgetItem(tr("No instances match the filter."), m_instanceList);
+        emptyItem->setFlags(Qt::NoItemFlags);
+        emptyItem->setSizeHint(QSize(200, 48));
+        QFont font = emptyItem->font();
+        font.setItalic(true);
+        emptyItem->setFont(font);
+    }
     m_instanceList->blockSignals(false);
 }
-
 void InstancesPage::refreshDetails()
 {
     auto *app = m_app;
@@ -1380,9 +1691,29 @@ void InstancesPage::refreshDetails()
         m_activeTypePill->setPill(typeLabel(active.value(QStringLiteral("versionType")).toString()),
                                   QStringLiteral("neutral"));
         const QString played = active.value(QStringLiteral("lastPlayedText")).toString();
-        m_activeMeta->setText(tr("Minecraft %1 · %2")
-                                  .arg(active.value(QStringLiteral("versionId")).toString(),
-                                       played.isEmpty() ? tr("never played") : played));
+        QString meta = tr("Minecraft %1 · %2")
+                           .arg(active.value(QStringLiteral("versionId")).toString(),
+                                played.isEmpty() ? tr("never played") : played);
+        const QString modpackName = active.value(QStringLiteral("modpackName")).toString();
+        const QString modpackVersion
+            = active.value(QStringLiteral("modpackVersionNumber")).toString();
+        if (!modpackName.isEmpty()) {
+            meta += QStringLiteral(" · ")
+                    + (modpackVersion.isEmpty() ? modpackName
+                                                : QStringLiteral("%1 %2").arg(modpackName,
+                                                                              modpackVersion));
+        }
+        m_activeMeta->setText(meta);
+        const QString activeId = active.value(QStringLiteral("instanceId")).toString();
+        const bool canRollback = m_app->hasModpackBackup(activeId);
+        m_rollbackButton->setVisible(canRollback);
+        m_rollbackButton->setEnabled(canRollback && !m_app->modpacks()->isRunning());
+        {
+            QSignalBlocker blocker(m_tagsField);
+            if (!m_tagsField->hasFocus())
+                m_tagsField->setText(active.value(QStringLiteral("tags")).toStringList()
+                                         .join(QStringLiteral(", ")));
+        }
         m_activeDir->setFullText(active.value(QStringLiteral("gameDir")).toString());
         m_launchingLabel->setVisible(app->launching());
         m_launchingLabel->setText(app->launching() ? tr("Starting…") : QString());
@@ -1519,4 +1850,5 @@ void InstancesPage::refreshLog()
         m_uploadLogResult->setText(m_app->logUploadError());
     m_commandPreview->setText(game->commandPreview());
     m_commandPreview->setVisible(!game->commandPreview().isEmpty());
+    refreshDiagnosis();
 }

@@ -6,6 +6,7 @@
 #include "ui/AppController.h"
 #include "ui/Widgets.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -40,11 +41,19 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     layout->addWidget(m_statusBanner);
     m_noticesBanner = new MessageBanner(QStringLiteral("warning"), content);
     layout->addWidget(m_noticesBanner);
+    connect(m_noticesBanner, &MessageBanner::actionClicked, this,
+            [this] { m_app->installMissingDependencies(); });
 
     m_download = new DownloadProgress(content);
     layout->addWidget(m_download);
     connect(m_download, &DownloadProgress::cancelClicked, this,
             [this] { m_app->cancelModInstall(); });
+    connect(m_download, &DownloadProgress::pauseClicked, this, [this] {
+        if (m_app->mods()->isPaused())
+            m_app->mods()->resume();
+        else
+            m_app->mods()->pause();
+    });
 
     // Instance / loader card.
     m_instanceCard = new AppCard(content);
@@ -188,10 +197,42 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     installedActions->addWidget(m_updateAllButton);
     m_installedCard->body()->addLayout(installedActions);
 
+    auto *batchActions = new QHBoxLayout;
+    batchActions->setSpacing(8);
+    m_selectAllButton = new AppButton(QString(), QString(), QStringLiteral("quiet"), m_installedCard);
+    m_selectionLabel = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, false,
+                                 m_installedCard);
+    m_batchEnableButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                        m_installedCard);
+    m_batchDisableButton = new AppButton(QString(), QString(), QStringLiteral("secondary"),
+                                         m_installedCard);
+    m_batchRemoveButton = new AppButton(QString(), QString(), QStringLiteral("destructive"),
+                                        m_installedCard);
+    batchActions->addWidget(m_selectAllButton);
+    batchActions->addWidget(m_selectionLabel);
+    batchActions->addStretch(1);
+    batchActions->addWidget(m_batchEnableButton);
+    batchActions->addWidget(m_batchDisableButton);
+    batchActions->addWidget(m_batchRemoveButton);
+    m_installedCard->body()->addLayout(batchActions);
+    m_installedCard->body()->addWidget(makeDivider(m_installedCard));
+
     m_installedLayout = new QVBoxLayout;
     m_installedLayout->setSpacing(2);
     m_installedCard->body()->addLayout(m_installedLayout);
     layout->addWidget(m_installedCard);
+
+    // Dependency tree of the installed mods.
+    m_treeCard = new AppCard(content);
+    m_treeTitle = makeHeadingLabel(QString(), m_treeCard);
+    m_treeSubtitle = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                               m_treeCard);
+    m_treeCard->body()->addWidget(m_treeTitle);
+    m_treeCard->body()->addWidget(m_treeSubtitle);
+    m_treeLayout = new QVBoxLayout;
+    m_treeLayout->setSpacing(2);
+    m_treeCard->body()->addLayout(m_treeLayout);
+    layout->addWidget(m_treeCard);
 
     connect(m_openModsFolderButton, &QPushButton::clicked, this,
             [this] { m_app->openModFolder(); });
@@ -215,6 +256,54 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
             [this] { m_app->setAllModsEnabled(true); });
     connect(m_disableAllButton, &QPushButton::clicked, this,
             [this] { m_app->setAllModsEnabled(false); });
+    connect(m_selectAllButton, &QPushButton::clicked, this, [this] {
+        bool allSelected = true;
+        for (const QVariant &value : m_app->installedMods()) {
+            const QString file = value.toMap().value(QStringLiteral("fileName")).toString();
+            if (!m_selectedModFiles.contains(file)) {
+                allSelected = false;
+                break;
+            }
+        }
+        m_selectedModFiles.clear();
+        if (!allSelected) {
+            for (const QVariant &value : m_app->installedMods()) {
+                const QString file = value.toMap().value(QStringLiteral("fileName")).toString();
+                if (!file.isEmpty())
+                    m_selectedModFiles.insert(file);
+            }
+        }
+        rebuildInstalled();
+    });
+    connect(m_batchEnableButton, &QPushButton::clicked, this, [this] {
+        const QSet<QString> selected = m_selectedModFiles;
+        for (const QVariant &value : m_app->installedMods()) {
+            const QVariantMap data = value.toMap();
+            const QString file = data.value(QStringLiteral("fileName")).toString();
+            if (selected.contains(file) && !data.value(QStringLiteral("enabled")).toBool())
+                m_app->setModEnabled(file, true);
+        }
+    });
+    connect(m_batchDisableButton, &QPushButton::clicked, this, [this] {
+        const QSet<QString> selected = m_selectedModFiles;
+        for (const QVariant &value : m_app->installedMods()) {
+            const QVariantMap data = value.toMap();
+            const QString file = data.value(QStringLiteral("fileName")).toString();
+            if (selected.contains(file) && data.value(QStringLiteral("enabled")).toBool())
+                m_app->setModEnabled(file, false);
+        }
+    });
+    connect(m_batchRemoveButton, &QPushButton::clicked, this, [this] {
+        const QSet<QString> selected = m_selectedModFiles;
+        if (selected.isEmpty())
+            return;
+        for (const QVariant &value : m_app->installedMods()) {
+            const QString file = value.toMap().value(QStringLiteral("fileName")).toString();
+            if (selected.contains(file))
+                m_app->removeMod(file);
+        }
+        m_selectedModFiles.clear();
+    });
 
     // Search card.
     m_searchCard = new AppCard(content);
@@ -393,7 +482,12 @@ ModsPage::ModsPage(AppController *app, QWidget *parent)
     connect(m_dependencyCancel, &QPushButton::clicked, m_dependencyDialog, &QDialog::reject);
     connect(m_dependencyDialog, &QDialog::rejected, this, [this] { m_app->cancelInstallPlan(); });
     connect(m_dependencyInstall, &QPushButton::clicked, this, [this] {
-        m_app->confirmInstallPlan();
+        QStringList optionalIds;
+        for (QCheckBox *check : m_planOptionalChecks) {
+            if (check->isChecked())
+                optionalIds.append(check->property("projectId").toString());
+        }
+        m_app->confirmInstallPlan(optionalIds);
         m_detailsDialog->close();
         m_dependencyDialog->close();
     });
@@ -491,6 +585,12 @@ void ModsPage::retranslateUi()
     m_updateAllButton->setText(tr("Update all"));
     m_enableAllButton->setText(tr("Enable all"));
     m_disableAllButton->setText(tr("Disable all"));
+    m_batchEnableButton->setText(tr("Enable selected"));
+    m_batchDisableButton->setText(tr("Disable selected"));
+    m_batchRemoveButton->setText(tr("Remove selected"));
+    m_selectAllButton->setText(tr("Select all"));
+    m_treeTitle->setText(tr("Dependency tree"));
+    m_treeSubtitle->setText(tr("Dependencies declared by the installed mods."));
     m_modpackTitle->setText(tr("Modpacks"));
     m_modpackSearchField->setPlaceholderText(tr("Search Modrinth for modpacks…"));
     m_modpackSearchButton->setText(tr("Search"));
@@ -582,13 +682,21 @@ void ModsPage::refreshTransient()
         !app->modStatus().isEmpty() && app->modError().isEmpty() ? app->modStatus() : QString(),
         QString(), QStringLiteral("info"));
     QStringList noticeLines;
-    for (const QVariant &value : app->modNotices())
-        noticeLines.append(value.toMap().value(QStringLiteral("message")).toString());
-    m_noticesBanner->setMessage(noticeLines.join(QLatin1Char('\n')));
+    bool hasMissing = false;
+    for (const QVariant &value : app->modNotices()) {
+        const QVariantMap notice = value.toMap();
+        noticeLines.append(notice.value(QStringLiteral("message")).toString());
+        if (notice.value(QStringLiteral("kind")).toString() == QLatin1String("missing"))
+            hasMissing = true;
+    }
+    m_noticesBanner->setMessage(noticeLines.join(QLatin1Char('\n')),
+                                hasMissing ? tr("Install missing") : QString(),
+                                QStringLiteral("warning"));
     m_noticesBanner->setVisible(!noticeLines.isEmpty() && hasInstance);
     m_download->setProgress(mods->isBusy(), tr("Installing mods"),
                             !mods->progressText().isEmpty() ? mods->progressText() : mods->status(),
-                            mods->progress(), tr("Cancel"));
+                            mods->progress(), tr("Cancel"), mods->isPaused(),
+                            mods->bytesPerSecond(), mods->etaSeconds(), true);
     m_searchButton->setEnabled(!app->modSearchRunning());
     m_modpackSearchButton->setEnabled(!app->modpackSearchRunning());
     m_updateAllButton->setVisible(!app->modUpdates().isEmpty());
@@ -670,6 +778,7 @@ void ModsPage::refresh()
         m_empty->setContent(QStringLiteral("system-search"), tr("No search results"),
                             tr("Try a different search or install a mod from a file."));
     }
+    rebuildDependencyTree();
     rebuildModpackSection();
     refreshTransient();
 }
@@ -814,9 +923,12 @@ void ModsPage::refreshDetails()
 void ModsPage::refreshPlan()
 {
     UiUtil::clearLayout(m_dependencyLayout);
+    m_planOptionalChecks.clear();
     for (const QVariant &value : m_app->installPlan()) {
         const QVariantMap row = value.toMap();
         const bool self = row.value(QStringLiteral("kind")).toString() == QLatin1String("self");
+        const bool optional = !self
+            && row.value(QStringLiteral("type")).toString() == QLatin1String("optional");
         QString title;
         if (self)
             title = m_app->modDetails().value(QStringLiteral("title")).toString();
@@ -827,7 +939,7 @@ void ModsPage::refreshPlan()
         QString version;
         if (self) {
             version = row.value(QStringLiteral("versionNumber")).toString();
-        } else if (row.value(QStringLiteral("type")).toString() == QLatin1String("optional")) {
+        } else if (optional) {
             version = tr("optional");
         } else if (row.value(QStringLiteral("versionNumber")).toString().isEmpty()) {
             version = tr("newest compatible version");
@@ -835,9 +947,17 @@ void ModsPage::refreshPlan()
             version = row.value(QStringLiteral("versionNumber")).toString();
         }
         auto *line = new QHBoxLayout;
+        QCheckBox *optionalCheck = nullptr;
+        if (optional) {
+            optionalCheck = new QCheckBox(m_dependencyDialog);
+            optionalCheck->setChecked(true);
+            optionalCheck->setProperty("projectId", row.value(QStringLiteral("projectId")).toString());
+            m_planOptionalChecks.append(optionalCheck);
+            line->addWidget(optionalCheck);
+        }
         auto *titleLabel = makeLabel(title, QStringLiteral("text"),
                                      self ? QStringLiteral("demi") : QString());
-        titleLabel->setMinimumWidth(240);
+        titleLabel->setMinimumWidth(200);
         auto *versionLabel = makeLabel(version, QStringLiteral("muted"), QString(), -1.0);
         line->addWidget(titleLabel, 1);
         line->addWidget(versionLabel, 1);
@@ -845,6 +965,62 @@ void ModsPage::refreshPlan()
     }
 }
 
+void ModsPage::rebuildDependencyTree()
+{
+    UiUtil::clearLayout(m_treeLayout);
+    const QVariantList tree = m_app->modDependencyTree();
+    m_treeCard->setVisible(!m_app->activeInstanceId().isEmpty() && !tree.isEmpty());
+    for (const QVariant &value : tree) {
+        const QVariantMap row = value.toMap();
+        const int depth = row.value(QStringLiteral("depth")).toInt();
+        const QString relation = row.value(QStringLiteral("relation")).toString();
+        const bool missing = row.value(QStringLiteral("missing")).toBool();
+        auto *line = new QHBoxLayout;
+        line->setSpacing(6);
+        if (depth > 0)
+            line->addSpacing(depth * 18);
+        if (depth > 0)
+            line->addWidget(makeLabel(QStringLiteral("↳"), QStringLiteral("faint")));
+        QString name = row.value(QStringLiteral("title")).toString();
+        if (name.isEmpty())
+            name = row.value(QStringLiteral("fileName")).toString();
+        auto *nameLabel = makeLabel(name, missing ? QStringLiteral("critical") : QStringLiteral("text"),
+                                    depth == 0 ? QStringLiteral("demi") : QString());
+        line->addWidget(nameLabel, 1);
+        QString relationText;
+        if (relation == QLatin1String("optional"))
+            relationText = tr("optional");
+        else if (relation == QLatin1String("incompatible"))
+            relationText = tr("incompatible");
+        else if (missing)
+            relationText = tr("missing");
+        if (!relationText.isEmpty()) {
+            auto *pill = new StatusPill(relationText,
+                                        relation == QLatin1String("incompatible") || missing
+                                            ? QStringLiteral("warning") : QStringLiteral("muted"),
+                                        QString(), m_treeCard);
+            line->addWidget(pill);
+        }
+        if (missing && !row.value(QStringLiteral("projectId")).toString().isEmpty()) {
+            auto *install = new AppButton(tr("Install"), QString(), QStringLiteral("secondary"),
+                                          m_treeCard);
+            connect(install, &QPushButton::clicked, this,
+                    [this] { m_app->installMissingDependencies(); });
+            line->addWidget(install);
+        }
+        m_treeLayout->addLayout(line);
+    }
+}
+
+void ModsPage::updateBatchButtons()
+{
+    const int selected = m_selectedModFiles.size();
+    m_selectionLabel->setText(tr("%1 selected").arg(selected));
+    m_batchEnableButton->setEnabled(selected > 0 && !m_app->mods()->isBusy());
+    m_batchDisableButton->setEnabled(selected > 0 && !m_app->mods()->isBusy());
+    m_batchRemoveButton->setEnabled(selected > 0 && !m_app->mods()->isBusy());
+    m_selectAllButton->setEnabled(!m_app->installedMods().isEmpty() && !m_app->mods()->isBusy());
+}
 void ModsPage::rebuildRecommended()
 {
     UiUtil::clearLayout(m_recommendedLayout);
@@ -937,6 +1113,21 @@ void ModsPage::rebuildInstalled()
 {
     UiUtil::clearLayout(m_installedLayout);
     const QVariantList installed = m_app->installedMods();
+    // Drop selected files that no longer exist.
+    {
+        QSet<QString> existing;
+        for (const QVariant &value : installed) {
+            const QString file = value.toMap().value(QStringLiteral("fileName")).toString();
+            if (!file.isEmpty())
+                existing.insert(file);
+        }
+        for (auto it = m_selectedModFiles.begin(); it != m_selectedModFiles.end();) {
+            if (existing.contains(*it))
+                ++it;
+            else
+                it = m_selectedModFiles.erase(it);
+        }
+    }
     int enabledCount = 0;
     for (const QVariant &value : installed) {
         if (value.toMap().value(QStringLiteral("enabled")).toBool())
@@ -1034,6 +1225,19 @@ void ModsPage::rebuildInstalled()
     int index = 0;
     for (const QVariantMap &data : visibleMods) {
         auto *row = new ListRow(index % 2 == 1, m_installedCard);
+        const QString fileName = data.value(QStringLiteral("fileName")).toString();
+        auto *check = new QCheckBox(row);
+        check->setChecked(m_selectedModFiles.contains(fileName));
+        connect(check, &QCheckBox::toggled, this, [this, fileName](bool checked) {
+            if (fileName.isEmpty())
+                return;
+            if (checked)
+                m_selectedModFiles.insert(fileName);
+            else
+                m_selectedModFiles.remove(fileName);
+            updateBatchButtons();
+        });
+        row->row()->addWidget(check);
         auto *icon = new ProjectIcon(QStringLiteral("text-x-generic"), QStringLiteral("faint"), 36, row);
         icon->setIconUrl(data.value(QStringLiteral("iconUrl")).toString());
         row->row()->addWidget(icon);
@@ -1063,7 +1267,6 @@ void ModsPage::rebuildInstalled()
         }
 
         QString description = data.value(QStringLiteral("description")).toString();
-        const QString fileName = data.value(QStringLiteral("fileName")).toString();
         if (!fileName.isEmpty()) {
             if (!description.isEmpty())
                 description.prepend(QStringLiteral(" · "));
@@ -1085,4 +1288,5 @@ void ModsPage::rebuildInstalled()
         m_installedLayout->addWidget(row);
         ++index;
     }
+    updateBatchButtons();
 }

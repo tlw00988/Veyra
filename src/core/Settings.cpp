@@ -4,6 +4,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #if defined(Q_OS_WIN)
 #include <windows.h>
@@ -465,6 +468,25 @@ bool Settings::addFavoriteServer(const QString &server)
         return false;
     list.append(trimmed);
     setFavoriteServers(list);
+    QVariantList entries = servers();
+    bool present = false;
+    for (const QVariant &value : std::as_const(entries)) {
+        if (value.toMap().value(QStringLiteral("address")).toString()
+                .compare(trimmed, Qt::CaseInsensitive) == 0) {
+            present = true;
+            break;
+        }
+    }
+    if (!present) {
+        entries.append(QVariantMap {
+            { QStringLiteral("name"), trimmed },
+            { QStringLiteral("address"), trimmed },
+        });
+        m_store.setValue(QStringLiteral("servers/entries"), QString::fromUtf8(
+            QJsonDocument(QJsonArray::fromVariantList(entries)).toJson(QJsonDocument::Compact)));
+        m_store.sync();
+        emit serversChanged();
+    }
     return true;
 }
 
@@ -474,6 +496,143 @@ bool Settings::removeFavoriteServer(const QString &server)
     if (!list.removeOne(server.trimmed()))
         return false;
     setFavoriteServers(list);
+    QVariantList entries = servers();
+    bool changed = false;
+    for (int i = entries.size() - 1; i >= 0; --i) {
+        if (entries.at(i).toMap().value(QStringLiteral("address")).toString()
+            == server.trimmed()) {
+            entries.removeAt(i);
+            changed = true;
+        }
+    }
+    if (changed) {
+        m_store.setValue(QStringLiteral("servers/entries"), QString::fromUtf8(
+            QJsonDocument(QJsonArray::fromVariantList(entries)).toJson(QJsonDocument::Compact)));
+        emit serversChanged();
+    }
+    return true;
+}
+
+QVariantList Settings::servers() const
+{
+    QVariantList result;
+    const QByteArray raw = m_store.value(QStringLiteral("servers/entries")).toByteArray();
+    const QJsonDocument document = QJsonDocument::fromJson(raw);
+    for (const QJsonValue &value : document.array()) {
+        const QJsonObject object = value.toObject();
+        const QString address = object.value(QStringLiteral("address")).toString().trimmed();
+        if (address.isEmpty())
+            continue;
+        QString name = object.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty())
+            name = address;
+        result.append(QVariantMap {
+            { QStringLiteral("name"), name },
+            { QStringLiteral("address"), address },
+        });
+    }
+    if (result.isEmpty()) {
+        // Migration from the old favourites-only list.
+        for (const QString &favorite : favoriteServers()) {
+            result.append(QVariantMap {
+                { QStringLiteral("name"), favorite },
+                { QStringLiteral("address"), favorite },
+            });
+        }
+    }
+    return result;
+}
+
+void Settings::setServers(const QVariantList &servers)
+{
+    m_store.setValue(QStringLiteral("servers/entries"), QString::fromUtf8(
+        QJsonDocument(QJsonArray::fromVariantList(servers)).toJson(QJsonDocument::Compact)));
+    m_store.sync();
+    emit serversChanged();
+}
+
+bool Settings::addServer(const QString &name, const QString &address)
+{
+    const QString cleanedAddress = address.trimmed();
+    if (cleanedAddress.isEmpty())
+        return false;
+    QVariantList list = this->servers();
+    for (const QVariant &value : std::as_const(list)) {
+        if (value.toMap().value(QStringLiteral("address")).toString()
+                .compare(cleanedAddress, Qt::CaseInsensitive) == 0)
+            return false;
+    }
+    QString cleanedName = name.trimmed();
+    if (cleanedName.isEmpty())
+        cleanedName = cleanedAddress;
+    list.append(QVariantMap {
+        { QStringLiteral("name"), cleanedName },
+        { QStringLiteral("address"), cleanedAddress },
+    });
+    setServers(list);
+    if (!favoriteServers().contains(cleanedAddress)) {
+        QStringList favorites = favoriteServers();
+        favorites.append(cleanedAddress);
+        m_store.setValue(QStringLiteral("servers/favorites"), favorites);
+        m_store.sync();
+        emit favoriteServersChanged();
+    }
+    return true;
+}
+
+bool Settings::updateServer(int index, const QString &name, const QString &address)
+{
+    QVariantList list = servers();
+    if (index < 0 || index >= list.size())
+        return false;
+    const QString cleanedAddress = address.trimmed();
+    if (cleanedAddress.isEmpty())
+        return false;
+    for (int i = 0; i < list.size(); ++i) {
+        if (i == index)
+            continue;
+        if (list.at(i).toMap().value(QStringLiteral("address")).toString()
+                .compare(cleanedAddress, Qt::CaseInsensitive) == 0)
+            return false;
+    }
+    const QString oldAddress = list.at(index).toMap().value(QStringLiteral("address")).toString();
+    QString cleanedName = name.trimmed();
+    if (cleanedName.isEmpty())
+        cleanedName = cleanedAddress;
+    list[index] = QVariantMap {
+        { QStringLiteral("name"), cleanedName },
+        { QStringLiteral("address"), cleanedAddress },
+    };
+    setServers(list);
+    QStringList favorites = favoriteServers();
+    const int oldIndex = favorites.indexOf(oldAddress);
+    if (oldIndex >= 0)
+        favorites[oldIndex] = cleanedAddress;
+    else if (!favorites.contains(cleanedAddress))
+        favorites.append(cleanedAddress);
+    favorites.removeDuplicates();
+    if (favorites != favoriteServers()) {
+        m_store.setValue(QStringLiteral("servers/favorites"), favorites);
+        m_store.sync();
+        emit favoriteServersChanged();
+    }
+    return true;
+}
+
+bool Settings::removeServer(int index)
+{
+    QVariantList list = servers();
+    if (index < 0 || index >= list.size())
+        return false;
+    const QString address = list.at(index).toMap().value(QStringLiteral("address")).toString();
+    list.removeAt(index);
+    setServers(list);
+    QStringList favorites = favoriteServers();
+    if (favorites.removeOne(address)) {
+        m_store.setValue(QStringLiteral("servers/favorites"), favorites);
+        m_store.sync();
+        emit favoriteServersChanged();
+    }
     return true;
 }
 

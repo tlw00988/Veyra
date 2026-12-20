@@ -33,6 +33,7 @@ public:
         ModpackVersionIdRole,
         ModpackVersionNumberRole,
         ModpackNameRole,
+        TagsRole,
     };
     Q_ENUM(Roles)
 
@@ -70,6 +71,10 @@ public:
     Q_INVOKABLE bool setModpackInfo(const QString &id, const QString &projectId,
                                     const QString &versionId, const QString &versionNumber,
                                     const QString &name);
+    Q_INVOKABLE bool setInstanceTags(const QString &id, const QStringList &tags);
+
+    // Adds " (2)", " (3)", … when another instance already uses the name.
+    QString uniqueDisplayName(const QString &wanted, const QString &exceptId = QString()) const;
 
 signals:
     void countChanged();

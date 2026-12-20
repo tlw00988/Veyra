@@ -36,6 +36,17 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
     connect(m_installBanner, &MessageBanner::actionClicked, this,
             [this] { emit navigateRequested(QStringLiteral("instances")); });
 
+    m_download = new DownloadProgress(content);
+    layout->addWidget(m_download);
+    connect(m_download, &DownloadProgress::cancelClicked, this,
+            [this] { m_app->cancelInstall(); });
+    connect(m_download, &DownloadProgress::pauseClicked, this, [this] {
+        if (m_app->downloadPaused())
+            m_app->resumeDownload();
+        else
+            m_app->pauseDownload();
+    });
+
     m_emptyCard = new AppCard(content);
     m_emptyState = new EmptyState(QStringLiteral("applications-games"), m_emptyCard);
     m_emptyCard->body()->addWidget(m_emptyState);
@@ -212,6 +223,7 @@ OverviewPage::OverviewPage(AppController *app, QWidget *parent)
 
     auto *settings = m_app->settings();
     auto *accounts = m_app->accounts();
+    connect(m_app, &AppController::downloadChanged, this, &OverviewPage::refresh);
     connect(m_app, &AppController::launchErrorChanged, this, &OverviewPage::refresh);
     connect(m_app, &AppController::installErrorChanged, this, &OverviewPage::refresh);
     connect(m_app, &AppController::installCanceledChanged, this, &OverviewPage::refresh);
@@ -277,6 +289,11 @@ void OverviewPage::refresh()
                                m_app->launchError().isEmpty() ? QString() : tr("Open log"),
                                QStringLiteral("critical"));
     const bool installerRunning = m_app->installer()->isRunning();
+    m_download->setProgress(m_app->downloadActive(), m_app->downloadTitle(),
+                            m_app->downloadDetail(), m_app->downloadProgress(),
+                            tr("Cancel"), m_app->downloadPaused(),
+                            m_app->downloadSpeed(), m_app->downloadEta(),
+                            m_app->downloadProgress() >= 0.0);
     m_installBanner->setMessage(
         installerRunning
             ? QStringLiteral("%1 — %2").arg(m_app->installer()->stage(), m_app->installer()->detail())

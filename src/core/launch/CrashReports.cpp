@@ -1,5 +1,6 @@
 #include "core/launch/CrashReports.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -130,6 +131,150 @@ QString displayName(const QString &path)
     if (parent == QLatin1String("logs"))
         return info.fileName();
     return parent + QLatin1Char('/') + info.fileName();
+}
+
+QVariantList diagnose(const QString &text)
+{
+    QVariantList result;
+    if (text.trimmed().isEmpty())
+        return result;
+
+    auto translate = [](const char *source) {
+        return QCoreApplication::translate("CrashReports", source);
+    };
+    auto add = [&result](const QString &id, const QString &title, const QString &detail,
+                         const QString &action, const QString &severity = QStringLiteral("critical")) {
+        for (const QVariant &existing : std::as_const(result)) {
+            if (existing.toMap().value(QStringLiteral("id")).toString() == id)
+                return;
+        }
+        result.append(QVariantMap {
+            { QStringLiteral("id"), id },
+            { QStringLiteral("title"), title },
+            { QStringLiteral("detail"), detail },
+            { QStringLiteral("action"), action },
+            { QStringLiteral("severity"), severity },
+        });
+    };
+
+    const auto has = [&text](const QString &pattern) {
+        return text.contains(QRegularExpression(pattern, QRegularExpression::CaseInsensitiveOption));
+    };
+
+    if (has(QStringLiteral("OutOfMemoryError|Java heap space|GC overhead limit exceeded|"
+                           "insufficient memory for the Java Runtime|Metaspace"))) {
+        add(QStringLiteral("out_of_memory"),
+            translate("The game ran out of memory"),
+            translate("Increase the memory of the instance in its launch settings, close other "
+                      "programs or remove some large mods and shader packs."),
+            QStringLiteral("memory"));
+    }
+
+    if (has(QStringLiteral(R"(UnsupportedClassVersionError|compiled by a more recent version of the Java Runtime|class file version [0-9]+\.[0-9]+)"))) {
+        add(QStringLiteral("java_version"),
+            translate("The installed Java version is not compatible"),
+            translate("Install the Java version that this Minecraft version expects and select "
+                      "it in Settings."),
+            QStringLiteral("java"));
+    }
+
+    if (has(QStringLiteral("ModResolutionException|Missing or unsupported mandatory "
+                           "dependencies|Which is missing|requires .* which is missing|"
+                           "Missing dependencies:"))) {
+        add(QStringLiteral("missing_dependency"),
+            translate("A mod dependency is missing"),
+            translate("Install the missing dependencies on the Mods page or remove the mod that "
+                      "requires them."),
+            QStringLiteral("mods"));
+    }
+
+    if (has(QStringLiteral("Duplicate mods found|duplicate mod|two mods with the same id"))) {
+        add(QStringLiteral("duplicate_mod"),
+            translate("Duplicate mods were loaded"),
+            translate("Remove the duplicate copy from the mods folder; the game cannot decide "
+                      "which version to load."),
+            QStringLiteral("mods"));
+    }
+
+    if (has(QStringLiteral("Incompatible mods found|incompatible mod|mod .* conflicts with|"
+                           "Mod file .* needs"))) {
+        add(QStringLiteral("mod_conflict"),
+            translate("Mods are incompatible with each other"),
+            translate("Remove or update one of the conflicting mods; the report names the two "
+                      "mods in its description."),
+            QStringLiteral("mods"));
+    }
+
+    if (has(QStringLiteral("MixinTransformerError|Mixin apply failed|InvalidMixin|"
+                           "Critical injection failure|ClassTransformError|"
+                           "MixinPrepareError|ASM ClassReader failed"))) {
+        add(QStringLiteral("mixin"),
+            translate("A mod failed to patch the game (Mixin)"),
+            translate("Update or remove the mod named in the stack trace; a mod built for "
+                      "another Minecraft or loader version causes this crash."),
+            QStringLiteral("mods"));
+    }
+
+    if (has(QStringLiteral("NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|"
+                           "AbstractMethodError|LinkageError"))) {
+        add(QStringLiteral("loader_mismatch"),
+            translate("A mod does not match the game or loader version"),
+            translate("Check that the mods were built for this Minecraft and loader version and "
+                      "remove the one that fails to link."),
+            QStringLiteral("mods"),
+            QStringLiteral("warning"));
+    }
+
+    if (has(QStringLiteral("GLFW error|Pixel format not accelerated|Failed to create window|"
+                           "OpenGL.*(failed|error|unsupported)|EXCEPTION_ACCESS_VIOLATION|"
+                           "UnsatisfiedLinkError.*lwjgl"))) {
+        add(QStringLiteral("graphics"),
+            translate("The graphics driver or OpenGL failed"),
+            translate("Update the graphics driver, disable shader packs temporarily and try "
+                      "lowering the window or rendering settings."),
+            QStringLiteral("shaders"),
+            QStringLiteral("warning"));
+    }
+
+    if (has(QStringLiteral(R"(Failed to load world|Level\.dat|Region file|region/.*\.mca|Corrupt.*(chunk|world|region))"))) {
+        add(QStringLiteral("world"),
+            translate("A world or region file could not be read"),
+            translate("Restore the world from a backup; do not overwrite the affected world "
+                      "with new saves before making a copy."),
+            QStringLiteral("backup"),
+            QStringLiteral("warning"));
+    }
+
+    if (has(QStringLiteral("AccessDeniedException|No space left on device|"
+                           "Read-only file system|Cannot write to|Disk write failed"))) {
+        add(QStringLiteral("filesystem"),
+            translate("A file could not be written"),
+            translate("Check the free disk space and the write permissions of the game "
+                      "directory, then try again."),
+            QStringLiteral("filesystem"),
+            QStringLiteral("warning"));
+    }
+
+    if (has(QStringLiteral("ModLoadingException|Failed to configure mod|"
+                           "Error during mod loading|LoadingFailedException"))) {
+        add(QStringLiteral("mod_error"),
+            translate("A mod failed while loading"),
+            translate("Read the crash report for the mod named in the failure message and update "
+                      "or remove it."),
+            QStringLiteral("mods"),
+            QStringLiteral("warning"));
+    }
+
+    if (result.isEmpty()
+        && has(QStringLiteral("The game crashed|crash-reports|FATAL|Exception"))) {
+        add(QStringLiteral("unknown_crash"),
+            translate("The game crashed"),
+            translate("Open the newest crash report or log under Instances and look for the "
+                      "first exception; the lines above it name the mod or subsystem involved."),
+            QStringLiteral("logs"),
+            QStringLiteral("warning"));
+    }
+    return result;
 }
 
 } // namespace CrashReports

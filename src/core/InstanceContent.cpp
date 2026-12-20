@@ -688,4 +688,97 @@ bool setDatapackEnabled(const QString &gameDir, const QString &world, const QStr
     return QDir().rename(source, target);
 }
 
+
+QString contentSourcesPath(const QString &gameDir)
+{
+    return QDir(gameDir).filePath(QStringLiteral(".veyra-content-sources.json"));
+}
+
+QVariantList contentSources(const QString &gameDir)
+{
+    QVariantList result;
+    QFile file(contentSourcesPath(gameDir));
+    if (!file.open(QIODevice::ReadOnly))
+        return result;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    for (const QJsonValue &value : document.array()) {
+        const QJsonObject object = value.toObject();
+        const QString kind = object.value(QStringLiteral("kind")).toString();
+        const QString rel = object.value(QStringLiteral("file")).toString();
+        const QString projectId = object.value(QStringLiteral("projectId")).toString();
+        if (kind.isEmpty() || rel.isEmpty() || projectId.isEmpty())
+            continue;
+        result.append(QVariantMap {
+            { QStringLiteral("kind"), kind },
+            { QStringLiteral("file"), rel },
+            { QStringLiteral("projectId"), projectId },
+            { QStringLiteral("versionId"), object.value(QStringLiteral("versionId")).toString() },
+            { QStringLiteral("versionNumber"),
+              object.value(QStringLiteral("versionNumber")).toString() },
+        });
+    }
+    return result;
+}
+
+static bool writeContentSources(const QString &gameDir, const QVariantList &sources)
+{
+    QJsonArray array;
+    for (const QVariant &value : sources) {
+        const QVariantMap map = value.toMap();
+        array.append(QJsonObject {
+            { QStringLiteral("kind"), map.value(QStringLiteral("kind")).toString() },
+            { QStringLiteral("file"), map.value(QStringLiteral("file")).toString() },
+            { QStringLiteral("projectId"), map.value(QStringLiteral("projectId")).toString() },
+            { QStringLiteral("versionId"), map.value(QStringLiteral("versionId")).toString() },
+            { QStringLiteral("versionNumber"),
+              map.value(QStringLiteral("versionNumber")).toString() },
+        });
+    }
+    QDir().mkpath(gameDir);
+    QSaveFile file(contentSourcesPath(gameDir));
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(array).toJson(QJsonDocument::Compact));
+    return file.commit();
+}
+
+bool saveContentSource(const QString &gameDir, const ContentSource &source)
+{
+    if (gameDir.isEmpty() || source.kind.isEmpty() || source.file.isEmpty()
+        || source.projectId.isEmpty())
+        return false;
+    QVariantList list = contentSources(gameDir);
+    for (int i = list.size() - 1; i >= 0; --i) {
+        const QVariantMap map = list.at(i).toMap();
+        if (map.value(QStringLiteral("kind")).toString() == source.kind
+            && map.value(QStringLiteral("file")).toString() == source.file)
+            list.removeAt(i);
+    }
+    list.append(QVariantMap {
+        { QStringLiteral("kind"), source.kind },
+        { QStringLiteral("file"), source.file },
+        { QStringLiteral("projectId"), source.projectId },
+        { QStringLiteral("versionId"), source.versionId },
+        { QStringLiteral("versionNumber"), source.versionNumber },
+    });
+    return writeContentSources(gameDir, list);
+}
+
+bool removeContentSource(const QString &gameDir, const QString &kind, const QString &file)
+{
+    QVariantList list = contentSources(gameDir);
+    bool changed = false;
+    for (int i = list.size() - 1; i >= 0; --i) {
+        const QVariantMap map = list.at(i).toMap();
+        if (map.value(QStringLiteral("kind")).toString() == kind
+            && map.value(QStringLiteral("file")).toString() == file) {
+            list.removeAt(i);
+            changed = true;
+        }
+    }
+    if (!changed)
+        return true;
+    return writeContentSources(gameDir, list);
+}
+
 } // namespace InstanceContent

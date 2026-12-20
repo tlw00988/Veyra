@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 
 // Access to the logs and crash reports that the game writes below an
 // instance directory. Everything is read-only and works on plain files.
@@ -28,5 +29,11 @@ QStringList crashHighlights(const QString &text);
 
 // Human readable label for a log or crash file path.
 QString displayName(const QString &path);
+
+// Common crash causes recognised from the report/log text. Each row has the
+// keys "id", "title", "detail", "action" ("memory", "java", "mods",
+// "shaders", "backup", "filesystem" or empty) and "severity" ("critical" or
+// "warning"). Ordered from the most to the least specific match.
+QVariantList diagnose(const QString &text);
 
 } // namespace CrashReports

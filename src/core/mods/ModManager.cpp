@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <functional>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -294,8 +295,10 @@ QVariantList ModManager::modNotices(const QString &instanceId, const QString &ga
                 notices.append(QVariantMap {
                     { QStringLiteral("kind"), QStringLiteral("missing") },
                     { QStringLiteral("projectId"), projectId },
+                    { QStringLiteral("versionId"),
+                      dependency.value(QStringLiteral("versionId")) },
                     { QStringLiteral("title"), ownerTitle },
-                    { QStringLiteral("other"), dependency.value(QStringLiteral("versionId")) },
+                    { QStringLiteral("other"), projectId },
                 });
             } else if (type == QLatin1String("incompatible")
                        && allProjectIds.contains(projectId)) {
@@ -315,6 +318,105 @@ QVariantList ModManager::modNotices(const QString &instanceId, const QString &ga
         }
     }
     return notices;
+}
+
+QVariantList ModManager::dependencyTree(const QString &instanceId, const QString &gameDir)
+{
+    const QVariantList mods = installedMods(instanceId, gameDir);
+    QHash<QString, QVariantMap> byProject;
+    QHash<QString, QVariantMap> byVersion;
+    for (const QVariant &value : mods) {
+        const QVariantMap map = value.toMap();
+        const QString projectId = map.value(QStringLiteral("projectId")).toString();
+        const QString versionId = map.value(QStringLiteral("versionId")).toString();
+        if (!projectId.isEmpty()) {
+            const auto existing = byProject.constFind(projectId);
+            if (existing == byProject.constEnd()
+                || (!existing->value(QStringLiteral("enabled")).toBool()
+                    && map.value(QStringLiteral("enabled")).toBool())) {
+                byProject.insert(projectId, map);
+            }
+        }
+        if (!versionId.isEmpty())
+            byVersion.insert(versionId, map);
+    }
+
+    QVariantList result;
+    QSet<QString> visitedRoots;
+    std::function<void(const QVariantMap &, int, const QString &, QSet<QString> &)> walk;
+    walk = [&](const QVariantMap &mod, int depth, const QString &relation,
+               QSet<QString> &path) {
+        const QString projectId = mod.value(QStringLiteral("projectId")).toString();
+        const QString title = mod.value(QStringLiteral("title")).toString();
+        result.append(QVariantMap {
+            { QStringLiteral("projectId"), projectId },
+            { QStringLiteral("versionId"), mod.value(QStringLiteral("versionId")) },
+            { QStringLiteral("title"), title.isEmpty() ? projectId : title },
+            { QStringLiteral("fileName"), mod.value(QStringLiteral("fileName")) },
+            { QStringLiteral("enabled"), mod.value(QStringLiteral("enabled")).toBool() },
+            { QStringLiteral("depth"), depth },
+            { QStringLiteral("relation"), relation },
+            { QStringLiteral("installed"), true },
+            { QStringLiteral("missing"), false },
+        });
+        const QString pathKey = !mod.value(QStringLiteral("versionId")).toString().isEmpty()
+            ? mod.value(QStringLiteral("versionId")).toString()
+            : QStringLiteral("p:") + projectId;
+        QSet<QString> nextPath = path;
+        nextPath.insert(pathKey);
+        const QVariantList dependencies = mod.value(QStringLiteral("dependencies")).toList();
+        for (const QVariant &depValue : dependencies) {
+            const QVariantMap dependency = depValue.toMap();
+            const QString type = dependency.value(QStringLiteral("type")).toString();
+            if (type != QLatin1String("required") && type != QLatin1String("optional")
+                && type != QLatin1String("incompatible"))
+                continue;
+            const QString depProject = dependency.value(QStringLiteral("projectId")).toString();
+            const QString depVersion = dependency.value(QStringLiteral("versionId")).toString();
+            QVariantMap target = byProject.value(depProject);
+            if (target.isEmpty() && !depVersion.isEmpty())
+                target = byVersion.value(depVersion);
+            if (target.isEmpty()) {
+                if (!depProject.isEmpty() || !depVersion.isEmpty()) {
+                    const QString label = !depProject.isEmpty() ? depProject : depVersion;
+                    result.append(QVariantMap {
+                        { QStringLiteral("projectId"), depProject },
+                        { QStringLiteral("versionId"), depVersion },
+                        { QStringLiteral("title"), label },
+                        { QStringLiteral("fileName"), QString() },
+                        { QStringLiteral("enabled"), false },
+                        { QStringLiteral("depth"), depth + 1 },
+                        { QStringLiteral("relation"), type },
+                        { QStringLiteral("installed"), false },
+                        { QStringLiteral("missing"), true },
+                    });
+                }
+                continue;
+            }
+            const QString targetVersion = target.value(QStringLiteral("versionId")).toString();
+            const QString key = !targetVersion.isEmpty()
+                ? targetVersion
+                : QStringLiteral("p:") + target.value(QStringLiteral("projectId")).toString();
+            if (nextPath.contains(key))
+                continue;
+            walk(target, depth + 1, type, nextPath);
+        }
+    };
+
+    for (const QVariant &value : mods) {
+        const QVariantMap mod = value.toMap();
+        const QString projectId = mod.value(QStringLiteral("projectId")).toString();
+        const QString versionId = mod.value(QStringLiteral("versionId")).toString();
+        const QString key = !projectId.isEmpty() ? QStringLiteral("p:") + projectId
+                                                 : mod.value(QStringLiteral("fileName")).toString();
+        if (visitedRoots.contains(key))
+            continue;
+        visitedRoots.insert(key);
+        QSet<QString> path;
+        path.insert(!versionId.isEmpty() ? versionId : key);
+        walk(mod, 0, QStringLiteral("root"), path);
+    }
+    return result;
 }
 
 void ModManager::install(const QString &instanceId, const QString &gameDir,
@@ -757,8 +859,42 @@ void ModManager::setError(const QString &error)
     emit errorChanged();
 }
 
+void ModManager::pause()
+{
+    if (m_downloads && m_busy) {
+        m_downloads->pause();
+        emit progressChanged();
+        emit statusChanged();
+    }
+}
+
+void ModManager::resume()
+{
+    if (m_downloads && m_busy && m_downloads->isPaused()) {
+        m_downloads->resume();
+        emit progressChanged();
+        emit statusChanged();
+    }
+}
+
+bool ModManager::isPaused() const
+{
+    return m_downloads && m_downloads->isPaused();
+}
+
+qint64 ModManager::bytesPerSecond() const
+{
+    return m_downloads ? m_downloads->bytesPerSecond() : 0;
+}
+
+qint64 ModManager::etaSeconds() const
+{
+    return m_downloads ? m_downloads->etaSeconds() : -1;
+}
+
 void ModManager::cancel()
 {
+
     if (!m_busy)
         return;
     m_cancelRequested = true;

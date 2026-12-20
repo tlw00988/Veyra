@@ -1,5 +1,6 @@
 #include "ui/Widgets.h"
 
+#include "core/Format.h"
 #include "core/Mirrors.h"
 #include "ui/Theme.h"
 
@@ -67,6 +68,27 @@ QColor roleColor(const QString &role)
     if (role == QLatin1String("selection"))
         return theme->selection();
     return theme->text();
+}
+
+QString speedEtaText(qint64 speed, qint64 eta)
+{
+    QStringList parts;
+    if (speed > 0)
+        parts.append(QCoreApplication::translate("Widgets", "%1/s").arg(Format::bytes(speed)));
+    if (eta >= 0) {
+        const qint64 total = qMax<qint64>(0, eta);
+        const qint64 hours = total / 3600;
+        const qint64 minutes = (total % 3600) / 60;
+        const qint64 seconds = total % 60;
+        const QString time = hours > 0
+            ? QStringLiteral("%1:%2:%3").arg(hours)
+                  .arg(minutes, 2, 10, QLatin1Char('0'))
+                  .arg(seconds, 2, 10, QLatin1Char('0'))
+            : QStringLiteral("%1:%2").arg(minutes, 2, 10, QLatin1Char('0'))
+                  .arg(seconds, 2, 10, QLatin1Char('0'));
+        parts.append(QCoreApplication::translate("Widgets", "%1 left").arg(time));
+    }
+    return parts.join(QStringLiteral(" · "));
 }
 
 } // namespace
@@ -989,16 +1011,27 @@ ActivityBar::ActivityBar(QWidget *parent)
     m_percent->setFixedWidth(46);
     m_percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     layout->addWidget(m_percent);
+    m_pause = new AppButton(QString(), QString(), QStringLiteral("secondary"), this);
+    m_pause->setVisible(false);
+    layout->addWidget(m_pause);
+    QObject::connect(m_pause, &QPushButton::clicked, this, &ActivityBar::pauseClicked);
     applyTheme();
     if (Theme::instance())
         QObject::connect(Theme::instance(), &Theme::themeChanged, this, [this] { applyTheme(); });
 }
 
-void ActivityBar::setState(const QString &title, const QString &detail, double fraction)
+void ActivityBar::setState(const QString &title, const QString &detail, double fraction,
+                           bool paused, qint64 speed, qint64 eta, bool pausable)
 {
     m_title->setText(title);
-    m_detail->setFullText(detail);
-    m_detail->setVisible(!detail.isEmpty());
+    const QString extra = speedEtaText(speed, eta);
+    const QString shownDetail = extra.isEmpty() ? detail
+        : (detail.isEmpty() ? extra : detail + QStringLiteral(" · ") + extra);
+    m_detail->setFullText(shownDetail);
+    m_detail->setVisible(!shownDetail.isEmpty());
+    m_pause->setVisible(pausable);
+    m_pause->setText(paused ? tr("Resume") : tr("Pause"));
+    m_title->setText(paused && !title.isEmpty() ? tr("%1 (paused)").arg(title) : title);
     if (fraction < 0) {
         m_progress->setRange(0, 0);
         m_percent->setText(QString());
@@ -1034,10 +1067,13 @@ DownloadProgress::DownloadProgress(QWidget *parent)
     QFont small = m_percent->font();
     small.setPointSizeF(qMax(7.5, QApplication::font().pointSizeF() - 1.0));
     m_percent->setFont(small);
+    m_pause = new AppButton(QString(), QString(), QStringLiteral("secondary"), this);
+    m_pause->setVisible(false);
     m_cancel = new AppButton(QString(), QString(), QStringLiteral("quiet"), this);
     header->addWidget(m_icon);
     header->addWidget(m_title, 1);
     header->addWidget(m_percent);
+    header->addWidget(m_pause);
     header->addWidget(m_cancel);
     body()->addLayout(header);
     m_progress = new QProgressBar(this);
@@ -1047,18 +1083,26 @@ DownloadProgress::DownloadProgress(QWidget *parent)
     m_detail = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true);
     body()->addWidget(m_detail);
     QObject::connect(m_cancel, &QPushButton::clicked, this, &DownloadProgress::cancelClicked);
+    QObject::connect(m_pause, &QPushButton::clicked, this, &DownloadProgress::pauseClicked);
     setVisible(false);
 }
 
 void DownloadProgress::setProgress(bool busy, const QString &title, const QString &detail,
-                                   double fraction, const QString &cancelText)
+                                   double fraction, const QString &cancelText, bool paused,
+                                   qint64 speed, qint64 eta, bool pausable)
 {
     setVisible(busy);
     if (!busy)
         return;
-    m_title->setFullText(title);
-    m_detail->setText(detail);
-    m_detail->setVisible(!detail.isEmpty());
+    m_title->setFullText(paused && !title.isEmpty() ? tr("%1 (paused)").arg(title) : title);
+    const QString extra = speedEtaText(speed, eta);
+    const QString shownDetail = extra.isEmpty()
+        ? detail
+        : (detail.isEmpty() ? extra : detail + QStringLiteral(" · ") + extra);
+    m_detail->setText(shownDetail);
+    m_detail->setVisible(!shownDetail.isEmpty());
+    m_pause->setVisible(pausable);
+    m_pause->setText(paused ? tr("Resume") : tr("Pause"));
     m_cancel->setText(cancelText);
     m_cancel->setVisible(!cancelText.isEmpty());
     if (fraction < 0) {

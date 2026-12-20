@@ -27,6 +27,11 @@ public:
     void repair(const VersionSummary &summary, const QString &instanceId,
                 const VersionMeta &meta);
     void cancel();
+    void pause();
+    void resume();
+    bool isPaused() const;
+    qint64 bytesPerSecond() const;
+    qint64 etaSeconds() const;
 
     QString stage() const;
     QString detail() const;

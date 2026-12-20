@@ -133,6 +133,25 @@ ResourcePacksPage::ResourcePacksPage(AppController *app, QWidget *parent)
     m_packsCard->body()->addLayout(m_rowsLayout);
     layout->addWidget(m_packsCard);
 
+    m_updatesCard = new AppCard(content);
+    auto *updatesHeader = new QHBoxLayout;
+    updatesHeader->setSpacing(8);
+    m_updatesTitle = makeHeadingLabel(QString(), m_updatesCard);
+    m_updatesButton = new AppButton(QString(), QStringLiteral("view-refresh"),
+                                    QStringLiteral("secondary"), m_updatesCard);
+    updatesHeader->addWidget(m_updatesTitle, 1);
+    updatesHeader->addWidget(m_updatesButton);
+    m_updatesCard->body()->addLayout(updatesHeader);
+    m_updatesStatus = makeLabel(QString(), QStringLiteral("muted"), QString(), -1.0, true,
+                                m_updatesCard);
+    m_updatesCard->body()->addWidget(m_updatesStatus);
+    m_updatesLayout = new QVBoxLayout;
+    m_updatesLayout->setSpacing(2);
+    m_updatesCard->body()->addLayout(m_updatesLayout);
+    layout->addWidget(m_updatesCard);
+    connect(m_updatesButton, &QPushButton::clicked, this,
+            [this] { m_app->checkContentUpdates(); });
+
     m_empty = new EmptyState(QStringLiteral("image-x-generic"), content);
     layout->addWidget(m_empty);
     connect(m_empty, &EmptyState::actionClicked, this, [this] { m_importButton->click(); });
@@ -146,11 +165,55 @@ ResourcePacksPage::ResourcePacksPage(AppController *app, QWidget *parent)
         refresh();
     });
     connect(m_app, &AppController::uiLanguageChanged, this, &ResourcePacksPage::retranslateUi);
+    connect(m_app, &AppController::contentUpdatesChanged, this, &ResourcePacksPage::rebuildUpdates);
     connect(m_app->game(), &GameLauncher::runningChanged, this, &ResourcePacksPage::refresh);
     connect(m_app->instances(), &QAbstractItemModel::modelReset, this, &ResourcePacksPage::refresh);
     connect(m_app->instances(), &InstanceManager::countChanged, this, &ResourcePacksPage::refresh);
     m_app->refreshResourcePacks();
     refresh();
+}
+
+void ResourcePacksPage::rebuildUpdates()
+{
+    if (!m_updatesLayout)
+        return;
+    UiUtil::clearLayout(m_updatesLayout);
+    const bool hasInstance = !m_app->activeInstanceId().isEmpty();
+    m_updatesCard->setVisible(hasInstance);
+    if (!hasInstance)
+        return;
+    const bool running = m_app->contentUpdateRunning();
+    m_updatesButton->setEnabled(!running);
+    m_updatesButton->setText(running ? tr("Checking…") : tr("Check for updates"));
+    int shown = 0;
+    for (const QVariant &value : m_app->contentUpdates()) {
+        const QVariantMap data = value.toMap();
+        if (data.value(QStringLiteral("kind")).toString() != QLatin1String("resourcepack"))
+            continue;
+        auto *row = new ListRow(shown % 2 == 1, m_updatesCard);
+        auto *col = new QVBoxLayout;
+        col->setSpacing(2);
+        col->addWidget(makeLabel(data.value(QStringLiteral("name")).toString(),
+                                 QStringLiteral("text"), QStringLiteral("demi")));
+        const QString file = data.value(QStringLiteral("file")).toString();
+        QString detail = tr("%1 → %2")
+                             .arg(data.value(QStringLiteral("from")).toString(),
+                                  data.value(QStringLiteral("versionNumber")).toString());
+        if (!file.isEmpty())
+            detail += QStringLiteral(" · ") + file;
+        col->addWidget(makeLabel(detail, QStringLiteral("muted"), QString(), -1.0, true));
+        row->row()->addLayout(col, 1);
+        auto *update = new AppButton(tr("Update"), QString(), QStringLiteral("primary"), row);
+        const QString updateKind = data.value(QStringLiteral("kind")).toString();
+        connect(update, &QPushButton::clicked, this,
+                [this, updateKind, file] { m_app->updateContent(updateKind, file); });
+        row->row()->addWidget(update);
+        m_updatesLayout->addWidget(row);
+        ++shown;
+    }
+    m_updatesStatus->setText(running ? tr("Checking installed content for updates…")
+                                     : (shown == 0 ? tr("No resource pack updates available.") : QString()));
+    m_updatesStatus->setVisible(running || shown == 0);
 }
 
 void ResourcePacksPage::retranslateUi()
@@ -164,6 +227,8 @@ void ResourcePacksPage::retranslateUi()
     m_importButton->setText(tr("Import…"));
     m_folderButton->setText(tr("Open folder"));
     m_packsTitle->setText(tr("Resource packs"));
+    m_updatesTitle->setText(tr("Resource pack updates"));
+    m_updatesButton->setText(tr("Check for updates"));
     refresh();
 }
 
@@ -191,6 +256,7 @@ void ResourcePacksPage::refresh()
         m_empty->setVisible(false);
     }
     m_empty->setVisible(!hasInstance || packs.isEmpty());
+    rebuildUpdates();
 }
 
 void ResourcePacksPage::rebuildRows()

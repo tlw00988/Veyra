@@ -206,6 +206,12 @@ MainWindow::MainWindow(AppController *app, QWidget *parent)
     m_activityBar = new ActivityBar(right);
     rightLayout->addWidget(m_activityBar);
     m_activityBar->setVisible(false);
+    connect(m_activityBar, &ActivityBar::pauseClicked, this, [this] {
+        if (m_app->downloadPaused())
+            m_app->resumeDownload();
+        else
+            m_app->pauseDownload();
+    });
     rootLayout->addWidget(right, 1);
 
     // Shortcuts.
@@ -462,7 +468,9 @@ void MainWindow::updateActivityBar()
     m_activityBar->setVisible(active);
     if (active)
         m_activityBar->setState(m_app->downloadTitle(), m_app->downloadDetail(),
-                                m_app->downloadProgress());
+                                m_app->downloadProgress(), m_app->downloadPaused(),
+                                m_app->downloadSpeed(), m_app->downloadEta(),
+                                m_app->downloadProgress() >= 0.0);
 }
 
 void MainWindow::retranslateUi()

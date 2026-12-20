@@ -47,6 +47,12 @@ public:
 
     void enqueue(const QVector<DownloadRequest> &requests);
     void start();
+    // Stops all transfers but keeps the .veyra-part files so a later manager
+    // resumes them (also across restarts). cancel() discards them instead.
+    void pause();
+    // Continues a paused manager with the unfinished items and their partial
+    // files. No-op unless the manager is paused.
+    void resume();
     void cancel();
     // Stops one queued or active item; the rest of the batch continues.
     void cancelItem(int index);
@@ -59,12 +65,17 @@ public:
     bool itemCanceled(int index) const;
     qint64 bytesTotal() const;
     qint64 bytesReceived() const;
+    // Rolling transfer speed and the estimated remaining seconds (-1 when unknown).
+    qint64 bytesPerSecond() const { return m_bytesPerSecond; }
+    qint64 etaSeconds() const { return m_etaSeconds; }
+    bool isPaused() const { return m_paused; }
 
 signals:
     void progress(int completed, int total, qint64 bytesReceived, qint64 bytesTotal);
     void finished();
     void failed(const QString &error);
     void canceled();
+    void paused();
     void itemCanceled(int index);
     void itemFinished(int index, bool success);
 
@@ -134,8 +145,13 @@ private:
     int m_retryTimers = 0;
     bool m_started = false;
     bool m_cancelled = false;
+    bool m_paused = false;
     bool m_failed = false;
     bool m_finishedEmitted = false;
     QString m_error;
     QElapsedTimer *m_progressTimer = nullptr;
+    QElapsedTimer m_speedTimer;
+    qint64 m_lastSampleBytes = 0;
+    qint64 m_bytesPerSecond = 0;
+    qint64 m_etaSeconds = -1;
 };

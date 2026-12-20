@@ -25,6 +25,7 @@ signals:
 
 private:
     void refresh();
+    void rebuildUpdates();
     void rebuildInstalled();
     void rebuildProjectList(QVBoxLayout *layout, QWidget *parent, const QVariantList &items);
     QWidget *makeProjectRow(const QVariantMap &data, bool alt, QWidget *parent);
@@ -49,6 +50,11 @@ private:
     AppCard *m_resultsCard = nullptr;
     QLabel *m_resultsTitle = nullptr;
     QVBoxLayout *m_resultsLayout = nullptr;
+    AppCard *m_updatesCard = nullptr;
+    QLabel *m_updatesTitle = nullptr;
+    AppButton *m_updatesButton = nullptr;
+    QLabel *m_updatesStatus = nullptr;
+    QVBoxLayout *m_updatesLayout = nullptr;
     EmptyState *m_empty = nullptr;
     AppDialog *m_configDialog = nullptr;
     QLabel *m_configTitle = nullptr;

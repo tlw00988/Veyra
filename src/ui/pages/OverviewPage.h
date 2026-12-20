@@ -7,6 +7,7 @@ class AppCard;
 class AppButton;
 class ElidedLabel;
 class EmptyState;
+class DownloadProgress;
 class IconLabel;
 class MessageBanner;
 class PageHeader;
@@ -32,6 +33,7 @@ private:
     PageHeader *m_header = nullptr;
     MessageBanner *m_launchBanner = nullptr;
     MessageBanner *m_installBanner = nullptr;
+    DownloadProgress *m_download = nullptr;
     AppCard *m_emptyCard = nullptr;
     EmptyState *m_emptyState = nullptr;
     AppCard *m_activeCard = nullptr;

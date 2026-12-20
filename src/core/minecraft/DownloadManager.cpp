@@ -33,6 +33,7 @@ DownloadManager::DownloadManager(QObject *parent)
     m_verificationPool.setMaxThreadCount(2);
     m_network.setTransferTimeout(60000);
     m_progressTimer->start();
+    m_speedTimer.start();
 }
 
 DownloadManager::~DownloadManager()
@@ -116,6 +117,41 @@ void DownloadManager::start()
         emit finished();
         return;
     }
+    schedule();
+}
+
+void DownloadManager::pause()
+{
+    if (m_cancelled || m_failed || !m_started)
+        return;
+    m_paused = true;
+    m_cancelled = true;
+    m_queue.clear();
+    const auto replies = m_active.keys();
+    for (QNetworkReply *reply : replies)
+        reply->abort();
+    finishIfDone();
+}
+
+void DownloadManager::resume()
+{
+    if (!m_paused || !m_cancelled || m_failed || !m_active.isEmpty())
+        return;
+    m_paused = false;
+    m_cancelled = false;
+    m_finishedEmitted = false;
+    m_slots = 0;
+    m_queue.clear();
+    for (int i = 0; i < m_items.size(); ++i) {
+        if (!m_items.at(i).done && !m_items.at(i).canceled)
+            m_queue.enqueue(i);
+    }
+    if (m_queue.isEmpty()) {
+        m_cancelled = true;
+        finishIfDone();
+        return;
+    }
+    emitProgress(true);
     schedule();
 }
 
@@ -355,9 +391,10 @@ void DownloadManager::startNetwork(int index)
     qint64 resumeOffset = 0;
     if (QFileInfo::exists(partPath)) {
         const qint64 partSize = QFileInfo(partPath).size();
+        // A .veyra-part left by an earlier run (or by pause()) is resumed as
+        // well; a complete or oversized part is discarded.
         const bool canResume = partSize > 0
-            && (item.request.size < 0 || partSize < item.request.size)
-            && item.attempts > 1;
+            && (item.request.size < 0 || partSize < item.request.size);
         if (canResume)
             resumeOffset = partSize;
         else
@@ -586,15 +623,20 @@ void DownloadManager::onNetworkFinished(QNetworkReply *reply)
     }
 
     const qint64 actualSize = active->received;
+    const bool localError_empty = active->localError.isEmpty();
     cleanupDownload(reply);
     --m_slots;
 
     const Item &failedItem = m_items.at(itemIndex);
+    const bool partHasData = QFileInfo(partPath).exists()
+        && QFileInfo(partPath).size() > 0;
     const bool resumeUseful = failure.isEmpty() ? false
-        : (active->localError.isEmpty() && !wasCancelled
-           && (networkError != QNetworkReply::NoError || status < 200 || status >= 300)
-           && failedItem.attempts < m_maxAttempts && actualSize > 0
-           && (request.size < 0 || actualSize < request.size));
+        : (m_paused)
+            ? partHasData
+            : (localError_empty && !wasCancelled
+               && (networkError != QNetworkReply::NoError || status < 200 || status >= 300)
+               && failedItem.attempts < m_maxAttempts && actualSize > 0
+               && (request.size < 0 || actualSize < request.size));
     if (!resumeUseful)
         QFile::remove(partPath);
     else
@@ -696,7 +738,24 @@ void DownloadManager::emitProgress(bool force)
     if (!force && m_progressTimer->elapsed() < kProgressIntervalMs)
         return;
     m_progressTimer->restart();
-    emit progress(m_completed, m_total, bytesReceived(), m_bytesTotal);
+    const qint64 received = bytesReceived();
+    const qint64 elapsedMs = m_speedTimer.restart();
+    const qint64 delta = received - m_lastSampleBytes;
+    m_lastSampleBytes = received;
+    if (delta > 0 && elapsedMs > 0) {
+        const qint64 instant = delta * 1000 / elapsedMs;
+        // Smooth the number a little so the label does not flicker.
+        m_bytesPerSecond = m_bytesPerSecond <= 0 ? instant
+                                                 : (m_bytesPerSecond * 2 + instant) / 3;
+    } else if (delta == 0) {
+        m_bytesPerSecond = 0;
+        m_etaSeconds = -1;
+    }
+    if (m_bytesPerSecond > 0 && m_bytesTotal > received)
+        m_etaSeconds = (m_bytesTotal - received) / m_bytesPerSecond;
+    else
+        m_etaSeconds = (m_bytesTotal > 0 && received >= m_bytesTotal) ? 0 : -1;
+    emit progress(m_completed, m_total, received, m_bytesTotal);
 }
 
 void DownloadManager::finishIfDone()
@@ -708,7 +767,10 @@ void DownloadManager::finishIfDone()
         if (!m_finishedEmitted) {
             m_finishedEmitted = true;
             emitProgress(true);
-            emit canceled();
+            if (m_paused)
+                emit paused();
+            else
+                emit canceled();
         }
         return;
     }

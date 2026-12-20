@@ -93,6 +93,8 @@ add_library(veyra_core STATIC
     src/core/minecraft/VersionCatalog.cpp
     src/core/minecraft/DownloadManager.h
     src/core/minecraft/DownloadManager.cpp
+    src/core/minecraft/ServerPing.h
+    src/core/minecraft/ServerPing.cpp
     src/core/minecraft/VersionInstaller.h
     src/core/minecraft/VersionInstaller.cpp
     src/core/minecraft/ZipExtractor.h

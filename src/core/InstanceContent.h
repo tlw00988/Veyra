@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonArray>
+#include <QVariantList>
 #include <QVector>
 
 #include <QString>
@@ -120,5 +121,22 @@ bool importPack(const QString &gameDir, const QString &subdir, const QString &so
 // Deletes a pack file (or directory) below <gameDir>/<subdir>; a resource
 // pack is also taken out of the options.txt list.
 bool removePack(const QString &gameDir, const QString &subdir, const QString &file);
+
+// Modrinth source metadata of installed content packs (shader packs, data
+// packs and resource packs). file is relative to the game directory, for
+// example "shaderpacks/Complementary.zip" or
+// "saves/World/datapacks/foo.zip".
+struct ContentSource
+{
+    QString kind;        // "shader", "datapack" or "resourcepack"
+    QString file;        // relative to gameDir
+    QString projectId;
+    QString versionId;
+    QString versionNumber;
+};
+
+QVariantList contentSources(const QString &gameDir);
+bool saveContentSource(const QString &gameDir, const ContentSource &source);
+bool removeContentSource(const QString &gameDir, const QString &kind, const QString &file);
 
 } // namespace InstanceContent
